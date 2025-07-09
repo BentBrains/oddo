@@ -10,7 +10,6 @@ export class BomOverviewExtraBlock extends Component {
         BomOverviewSpecialLine,
     };
     static props = {
-        unfoldAll: { type: Boolean, optional: true },
         type: {
             type: String,
             validate: (t) => ["operations", "byproducts"].includes(t),
@@ -23,13 +22,12 @@ export class BomOverviewExtraBlock extends Component {
 
     setup() {
         this.state = proxy({
-            isFolded: !this.props.unfoldAll,
+            isFolded: true,
         });
-        if (this.props.unfoldAll) {
-            this.props.changeFolded({ ids: [this.identifier], isFolded: false });
-        }
 
-        useBus(this.env.overviewBus, "toggle-fold-all", () => this._toggleFoldAll());
+        useBus(this.env.overviewBus, "toggle-fold-all-bom", (ev) =>
+            this._onToggleFoldedAll(ev.detail.isFolded)
+        );
 
         onWillUpdateProps(newProps => {
             if (this.props.data.product_id != newProps.data.product_id) {
@@ -51,9 +49,9 @@ export class BomOverviewExtraBlock extends Component {
         this.props.changeFolded({ ids: [this.identifier], isFolded: newState });
     }
 
-    _toggleFoldAll() {
-        this.state.isFolded = !this.state.isFolded;
-        this.props.changeFolded({ ids: [this.identifier], isFolded: this.state.isFolded });
+    _onToggleFoldedAll(isFolded) {
+        this.state.isFolded = isFolded;
+        this.props.changeFolded({ ids: [this.identifier], isFolded });
     }
 
     //---- Getters ----

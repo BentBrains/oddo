@@ -11,7 +11,6 @@ export class BomOverviewComponentsBlock extends Component {
         BomOverviewExtraBlock,
     };
     props = props({
-        unfoldAll: t.boolean().optional(false),
         showOptions: t.object(),
         currentWarehouseId: t.number().optional(),
         data: t.object(),
@@ -20,17 +19,19 @@ export class BomOverviewComponentsBlock extends Component {
     });
 
     setup() {
-        const childFoldstate = this.childIds.reduce((prev, curr) => ({ ...prev, [curr]: !this.props.unfoldAll}), {});
+        const childFoldstate = this.childIds.reduce(
+            (prev, curr) => ({ ...prev, [curr]: true }),
+            {}
+        );
         this.state = proxy({
             ...childFoldstate,
-            unfoldAll: this.props.unfoldAll || false,
+            unfoldAll: false,
         });
-        if (this.props.unfoldAll) {
-            this.props.changeFolded({ ids: this.childIds, isFolded: false });
-        }
 
         if (this.hasComponents) {
-            useBus(this.env.overviewBus, "toggle-fold-all", () => this._toggleFoldAll());
+            useBus(this.env.overviewBus, "toggle-fold-all-bom", (ev) =>
+                this._onToggleFoldedAll(ev.detail.isFolded)
+            );
         }
 
         onWillUpdateProps(newProps => {
@@ -57,12 +58,11 @@ export class BomOverviewComponentsBlock extends Component {
         this.props.changeFolded({ ids: [foldId], isFolded: newState });
     }
 
-    _toggleFoldAll() {
+    _onToggleFoldedAll(isFolded) {
         const allChildIds = this.childIds;
-
-        this.state.unfoldAll = !this.state.unfoldAll;
-        allChildIds.forEach(id => this.state[id] = !this.state.unfoldAll);
-        this.props.changeFolded({ ids: allChildIds, isFolded: !this.state.unfoldAll });
+        this.state.unfoldAll = !isFolded;
+        allChildIds.forEach((id) => (this.state[id] = isFolded));
+        this.props.changeFolded({ ids: allChildIds, isFolded });
     }
 
     //---- Getters ----
