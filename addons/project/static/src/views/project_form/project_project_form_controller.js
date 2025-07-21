@@ -2,6 +2,9 @@ import { useLayoutEffect } from "@web/owl2/utils";
 import { onWillStart, props, t } from "@odoo/owl";
 import { user } from "@web/core/user";
 import { formControllerProps } from "@web/views/form/form_controller";
+import { useService } from "@web/core/utils/hooks";
+import { _t } from "@web/core/l10n/translation";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { FormControllerWithHTMLExpander } from '@resource/views/form_with_html_expander/form_controller_with_html_expander'
 import { ProjectTemplateDropdown } from "../components/project_template_dropdown";
 
@@ -17,6 +20,7 @@ export class ProjectProjectFormController extends FormControllerWithHTMLExpander
 
     setup() {
         super.setup();
+        this.dialog = useService("dialog");
         onWillStart(async () => {
             this.isProjectManager = await user.hasGroup('project.group_project_manager');
             this.featuresToObserve = await this.orm.call(
@@ -39,6 +43,35 @@ export class ProjectProjectFormController extends FormControllerWithHTMLExpander
                 () => [this.rootRef.el]
             );
         }
+    }
+
+    async onWillSaveRecord(record, changes) {
+        const prevAccountId = record._values.account_id?.id;
+        const newAccountId = "account_id" in changes ? changes.account_id : prevAccountId;
+        const timesheetsEnabled = "allow_timesheets" in changes
+            ? changes.allow_timesheets
+            : record._values.allow_timesheets ?? false;
+        const isAccountRemoved = !!prevAccountId && !newAccountId;
+        if (isAccountRemoved && timesheetsEnabled) {
+            const confirmed = await new Promise(resolve => {
+                this.dialog.add(ConfirmationDialog, {
+                    title: _t("Warning"),
+                    body: _t(
+                        "The Timesheets feature requires an analytic account for the Project plan. Removing it will disable the feature. Are you sure you want to continue?"
+                    ),
+                    confirmLabel: _t("Proceed"),
+                    cancelLabel: _t("Cancel"),
+                    confirm: () => resolve(true),
+                    cancel: () => resolve(false),
+                });
+            });
+            if (confirmed) {
+                changes.allow_timesheets = false;
+            } else {
+                return false;
+            }
+        }
+        return super.onWillSaveRecord(...arguments);
     }
 
     getStaticActionMenuItems() {
