@@ -625,6 +625,37 @@ Versions:
                         days = 1 if not leave.request_unit_half or leave.request_date_from_period != leave.request_date_to_period else 0.5
                     else:
                         days = hours / 24
+                elif calendar.duration_based and leave.request_unit_hours:
+                    resource_calendar_leaves = self.env['resource.calendar.leaves']
+                    public_holidays = resource_calendar_leaves.search([
+                        ('resource_id', '=', False),
+                        ('date_from', '<', leave.date_to),
+                        ('date_to', '>', leave.date_from),
+                        ('calendar_id', 'in', [False, calendar.id]),
+                        ('company_id', '=', leave.company_id.id)
+                    ]) if not leave.holiday_status_id.include_public_holidays_in_duration else resource_calendar_leaves
+                    leave_intervals = Intervals([(leave.date_from, leave.date_to, leave)])
+                    if public_holidays:
+                        public_holidays_intervals = Intervals([(ph.date_from, ph.date_to, ph) for ph in public_holidays])
+                        real_leave_intervals = leave_intervals - public_holidays_intervals
+                    else:
+                        real_leave_intervals = leave_intervals
+                    calendar_tz = pytz.timezone(calendar.tz)
+                    hours = 0
+                    days = 0
+                    for start, stop, meta in real_leave_intervals:
+                        day_cursor = pytz.utc.localize(start).astimezone(calendar_tz)
+                        local_stop = pytz.utc.localize(stop).astimezone(calendar_tz)
+                        while day_cursor < local_stop:
+                            next_midnight = calendar_tz.localize(datetime.combine(day_cursor.date() + timedelta(days=1), time.min))
+                            chunk_end = min(local_stop, next_midnight)
+                            day_start = calendar_tz.localize(datetime.combine(day_cursor.date(), time.min))
+                            elapsed = (chunk_end - day_cursor).total_seconds() / 3600
+                            day_cap = calendar.get_work_hours_count(day_start, next_midnight, compute_leaves=False)
+                            day_hours = min(elapsed, day_cap)
+                            hours += day_hours
+                            days += day_hours / day_cap
+                            day_cursor = chunk_end
                 elif leave.leave_type_request_unit == 'day' and check_leave_type:
                     # list of tuples (day, hours)
                     work_time_per_day_list = work_time_per_day_mapped[leave.date_from, leave.date_to, leave.holiday_status_id.include_public_holidays_in_duration, calendar][leave.employee_id.id]
