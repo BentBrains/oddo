@@ -3428,6 +3428,21 @@ class BaseModel(metaclass=MetaModel):
             lines.append(_("To avoid a mess, no company crossover is allowed!"))
             raise UserError("\n".join(lines))
 
+    def _check_company_on_unarchive_inverses(self):
+        """Check company consistency on inverse relations when unarchiving."""
+        if not self:
+            return
+        ids = self.ids
+        env = self.env
+        inverse_map = env.registry.field_company_inverses.get(self._name)
+        if not inverse_map:
+            return
+        for model_name, field_names in inverse_map.items():
+            domain = Domain.OR(Domain(name, 'in', ids) for name in field_names)
+            records = env[model_name].sudo().with_context(active_test=False).search(domain)
+            if records:
+                records._check_company(field_names)
+
     @api.private  # use has_access
     @typing.final
     def check_access(self, operation: str) -> None:
@@ -3792,6 +3807,11 @@ class BaseModel(metaclass=MetaModel):
         if not self:
             return True
 
+        active_name = self._active_name
+        inactive_before = None
+        if active_name and vals.get(active_name):
+            inactive_before = self.filtered(lambda record: not record[active_name])
+
         self.check_access('write')
         for field_name in vals:
             try:
@@ -3932,6 +3952,15 @@ class BaseModel(metaclass=MetaModel):
             # validate inversed fields
             real_recs._validate_fields(inverse_fields)
 
+        if inactive_before:
+            to_unarchive = inactive_before.filtered(lambda record: record[active_name])
+            if 'company_id' in self:
+                to_unarchive._validate_fields(['company_id'])
+            if self._check_company_auto and (
+                self._name == 'res.company' or 'company_id' in self or 'company_ids' in self
+            ):
+                to_unarchive._check_company()
+            to_unarchive._check_company_on_unarchive_inverses()
         if self._check_company_auto:
             self._check_company(list(vals))
         return True
@@ -5267,12 +5296,6 @@ class BaseModel(metaclass=MetaModel):
         assert field_name, f"No 'active' field on model {self._name}"
         inactive_recs = self.filtered(lambda record: not record[field_name])
         inactive_recs[field_name] = True
-        if inactive_recs and 'company_id' in self:
-            inactive_recs._validate_fields(['company_id'])
-        if inactive_recs and self._check_company_auto and (
-            self._name == 'res.company' or 'company_id' in self or 'company_ids' in self
-        ):
-            inactive_recs._check_company()
 
     def _register_hook(self) -> None:
         """ stuff to do right after the registry is built """
