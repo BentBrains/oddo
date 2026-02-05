@@ -33,22 +33,18 @@
             <group name="provider_config_others" position="attributes">
                 <attribute name="invisible" separator="or" add="code == 'custom'"/>
             </group>
+            <group name="provider_config_bank" position="attributes">
+                <attribute
+                    name="invisible"
+                    separator="and"
+                    add="not (code == 'custom' and custom_mode == 'wire_transfer')"
+                />
+            </group>
             <page name="messages" position="attributes">
                 <attribute name="invisible" separator="or" add="custom_mode == 'pay_on_invoice'"/>
             </page>
             <field name="pre_msg" position="attributes">
                 <attribute name="invisible" separator="or" add="code == 'custom'"/>
-            </field>
-            <field name="pending_msg" position="after">
-                <div class="o_row" colspan="2"
-                     invisible="custom_mode != 'wire_transfer'">
-                    <button string=" Reload Pending Message"
-                            type="object"
-                            name="action_recompute_pending_msg"
-                            class="oe_link ms-0 ps-0"
-                            icon="fa-refresh"
-                            />
-                </div>
             </field>
             <field name="done_msg" position="attributes">
                 <attribute name="invisible" separator="or" add="code == 'custom'"/>

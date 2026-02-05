@@ -204,6 +204,11 @@
                                         options='{"no_open":True}'
                                     />
                                 </group>
+                                <group
+                                    string="Others"
+                                    name="provider_config_bank"
+                                    invisible="1"
+                                />
                             </group>
                         </page>
                         <page string="Restrictions">
