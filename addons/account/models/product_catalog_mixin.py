@@ -2,6 +2,7 @@
 
 from odoo import models
 from odoo.exceptions import ValidationError
+from odoo.fields import Command
 
 
 class ProductCatalogMixin(models.AbstractModel):
@@ -49,17 +50,17 @@ class ProductCatalogMixin(models.AbstractModel):
 
         return vals
 
-    def _create_section(self, child_field, name, position, **kwargs) -> dict:  # noqa: ARG002
+    def create_section(self, child_field, name, *, parent_id=None, **kwargs) -> dict:  # noqa: ARG002
         """Create a new section in order.
 
         :param str child_field: Field name of the order's lines (e.g., 'order_line').
         :param str name: The name of the section to create.
-        :param str position: The position of the section where it should be created, either 'top'
-                              or 'bottom'.
-        :param dict kwargs: Additional values given for inherited models.
+        :param int parent_id: The id of the parent section.
 
         :return: A dictionary with newly created section's 'id' and 'sequence'.
         """
+        self = self.with_company(self.company_id)
+
         if not self._has_sections():
             raise ValidationError(self.env._("This model does not support (sub)sections"))
 
@@ -67,19 +68,38 @@ class ProductCatalogMixin(models.AbstractModel):
 
         lines = self[child_field].sorted('sequence')
         line_model = lines._name
-        sequence = 10
-        if lines:
-            sequence = lines[0].sequence - 1 if position == 'top' else lines[-1].sequence + 1
+        sequence = lines[-1].sequence + 1 if lines else 10
+        if parent_id:
+            # Insert after the last line of the parent section
+            section_found = False
+            for line in lines:
+                if line.display_type != 'line_section':
+                    continue
+                if section_found:
+                    sequence = line.sequence
+                    break
+                if line.id == parent_id:
+                    section_found = True
 
-        section = self.env[line_model].create({
-            parent_field: self.id,
+            order[child_field] = [
+                Command.update(line.id, {'sequence': line.sequence + 1})
+                for line in lines.filtered_domain([('sequence', '>=', sequence)])
+            ]
+
+        section = order.env[line_model].create({
+            parent_field: order.id,
             'name': name,
-            'display_type': 'line_section',
+            'display_type': 'line_subsection' if parent_id else 'line_section',
             'sequence': sequence,
             lines._get_quantity_field(): 0,
         })
 
-        return section.read(['id', 'sequence'])[0]
+        return {
+            'id': section.id,
+            'sequence': section.sequence,
+            'display_type': section.display_type,
+            'subtotal': 0.0,
+        }
 
     def _get_new_line_sequence(self, child_field, section_id) -> int:
         """Compute the sequence number for inserting a new line into the order.
@@ -96,7 +116,7 @@ class ProductCatalogMixin(models.AbstractModel):
             # Insert after the last product of the selected section
             section_found = False
             for line in lines:
-                if line.display_type != 'line_section':
+                if line.display_type not in ('line_section', 'line_subsection'):
                     continue
                 if section_found:
                     sequence = line.sequence
@@ -107,31 +127,55 @@ class ProductCatalogMixin(models.AbstractModel):
             # Insert before the first section (top of the order)
             sequence = section_lines[0].sequence
 
-        for line in lines.filtered_domain([('sequence', '>=', sequence)]):
-            line.sequence += 1
+        self[child_field] = [
+            Command.update(line.id, {'sequence': line.sequence + 1})
+            for line in lines.filtered_domain([('sequence', '>=', sequence)])
+        ]
 
         return sequence
 
-    def _get_sections(self, child_field, **kwargs) -> list[dict]:  # noqa: ARG002
+    def get_catalog_data(self, child_field) -> dict:
+        """Return order information and sections for the product catalog.
+
+        :param str child_field: Field name of the order's lines (e.g., 'order_line').
+        :return: A dictionary containing order information and sections data.
+        """
+
+        self.ensure_one()
+
+        return {
+            "order_details": {
+                "amount_untaxed": self.amount_untaxed,
+                "currency_id": self.currency_id.id,
+                "name": self.name,
+            },
+            "sections": self.get_sections(child_field),
+        }
+
+    def get_sections(self, child_field, **kwargs) -> list[dict]:  # noqa: ARG002
         """Return section data for the product catalog display.
 
         :param str child_field: name of the one2many field holding the catalog lines.
         :param dict kwargs: Additional values given for inherited models.
         :return: List of section dicts with 'id', 'name', 'sequence', and 'line_count'.
         """
+        self = self.with_company(self.company_id)
+
         sections = {}
         no_section_count = 0
         lines = self[child_field]
         qty_field = lines._get_quantity_field()
         section_id = False
         for line in lines.sorted('sequence'):
-            if line.display_type == 'line_section':
+            if line.display_type in ('line_section', 'line_subsection'):
                 section_id = line.id
                 sections[line.id] = {
                     'id': line.id,
                     'name': line.name,
                     'sequence': line.sequence,
-                    'line_count': 0,
+                    'parent_id': line.parent_id.id if line.parent_id else False,
+                    'display_type': line.display_type,
+                    'subtotal': line.get_section_subtotal(),
                 }
             elif (
                 line._consider_in_catalog(parent_record=self, section_id=section_id)
@@ -153,7 +197,7 @@ class ProductCatalogMixin(models.AbstractModel):
 
         return sorted(sections.values(), key=lambda x: x['sequence'])
 
-    def _resequence_sections(self, sections, child_field, **kwargs) -> dict:  # noqa: ARG002
+    def resequence_sections(self, child_field, moved_section_id, new_parent_section_id, insert_before_section_sequence, **kwargs):  # noqa: ARG002
         """Resequence the order content based on the new sequence order.
 
         :param list sections: A list of dictionaries containing move and target sections.
@@ -161,35 +205,126 @@ class ProductCatalogMixin(models.AbstractModel):
         :param dict kwargs: Additional values given for inherited models.
         :return: A dictionary containing the new sequences of all the sections of order.
         """
-        lines = self[child_field].sorted('sequence')
-        move_section, target_section = sections
+        order = self.with_company(self.company_id)
+        lines = order[child_field].sorted('sequence')
+        moved_section = lines.browse(moved_section_id)
 
-        move_block = lines.filtered(
-            lambda line: line.id == move_section['id'] or line.parent_id.id == move_section['id']
-        )
+        if not moved_section:
+            return
 
-        target_block = lines.filtered(
+        moved_block = lines.filtered(
             lambda line: (
-                line.id == target_section['id'] or line.parent_id.id == target_section['id']
+                moved_section.id in {line.id, line.parent_id.id, line.parent_id.parent_id.id}
             )
         )
 
-        remaining_lines = lines - move_block
-        insert_after = move_section['sequence'] < target_section['sequence']
-        insert_index = len(remaining_lines)
-        for idx, line in enumerate(remaining_lines):
-            if line.id == (target_block[-1].id if insert_after else target_section['id']):
-                insert_index = idx + 1 if insert_after else idx
-                break
+        block_size = len(moved_block)
 
-        reordered_lines = (
-            remaining_lines[:insert_index] + move_block + remaining_lines[insert_index:]
+        # Target position
+        if insert_before_section_sequence is not None:
+            target_sequence = insert_before_section_sequence
+        elif new_parent_section_id:
+            siblings = (
+                lines.filtered(lambda line: line.parent_id.id == new_parent_section_id)
+                - moved_block
+            )
+            if siblings:
+                target_sequence = siblings[-1].sequence + 1
+            else:
+                target_sequence = lines.browse(new_parent_section_id).sequence + 1
+        else:
+            target_sequence = lines[-1].sequence + 1
+
+        affected_lines = lines.filtered(
+            lambda line: line.sequence >= target_sequence and line not in moved_block
         )
 
-        sections = {}
-        for sequence, line in enumerate(reordered_lines, start=1):
-            line.sequence = sequence
-            if line.display_type == 'line_section':
-                sections[line.id] = sequence
+        commands = [
+            Command.update(line.id, {"sequence": line.sequence + block_size})
+            for line in affected_lines
+        ]
+        # Place moved block in new position
+        commands.extend(
+            Command.update(line.id, {"sequence": target_sequence + index})
+            for index, line in enumerate(moved_block)
+        )
+        self[child_field] = commands
 
-        return sections
+        order[child_field].invalidate_recordset(["parent_id"])
+
+    def duplicate_section(self, child_field, section_id, *, parent_id=None):
+        """Duplicate the given section with all its children.
+
+        :param string child_field: The field name of the lines in the order model.
+        :param int section_id: The section id.
+        :param int parent_id: The id of the parent section for the duplicated section.
+        :rtype: dict
+        :return: A dictionary with the list of sections and the id of the duplicated section.
+        """
+        order = self.with_company(self.company_id)
+        lines = order[child_field]
+        section = lines.browse(section_id)
+
+        section_lines = (section | section._get_section_lines()).sorted("sequence")
+
+        # If duplicating a section with children, insert the duplicated block after the last child
+        # to keep them together.
+        anchor = section_lines[-1]
+
+        ordered_lines = lines.sorted(lambda l: (l.sequence, l.id))
+
+        anchor_index = ordered_lines.ids.index(anchor.id)
+
+        # Lines after anchor (including same sequence ones)
+        lines_to_shift = ordered_lines[anchor_index + 1:]
+
+        shift_by = len(section_lines) + 1
+
+        # Shift existing lines
+        commands = [
+            Command.update(line.id, {"sequence": line.sequence + shift_by})
+            for line in lines_to_shift
+        ]
+
+        # Insert duplicated block
+        base_sequence = anchor.sequence + 1
+        commands.extend(
+            Command.create({
+                **line.copy_data()[0],
+                "sequence": base_sequence + i,
+            })
+            for i, line in enumerate(section_lines)
+        )
+
+        order[child_field] = commands
+        new_lines = (order[child_field] - lines).sorted("sequence")
+
+        return {
+            "sections": order.get_sections(child_field),
+            "duplicated_section_id": new_lines[0].id,
+        }
+
+    def delete_section(self, child_field, section_id):
+        """Delete the given section with all its children.
+
+        :param string child_field: The field name of the lines in the order model.
+        :param int section_id: The section id.
+        """
+        lines = self.with_company(self.company_id)[child_field]
+        section = lines.browse(section_id).exists()
+
+        if not section:
+            return
+
+        (section | section._get_section_lines()).unlink()
+
+    def rename_section(self, child_field, section_id, new_name):
+        """Rename the given section.
+
+        :param string child_field: The field name of the lines in the order model.
+        :param int section_id: The section id.
+        :param string new_name: The new name for the section.
+        """
+        section = self.with_company(self.company_id)[child_field].browse(section_id)
+        if section:
+            section.name = new_name
