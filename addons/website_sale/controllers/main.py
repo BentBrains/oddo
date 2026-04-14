@@ -263,7 +263,7 @@ class WebsiteSale(payment_portal.PaymentPortal):
         in_stock=None,
         **_kwargs,
     ):
-        return {
+        res = {
             "search": search,
             "min_price": min_price,
             "max_price": max_price,
@@ -273,6 +273,9 @@ class WebsiteSale(payment_portal.PaymentPortal):
             "in_stock": in_stock,
             **request.session.get("attribute_value_params", {}),
         }
+        if _kwargs.get("attribute_range"):
+            res["attribute_range"] = _kwargs["attribute_range"]
+        return res
 
     def _get_additional_shop_values(self, _values, **_kwargs):
         """Update values used for rendering website_sale.products template."""
@@ -386,6 +389,33 @@ class WebsiteSale(payment_portal.PaymentPortal):
             else:
                 post["tags"] = None
                 tags = {}
+
+        attribute_range = post.pop("attribute_range", None) or request.httprequest.args.get(
+            "attribute_range", ""
+        )
+        attr_range_filters = {}
+        if attribute_range:
+            for part in attribute_range.split(","):
+                try:
+                    attr_id, rest = part.split("-")
+                    min_pav_id, max_pav_id = rest.split("<")
+                    attr_range_filters[int(attr_id)] = (int(min_pav_id), int(max_pav_id))
+                except (ValueError, AttributeError):
+                    continue
+        if attr_range_filters:
+            for attribute_id, (min_pav_id, max_pav_id) in attr_range_filters.items():
+                attribute = self.env["product.attribute"].browse(attribute_id)
+                pavs = attribute.value_ids.sorted(key=lambda v: v.sequence)
+                if not pavs:
+                    continue
+                # Find PAVs between min and max ids by sequence
+                min_pav = self.env["product.attribute.value"].browse(min_pav_id)
+                max_pav = self.env["product.attribute.value"].browse(max_pav_id)
+                selected_pavs = pavs.filtered(
+                    lambda p: min_pav.sequence <= p.sequence <= max_pav.sequence
+                )
+                if selected_pavs:
+                    attribute_value_dict[attribute_id] = selected_pavs.ids
 
         url = category.website_url if category else SHOP_PATH
         keep = QueryURL(
@@ -617,16 +647,37 @@ class WebsiteSale(payment_portal.PaymentPortal):
         ProductAttributeValue = self.env["product.attribute.value"]
         pavs_per_attribute = defaultdict(lambda: ProductAttributeValue)
         if products:
-            grouped_pavs = ProductAttributeValue._read_group(
-                domain=[
-                    ("pav_attribute_line_ids.product_tmpl_id", "in", filtered_query),
+            if not attribute_value_dict:
+                selected_range_attr_ids = self.env["product.attribute"]._search([
+                    ("display_type", "=", "range")
+                ])
+            else:
+                selected_range_attr_ids = list(attr_range_filters.keys())
+
+            if selected_range_attr_ids:
+                domain = [
                     ("attribute_id.visibility", "=", "visible"),
-                ],
+                    "|",
+                    "&",
+                    ("attribute_id", "not in", selected_range_attr_ids),
+                    ("pav_attribute_line_ids.product_tmpl_id", "in", filtered_query),
+                    ("attribute_id", "in", selected_range_attr_ids),
+                ]
+            else:
+                domain = [
+                    ("attribute_id.visibility", "=", "visible"),
+                    ("pav_attribute_line_ids.product_tmpl_id", "in", filtered_query),
+                ]
+            grouped_pavs = ProductAttributeValue._read_group(
+                domain=domain,
                 groupby=["attribute_id"],
                 order="attribute_id",
                 aggregates=["id:recordset"],
             )
-            pavs_per_attribute.update({attribute: pavs.sorted() for attribute, pavs in grouped_pavs})
+            pavs_per_attribute.update({
+                attribute: pavs.sorted() for attribute, pavs in grouped_pavs
+            })
+
             # Return attributes as recordset of `product.attribute`
             attributes = ProductAttribute.union(pavs_per_attribute.keys())
         else:
@@ -674,6 +725,7 @@ class WebsiteSale(payment_portal.PaymentPortal):
                 lambda: products._get_previewed_attribute_values(product_query_params)
             ),
             "pavs_per_attribute": pavs_per_attribute,
+            "attr_range_filters": attr_range_filters,
         }
         nb_filter_sections = len(attributes)
         if filter_by_price_enabled:
