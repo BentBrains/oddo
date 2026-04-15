@@ -7,11 +7,18 @@
                 <t t-if="this.state &amp;&amp; this.state.displayName" t-out="this.state.displayName"/>
             </button>
             <t t-set-slot="content">
-                <t t-foreach="this.items" t-as="item" t-key="item_index">
-                    <DropdownItem class="'user-select-none'" onSelected="() => this.onSelected(item)">
-                        <t t-out="item.name"/>
-                    </DropdownItem>
-                </t>
+                <div t-on-mouseleave="this.onItemHoverOut">
+                    <t t-foreach="this.items" t-as="item" t-key="item_index">
+                        <DropdownItem class="'user-select-none'" 
+                            t-on-pointerdown.prevent="() => {}"
+                            onSelected="() => this.onSelected(item)"
+                            t-on-mouseover="(ev) => this.onItemHover(ev, item)"
+                            t-on-focusin="(ev) => this.onItemHover(ev, item)"
+                        >
+                            <t t-out="item.name"/>
+                        </DropdownItem>
+                    </t>
+                </div>
             </t>
         </Dropdown>
     </t>

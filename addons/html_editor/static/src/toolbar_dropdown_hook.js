@@ -1,4 +1,5 @@
 import { proxy, useEffect, useListener } from "@odoo/owl";
+import { useLayoutEffect } from "@web/owl2/utils";
 
 // Resolve the element backing a ref regardless of its kind, preserving every legacy form and only
 // ADDING the Owl 3 signal case:
@@ -56,9 +57,66 @@ export function useToolbarDropdownFocus(dropdown, buttonRef) {
         "keydown",
         (ev) => {
             if (ev.key === "Escape" && dropdown.isOpen) {
-                resolveRefEl(buttonRef)?.focus();
+                const onKeyUp = (ev) => {
+                    if (ev.key === "Escape" && !dropdown.isOpen) {
+                        resolveRefEl(buttonRef)?.focus();
+                    }
+                };
+
+                document.addEventListener("keyup", onKeyUp, {
+                    capture: true,
+                    once: true,
+                });
             }
         },
         { capture: true }
     );
+}
+
+export function useToolbarDropdownPreview({ overlay, dropdown, preview, commit, revert }) {
+    const reactiveDropdown = proxy(dropdown);
+    useLayoutEffect(
+        () => {
+            if (!reactiveDropdown.isOpen) {
+                resetPreview();
+            }
+        },
+        () => [reactiveDropdown.isOpen]
+    );
+
+    let focusedItem;
+
+    const setPreviewActive = (isPreviewActive) => {
+        overlay?.bus?.trigger("previewChange", { isPreviewActive });
+    };
+
+    const previewItem = (item) => {
+        setPreviewActive(true);
+        preview(item);
+    };
+
+    const resetPreview = () => {
+        setPreviewActive(false);
+        revert();
+    };
+
+    return {
+        commit(item) {
+            setPreviewActive(false);
+            commit(item);
+        },
+        reset: resetPreview,
+        preview(ev, item) {
+            const target = ev.target;
+            if (focusedItem === target) {
+                focusedItem = undefined;
+                return;
+            }
+            focusedItem = target;
+            previewItem(item);
+            if (document.activeElement !== target) {
+                target.focus();
+            }
+        },
+    };
 }
