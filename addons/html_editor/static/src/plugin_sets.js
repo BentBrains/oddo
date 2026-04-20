@@ -83,6 +83,7 @@ import { DomReferenceMapPlugin } from "./core/dom_reference_map_plugin";
 import { DomObserverPlugin } from "./core/dom_observer_plugin";
 import { TableBorderPlugin } from "./main/table/table_border_plugin";
 import { ContrastPlugin } from "./main/font/contrast_plugin";
+import { DatePlugin } from "./others/embedded_components/plugins/date_plugin/date_plugin";
 
 export const CORE_PLUGINS = [
     LegacyCompatibilityPlugin,
@@ -174,6 +175,7 @@ export const EMBEDDED_COMPONENT_PLUGINS = [
     EmbeddedComponentPlugin,
     TableOfContentPlugin,
     ToggleBlockPlugin,
+    DatePlugin,
     EmbeddedVideoPlugin,
     CaptionPlugin,
     SyntaxHighlightingPlugin,
