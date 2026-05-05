@@ -3,6 +3,7 @@
 
 from ast import literal_eval
 from uuid import uuid4
+import json
 
 from odoo import api, fields, models, _
 from odoo.addons.sms.tools.sms_tools import sms_content_to_rendered_html
@@ -206,7 +207,7 @@ class SmsComposer(models.TransientModel):
             elif record.template_id:
                 record.body = record.template_id.body
 
-    @api.depends('composition_mode', 'template_id')
+    @api.depends('composition_mode', 'res_model', 'res_ids', 'template_id')
     def _compute_scheduled_date(self):
         for composer in self:
             if composer.template_id and 'scheduled_date' in composer.template_id._fields:
@@ -377,13 +378,15 @@ class SmsComposer(models.TransientModel):
         sms_values = [
             {
                 'body': self.body,
-                'number': number
+                'number': number,
             } for number in (
                 self.sanitized_numbers.split(',') if self.sanitized_numbers else [self.recipient_single_number_itf or self.recipient_single_number or '']
             )
         ]
         sms_su = self.env['sms.sms'].sudo().create(sms_values)
+
         sms_su.send()
+
         return sms_su
 
     def _action_send_sms_comment_single(self, records=None):
