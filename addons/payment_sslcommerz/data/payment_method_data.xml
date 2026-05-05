@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+    <!-- === PRIMARY PAYMENT METHODS === -->
+
+    <record id="payment_method_card" model="payment.method">
+        <field name="name">Card</field>
+        <field name="code">card</field>
+        <field name="sequence">10</field>
+        <field name="provider_id" ref="payment.payment_provider_sslcommerz"/>
+        <field name="image" type="bytes" file="payment/static/img/card.png"/>
+    </record>
+
+    <record id="payment_method_bkash" model="payment.method">
+        <field name="name">bKash</field>
+        <field name="code">bkash</field>
+        <field name="sequence">20</field>
+        <field name="provider_id" ref="payment.payment_provider_sslcommerz"/>
+        <field name="image" type="bytes" file="payment/static/img/bkash.png"/>
+    </record>
+
+    <record id="payment_method_nagad" model="payment.method">
+        <field name="name">Nagad</field>
+        <field name="code">nagad</field>
+        <field name="sequence">30</field>
+        <field name="provider_id" ref="payment.payment_provider_sslcommerz"/>
+        <field name="image" type="bytes" file="payment/static/img/nagad.png"/>
+    </record>
+
+    <!-- === PAYMENT METHOD BRANDS === -->
+
+    <record id="payment_method_amex" model="payment.method">
+        <field name="name">American Express</field>
+        <field name="code">amex</field>
+        <field
+            name="primary_payment_method_id"
+            eval="ref('payment_sslcommerz.payment_method_card')"
+        />
+        <field name="provider_id" ref="payment.payment_provider_sslcommerz"/>
+        <field name="image" type="bytes" file="payment/static/img/amex.png"/>
+    </record>
+
+    <record id="payment_method_mastercard" model="payment.method">
+        <field name="name">MasterCard</field>
+        <field name="code">mastercard</field>
+        <field name="sequence">50</field>
+        <field
+            name="primary_payment_method_id"
+            eval="ref('payment_sslcommerz.payment_method_card')"
+        />
+        <field name="provider_id" ref="payment.payment_provider_sslcommerz"/>
+        <field name="image" type="bytes" file="payment/static/img/mastercard.png"/>
+    </record>
+
+    <record id="payment_method_visa" model="payment.method">
+        <field name="name">VISA</field>
+        <field name="code">visa</field>
+        <field name="sequence">50</field>
+        <field
+            name="primary_payment_method_id"
+            eval="ref('payment_sslcommerz.payment_method_card')"
+        />
+        <field name="provider_id" ref="payment.payment_provider_sslcommerz"/>
+        <field name="image" type="bytes" file="payment/static/img/visa.png"/>
+    </record>
+
+</odoo>
