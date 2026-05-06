@@ -1,9 +1,11 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 from unittest.mock import patch
+from datetime import timedelta
 
 from odoo.addons.sms.models.mail_thread import MailThread
 from odoo.addons.sms.tests.common import SMSCommon, SMSCase
+from odoo.fields import Datetime
 from odoo.tests import tagged
 
 
@@ -179,7 +181,7 @@ class TestSMSComposerComment(SMSCommon, SMSCase):
 
         self.assertTrue(sms_final, "The final SMS should have been generated from the scheduled message.")
         self.assertEqual(
-            sms_final.body, 
-            sms_plaintext_body, 
+            sms_final.body,
+            sms_plaintext_body,
             "The final SMS body does not match the original plaintext or contains duplicated URLs."
         )
