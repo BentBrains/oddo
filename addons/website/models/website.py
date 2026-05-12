@@ -2045,6 +2045,8 @@ class Website(models.CachedModel):
         # Not sure what purpose this serves, as it mostly seems to affect versioned snippets
         # & this logic isn't active unless Website is installed
         # affected bundles: mass_mailing.assets_iframe_style, mass_mailing. ???
+        # it removes the icon assets too it seems :)))) but why?
+        # might not be the sole source..... as after the move, icons are missing unless added to iframe_style_base
         snippet_assets = self.env['ir.asset'].with_context(active_test=False).search_fetch(
             [('path', 'like', '/static%/snippets/')],
             ['active', 'path', 'bundle'], order='id')
