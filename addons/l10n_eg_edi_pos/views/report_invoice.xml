@@ -1,0 +1,12 @@
+<odoo>
+    <data>
+        <template id="egyptian_pos_invoice_qr" inherit_id="l10n_eg_edi_eta.egyptian_invoice">
+            <xpath expr="//div[@id='qrcode_eg']" position="attributes">
+                <attribute name="t-if">o.l10n_eg_edi_pos_qr_code or o.l10n_eg_qr_code</attribute>
+            </xpath>
+            <xpath expr="//div[@id='qrcode_eg']//img" position="attributes">
+                <attribute name="t-att-src">'/report/barcode/?barcode_type=%s&amp;value=%s&amp;width=%s&amp;height=%s&amp;quiet=%s'%('QR', quote_plus(o.l10n_eg_edi_pos_qr_code or o.l10n_eg_qr_code), 130, 130, 0)</attribute>
+            </xpath>
+        </template>
+    </data>
+</odoo>
