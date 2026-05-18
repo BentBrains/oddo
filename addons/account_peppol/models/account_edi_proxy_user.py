@@ -10,6 +10,7 @@ from odoo.exceptions import UserError
 from odoo.tools import format_list
 from odoo.addons.account_edi_proxy_client.models.account_edi_proxy_user import AccountEdiProxyError
 from odoo.addons.account_peppol.tools.demo_utils import handle_demo
+from odoo.addons.account_peppol.tools.peppol_errors import render_peppol_errors
 
 _logger = logging.getLogger(__name__)
 BATCH_SIZE = 50
@@ -353,7 +354,7 @@ class AccountEdiProxyClientUser(models.Model):
                     # "Peppol request not ready" error:
                     # thrown when the IAP is still processing the message
                     continue
-                move._message_log(body=self.env._("Peppol error: %s", content['error'].get('data', {}).get('message') or content['error']['message']))
+                move._message_log(body=render_peppol_errors(content['error'], move))
                 move.peppol_move_state = 'error'
                 processed_message_uuids.append(uuid)
                 continue
