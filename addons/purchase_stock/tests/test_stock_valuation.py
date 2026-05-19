@@ -69,7 +69,8 @@ class TestPurchaseStockValuation(PurchaseTestCommon):
 
         self.assertEqual(self.product_avco.total_value, 120)
         self.assertEqual(self.product_avco.with_context(to_date="2025-01-01").total_value, 0)
-        self.assertEqual(self.product_avco.with_context(to_date="2025-01-02").total_value, 80)
+        # No recomputation at date. Even if the bill was issued later we always use the last move value
+        self.assertEqual(self.product_avco.with_context(to_date="2025-01-02").total_value, 120)
         self.assertEqual(self.product_avco.with_context(to_date="2025-01-03").total_value, 120)
 
     def test_move_value_with_small_decimals(self):
@@ -101,8 +102,8 @@ class TestPurchaseStockValuation(PurchaseTestCommon):
 
         self.assertEqual(self.product_avco.total_value, 50)
         self.assertEqual(self.product_avco.with_context(to_date="2025-01-02").total_value, 0)
-        # It takes the rate from the delivery date (inverse of 1.5 = 0.666666667)
-        self.assertEqual(self.product_avco.with_context(to_date="2025-01-03").total_value, 66.7)
+        # It takes the rate from the bill date. No recompute at date
+        self.assertEqual(self.product_avco.with_context(to_date="2025-01-03").total_value, 50)
         # Bill date rate
         self.assertEqual(self.product_avco.with_context(to_date="2025-01-05").total_value, 50)
 

@@ -453,7 +453,6 @@ class TestLotValuation(TestStockValuationCommon):
         self.assertEqual(move.value, -27)
         return_move = self._make_return(move, 2)
         self.assertEqual(return_move.state, 'done')
-        # Return move has positive value (in move restoring 2 lots)
         self.assertEqual(return_move.value, 18)
         self.assertEqual(self.product.total_value, -9)
 
