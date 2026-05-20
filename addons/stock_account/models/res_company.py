@@ -99,7 +99,10 @@ class ResCompany(models.Model):
             accounts_by_product = self._get_accounts_by_product()
         account_data = defaultdict(float)
         stock_valuation_accounts_ids = {accounts['valuation'].id for accounts in accounts_by_product.values()}
-        stock_valuation_accounts = self.env['account.account'].browse(stock_valuation_accounts_ids)
+        stock_valuation_accounts = (
+            self.env['account.account'].browse(stock_valuation_accounts_ids)
+            | self._get_accounting_valuation_accounts(at_date)
+        )
         domain = Domain([
             ('account_id', 'in', stock_valuation_accounts.ids),
             ('company_id', '=', self.id),
@@ -111,6 +114,28 @@ class ResCompany(models.Model):
         for account, balance in amls_group:
             account_data[account] += balance
         return account_data
+
+    def _get_accounting_valuation_accounts(self, at_date=None):
+        """Return stock valuation accounts that already have posted journal items."""
+        ProductCategory = self.env['product.category'].with_company(self)
+        candidate_accounts = self.account_stock_valuation_id | ProductCategory.search_fetch(
+            domain=[('property_stock_valuation_account_id', '!=', False)],
+            field_names=['property_stock_valuation_account_id'],
+        ).mapped('property_stock_valuation_account_id')
+        if not candidate_accounts:
+            return candidate_accounts
+
+        domain = Domain([
+            ('account_id', 'in', candidate_accounts.ids),
+            ('company_id', '=', self.id),
+            ('parent_state', '=', 'posted'),
+        ])
+        if at_date:
+            domain &= Domain([('date', '<=', at_date)])
+        return self.env['account.account'].union(*(
+            account
+            for account, in self.env['account.move.line']._read_group(domain, ['account_id'], [])
+        ))
 
     def _action_close_stock_valuation(self, at_date=None):
         aml_vals_list = []
@@ -144,7 +169,17 @@ class ResCompany(models.Model):
             company.action_close_stock_valuation(auto_post=True)
 
     def _get_valuation_product_domain(self):
-        return [('is_storable', '=', True)]
+        return [
+            ('is_storable', '=', True),
+            '|',
+            ('stock_move_ids', 'any', [
+                ('company_id', '=', self.id),
+                ('state', '=', 'done'),
+            ]),
+            ('account_move_line_ids', 'any', [
+                ('company_id', '=', self.id),
+            ]),
+        ]
 
     def _get_accounts_by_product(self, products=None):
         if not products:
@@ -231,8 +266,6 @@ class ResCompany(models.Model):
 
     def _get_stock_valuation_account_vals(self, accounts_by_product, at_date=None, extra_aml_vals_list=None):
         amls_vals_list = []
-        if not accounts_by_product:
-            return amls_vals_list
 
         extra_balance = self._get_extra_balance(extra_aml_vals_list)
 
