@@ -562,7 +562,7 @@ class TestVNEDI(AccountTestInvoicingCommon):
             active_ids=sale_order.ids,
             active_model='sale.order',
         ).create({
-            'advance_payment_method': 'fixed',
+            'advance_payment_method': 'downpayment',
             'fixed_amount': 150.0,
         })
         downpayment_wizard.create_invoices()
