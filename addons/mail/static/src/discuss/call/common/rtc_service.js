@@ -11,6 +11,7 @@ import { assignDefined, closeStream } from "@mail/utils/common/misc";
 import { proxy, toRaw } from "@odoo/owl";
 
 import { browser } from "@web/core/browser/browser";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { pick } from "@web/core/utils/objects";
@@ -886,6 +887,20 @@ export class Rtc extends Record {
         await this.fullscreen.exit(CALL_FULLSCREEN_ID);
     }
 
+    async askCallSwitchConfirmation() {
+        return new Promise((resolve) => {
+            this.dialog.add(ConfirmationDialog, {
+                body: _t("You are already in another call. Are you sure you want to switch?"),
+                cancel: () => resolve(false),
+                cancelLabel: _t("Discard"),
+                confirm: () => resolve(true),
+                confirmLabel: _t("Confirm"),
+                dismiss: () => resolve(false),
+                title: _t("Confirmation"),
+            });
+        });
+    }
+
     /**
      * @returns {Promise<void>}
      */
@@ -895,6 +910,25 @@ export class Rtc extends Record {
             return;
         }
         await this.exitFullscreen();
+    }
+
+    /**
+     * Like toggleCall but shows a confirmation dialog first when switching calls.
+     * @param {import("models").DiscussChannel} channel
+     * @param {Object} [options]
+     * @param {boolean} [options.audio]
+     * @param {boolean} [options.camera]
+     */
+    async requestToggleCall(channel, options) {
+        if (
+            this.channel &&
+            channel.notEq(this.channel) &&
+            !(await this.askCallSwitchConfirmation())
+        ) {
+            return false;
+        }
+        await this.toggleCall(channel, options);
+        return true;
     }
 
     /**

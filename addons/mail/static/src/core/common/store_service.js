@@ -333,6 +333,14 @@ export class Store extends BaseStore {
         );
     }
 
+    async requestStartMeeting() {
+        const rtc = this.env.services["discuss.rtc"];
+        if (rtc.channel && !(await rtc.askCallSwitchConfirmation())) {
+            return;
+        }
+        await this.startMeeting();
+    }
+
     async startMeeting() {
         const localizedDatetime = this.store.self?.tz
             ? DateTime.now().setZone(this.store.self?.tz)
