@@ -501,9 +501,19 @@ class ProductProduct(models.Model):
         :param extra_domain:    Any extra domain to add to the search.
         :returns:               A product or an empty recordset if not found.
         '''
+        search_plan = [method[1] for method in sorted(self._get_retrieval_product_search_plan())]
+        company = company or self.env.company
+        # retrieve product from name can be disabled in the settings (if enterprise)
+        if (
+            self.env['ir.module.module']._get('account_accountant').state == 'installed'
+            and not company.predict_bill_product
+            and self._import_retrieve_product_from_name in search_plan
+        ):
+            search_plan.remove(self._import_retrieve_product_from_name)
+
         self._import_retrieve_product(
-            search_plan=[method[1] for method in sorted(self._get_retrieval_product_search_plan())],
-            company=company or self.env.company,
+            search_plan=search_plan,
+            company=company,
             product_values_list=[product_vals],
         )
         return product_vals.get('product') or self.env['product.product']
