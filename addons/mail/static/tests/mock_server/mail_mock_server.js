@@ -1107,6 +1107,14 @@ function _process_request_for_all(store, name, params, context = {}) {
         /** @type {import("mock_models").MailMessage} */
         const MailMessage = this.env["mail.message"];
         const channel = this.env["discuss.channel"].browse(params.channel_id);
+        const initial_fetch = params.fetch_params.initial_fetch;
+        if (initial_fetch) {
+            delete params.fetch_params.initial_fetch;
+            const selfMember = DiscussChannelMember.browse(channel.self_member_id);
+            if (selfMember.new_message_separator) {
+                params.fetch_params.around = channel.new_message_separator;
+            }
+        }
         const messages = _resolve_messages.call(this, store, {
             ...params.fetch_params,
             domain: [],
