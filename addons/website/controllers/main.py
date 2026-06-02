@@ -1454,7 +1454,7 @@ class Website(Home):
                 record.write({link['field']: new_html_content})
 
     @http.route(['/website/get_seo_data'], type='jsonrpc', auth="user", website=True, readonly=True)
-    def get_seo_data(self, res_id, res_model):
+    def get_seo_data(self, res_id, res_model, main_object_id=None, main_object_model=None):
         """
         Fetch SEO metadata for a given record.
 
@@ -1467,13 +1467,15 @@ class Website(Home):
         Args:
             res_id (int): ID of the record to fetch metadata for.
             res_model (str): Model name of the record (e.g. ``website.page``).
+            main_object_id (int): ID of the record to fetch metadata for.
+            main_object_model (str): Model name of the record.
 
         Returns:
             dict: A mapping of SEO data including:
                 - `lang` (object): Current language (object with at least `code` and `name`).
                 - `multi_lang` (bool): Whether the website supports multiple languages.
                 - `can_edit_seo` (bool): Whether the current user can edit SEO fields.
-                - `website_is_published` (bool, optional): Page publication status (for website pages).
+                - `website_is_published` (bool, optional): main object publication status.
                 - `website_indexed` (bool, optional): Whether the page is indexed (for website pages).
                 - `website_id` (int, optional): ID of the related website (for website pages).
                 - `website_meta_title` (str): Title for SEO.
@@ -1483,6 +1485,7 @@ class Website(Home):
                 - `has_social_default_image` (bool): Whether the site has a default social sharing image.
                 - `seo_name` (str, optional): Slugified custom SEO name (if supported).
                 - `seo_name_default` (str, optional): Default slugified name (fallback).
+                - `website_page_visibility` (bool, optional): Visibility status for website pages.
 
         Raises:
             werkzeug.exceptions.Forbidden: If the user lacks the required access rights.
@@ -1512,7 +1515,11 @@ class Website(Home):
             'can_edit_seo': True,
         }
         if res_model == 'website.page':
-            res["website_is_published"] = record.website_published
+            res["website_page_visibility"] = record.visibility == "public"
+        if main_object_id and main_object_model:
+            main_record = request.env[main_object_model].browse(main_object_id)
+            if hasattr(main_record, 'website_published'):
+                res["website_is_published"] = main_record.website_published
 
         try:
             self.env.website._check_user_can_modify(record)
