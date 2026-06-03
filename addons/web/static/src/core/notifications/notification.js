@@ -1,41 +1,21 @@
-import { useRef } from "@web/owl2/utils";
-import { Component, onMounted, props, t } from "@odoo/owl";
-
-const AUTOCLOSE_DELAY = 4000;
+import { Component, onMounted, props, signal, applyDefaults } from "@odoo/owl";
+import { NotificationSchema } from "./notification_plugin";
 
 export class Notification extends Component {
     static template = "web.NotificationWowl";
-    props = props({
-        message: t.customValidator(
-            t.any(),
-            (m) =>
-                typeof m === "string" || (typeof m === "object" && typeof m.toString === "function")
-        ),
-        type: t.selection(["warning", "danger", "success", "info"]).optional("warning"),
-        title: t.or([t.string(), t.boolean(), t.object({ toString: t.function() })]).optional(),
-        className: t.string().optional(""),
-        buttons: t
-            .array(
-                t.object({
-                    name: t.string(),
-                    icon: t.string().optional(),
-                    primary: t.boolean().optional(),
-                    onClick: t.function(),
-                })
-            )
-            .optional([]),
-        sticky: t.boolean().optional(),
-        autocloseDelay: t.number().optional(AUTOCLOSE_DELAY),
-        close: t.function(),
-    });
+    props = applyDefaults(props(NotificationSchema.toShape()), NotificationSchema);
+
+    autocloseProgress = signal.ref();
+
     setup() {
-        this.autocloseProgress = useRef("autoclose_progress_bar");
         onMounted(() => this.startNotificationTimer());
     }
 
     freeze() {
         this.startedTimestamp = false;
-        this.autocloseProgress.el.style.width = 0;
+        if (this.autocloseProgress()) {
+            this.autocloseProgress().style.width = 0;
+        }
     }
 
     refresh() {
@@ -60,8 +40,8 @@ export class Notification extends Component {
                     this.close();
                     return;
                 }
-                if (this.autocloseProgress.el) {
-                    this.autocloseProgress.el.style.width = `${(1 - currentProgress) * 100}%`;
+                if (this.autocloseProgress()) {
+                    this.autocloseProgress().style.width = `${(1 - currentProgress) * 100}%`;
                 }
                 requestAnimationFrame(cb);
             }
