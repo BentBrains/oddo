@@ -80,6 +80,13 @@ export class AttendeeCalendarCommonPopover extends CalendarCommonPopover {
         return false;
     }
 
+    isPopoverFieldVisible(fieldId, fieldInfo, record) {
+        if (!this.isEventDetailsVisible) {
+            return fieldId === "partner_id"; // Organizer should be visible for private events
+        }
+        return !this.isInvisible(fieldInfo, record);
+    }
+
     async onClickOpenRecord() {
         const action = await this.orm.call("calendar.event", "action_open_calendar_event", [
             this.props.record.id,

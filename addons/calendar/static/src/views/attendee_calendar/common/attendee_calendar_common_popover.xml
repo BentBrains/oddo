@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates>
     <t t-name="calendar.AttendeeCalendarCommonPopover.body" t-inherit="web.CalendarCommonPopover.body" t-inherit-mode="primary">
-        <xpath expr="//ul[hasclass('o_cw_popover_fields_secondary')]" position="attributes">
-            <attribute name="t-if">this.isEventDetailsVisible</attribute>
+        <xpath expr="//t[@t-if='!this.isInvisible(fieldInfo, slot.record)']" position="attributes">
+            <attribute name="t-if">this.isPopoverFieldVisible(fieldId, fieldInfo, slot.record)</attribute>
         </xpath>
         <xpath expr="//div[hasclass('flex-grow-1')]" position="attributes">
             <attribute name="t-if">!fieldInfo.options.shouldOpenRecord</attribute>
