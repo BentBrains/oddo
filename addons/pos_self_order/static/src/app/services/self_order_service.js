@@ -282,6 +282,7 @@ export class SelfOrder extends Reactive {
     }
 
     removeLine(line) {
+        this.resetTip();
         this.currentOrder.removeOrderline(line);
     }
 
@@ -426,6 +427,20 @@ export class SelfOrder extends Reactive {
         return product.attribute_line_ids.some((a) => a.product_template_value_ids.length > 1);
     }
 
+    resetTip() {
+        const tipLine = this.currentOrder.lines.find((l) => l.isTipLine());
+        if (!tipLine) {
+            return;
+        }
+        if (tipLine.isSynced) {
+            tipLine.qty = 1;
+            tipLine.setUnitPrice(0);
+        } else {
+            tipLine.delete();
+        }
+        this.currentOrder.setTip(false);
+    }
+
     async addToCart(
         productTemplate,
         qty,
@@ -435,6 +450,7 @@ export class SelfOrder extends Reactive {
         comboValues = {}
     ) {
         const product = productTemplate.product_variant_ids[0];
+        this.resetTip();
         const values = getOrderLineValues(
             this,
             productTemplate,
@@ -831,11 +847,11 @@ export class SelfOrder extends Reactive {
     }
 
     async sendDraftOrderToServer() {
-        if (
-            Object.keys(this.currentOrder.changes).length === 0 ||
-            this.currentOrder.lines.length === 0
-        ) {
-            return this.currentOrder;
+        const order = this.currentOrder;
+        const hasTipLine = this.config.tip_product_id && order.lines.some((l) => l.isTipLine());
+
+        if ((Object.keys(order.changes).length === 0 && !hasTipLine) || order.lines.length === 0) {
+            return order;
         }
 
         try {
@@ -1130,6 +1146,9 @@ export class SelfOrder extends Reactive {
             (acc, [key, { qty }]) => {
                 const line = this.models["pos.order.line"].getBy("uuid", key);
                 if (line && qty && qty > 0) {
+                    if (line.isTipLine()) {
+                        return acc;
+                    }
                     if (!line.combo_parent_id) {
                         acc.count += qty;
                     }
