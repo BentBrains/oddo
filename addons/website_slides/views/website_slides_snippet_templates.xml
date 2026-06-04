@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="dynamic_filter_template_slide_channel_card" name="Card" data-extra-classes="g-3"
+        data-column-classes="col-12 col-sm-6 col-lg-4 col-xxl-3">
+        <div t-foreach="records" t-as="data" class="w-100 h-100">
+            <t t-set="record" t-value="data['_record']"/>
+            <div class="card h-100">
+                <a t-att-href="data['call_to_action_url']" t-att-title="record.name" class="text-decoration-none text-reset d-flex flex-column h-100">
+                    <div class="card-img-top ratio ratio-16x9 overflow-hidden">
+                        <t t-call="website.record_cover"
+                            _record="record"
+                            _bg="record.image_512 and 'url(%s)' % website.image_url(record, 'image_512') or 'none'"
+                            additionnal_classes.f="position-absolute o_snippet_not_selectable" />
+                    </div>
+                    <div class="card-body">
+                        <div class="o_line_clamp o_line_clamp_1 card-title h6" t-field="record.name"/>
+                        <div class="o_line_clamp o_line_clamp_3 small text-muted lh-sm" t-field="record.description_short"/>
+                    </div>
+                    <div t-attf-class="card-footer d-flex align-items-center #{'justify-content-between' if record.total_time else 'justify-content-end'}">
+                        <span t-if="record.total_time" t-out="record.total_time" class="small"
+                            t-options="{'widget': 'duration', 'unit': 'hour', 'round': 'minute', 'format': 'narrow'}"/>
+                        <span class="small"><t t-out="record.total_slides"/> steps</span>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </template>
+</odoo>
