@@ -160,10 +160,6 @@ class CustomerPortal(payment_portal.PaymentPortal):
             return request.redirect("/my")
 
         payment_amount = self._cast_as_float(payment_amount)
-        prepayment_amount = order_sudo._get_prepayment_required_amount()
-        if payment_amount and payment_amount < prepayment_amount and order_sudo.state != "sale":
-            raise MissingError(self.env._("The amount is lower than the prepayment amount."))
-
         advantage_tax_excl, advantage_tax_incl = order_sudo._get_advantages()
 
         if report_type in ("html", "pdf", "text"):
