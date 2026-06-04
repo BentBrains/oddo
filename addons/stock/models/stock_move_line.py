@@ -1130,8 +1130,18 @@ class StockMoveLine(models.Model):
                 return action
         return package
 
-    def action_put_in_pack(self, *, package_id=False, package_type_id=False, package_name=False):
+    def action_put_in_pack(self, *, package_id=False, package_type_id=False, package_name=False, package_capacity=None):
         move_lines = self
+        if package_capacity:
+            # split all MLs from the move
+            if self.env.context.get('put_in_pack_from_picking'):
+                # create new lines of quantity equal to package_capacity
+                move = move_lines.move_id
+                return move.split_move_lines(package_capacity, package_type_id)
+            # split only the selected move line
+            else:
+                return move_lines.split_move_line(package_capacity, package_type_id)
+
         if self.env.context.get('all_move_line_ids'):
             move_lines = self.env['stock.move.line'].browse(self.env.context['all_move_line_ids'])
         # From the 'Moves' button, we want to take all move lines, without caring for picked or with/without packages.
@@ -1244,3 +1254,45 @@ class StockMoveLine(models.Model):
     def _should_set_package(self):
         package_type = self.picking_id.picking_type_id
         return len(package_type) == 1 and package_type.set_package_type
+
+    def split_move_line(self, chunk_capacity, package_type_id=None):
+        """ This function separates a single move line to create new ones with
+        capacity of chunk_capacity.
+        """
+        self.ensure_one()
+        all_quantity = self.quantity  # Move line quantity
+
+        # raise error if package capacity is bigger than all quantity
+        if chunk_capacity > all_quantity:
+            raise ValidationError(_('Package size must be smaller than the initial quantity.'))
+
+        splitted_move_lines = self.env['stock.move.line']
+        isFirst = True
+
+        while all_quantity > 0:
+            # create package with the package_type if provided
+            package_params = {}
+            if package_type_id:
+                package_params = {'package_type_id': package_type_id}
+            package = self.env['stock.package'].create(package_params)
+
+            new_move_line_quantity = min(all_quantity, chunk_capacity)
+            # for first move line, just update values
+            if isFirst:
+                self.write({
+                    'quantity': new_move_line_quantity,
+                    'result_package_id': package.id,
+                })
+                splitted_move_lines += self
+                isFirst = False
+            # for others, create a copy from the existing move line
+            else:
+                copied_move_line = self.copy({
+                    'quantity': new_move_line_quantity,
+                    'result_package_id': package.id,
+                })
+                splitted_move_lines += copied_move_line
+
+            all_quantity -= new_move_line_quantity
+
+        return splitted_move_lines

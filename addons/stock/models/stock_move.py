@@ -1,6 +1,6 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 import itertools
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import timedelta
 from operator import itemgetter
 from re import findall as regex_findall
@@ -2835,3 +2835,116 @@ Please change the quantity done or the rounding precision in your settings.""",
                 'context': ctx,
                 'target': 'new'
             }
+
+    def split_move_lines(self, chunk_capacity, package_type_id=None):
+        """ This function separates move lines to create new ones with
+        capacity of chunk_capacity.
+        """
+        self.ensure_one()
+
+        all_quantity = self.product_qty  # Move quantity
+
+        # raise error if package capacity is bigger than all quantity
+        if chunk_capacity > all_quantity:
+            raise ValidationError(_('Package size must be smaller than the initial quantity.'))
+
+        curr_move_lines = deque(self.move_line_ids)
+        splitted_move_lines = self.env['stock.move.line']
+
+        # if location is not internal, replace all move lines with new ones
+        if self._should_bypass_reservation() or len(self.move_line_ids) == 0:
+            self.move_line_ids.unlink()
+            curr_move_lines = deque()
+
+        package = None
+        package_capacity_left = chunk_capacity  # quantity we can put in a package
+        curr_move_line = curr_move_lines.popleft() if len(curr_move_lines) else None  # last taken ML
+        move_line_to_copy = None  # helps us understand whether we need to copy a line or not
+        move_line_quantity = curr_move_line.quantity if curr_move_line else 0  # quantity left in ML
+        new_move_line_quantity = 0  # quantity for a new ML
+        while all_quantity > 0:
+            # adjust move lines
+            if new_move_line_quantity:
+                # update existing move line
+                added_move_line = None
+                if curr_move_line:
+                    curr_move_line.write({
+                        'quantity': new_move_line_quantity,
+                        'uom_id': self.uom_id,
+                        'result_package_id': package.id,
+                    })
+                    added_move_line = curr_move_line
+                    move_line_to_copy = curr_move_line
+                    curr_move_line = None
+                else:
+                    # copy data from an existing move line, and just change the quantity and package
+                    if move_line_to_copy:
+                        added_move_line = move_line_to_copy.copy({
+                            'uom_id': move_line_to_copy.uom_id.id,
+                            'quantity': new_move_line_quantity,
+                            'result_package_id': package.id,
+                        })
+                    # create a new move line
+                    else:
+                        added_move_line = self.env['stock.move.line'].create({
+                            'move_id': self.id,
+                            'product_id': self.product_id.id,
+                            'uom_id': self.uom_id.id,
+                            'location_id': self.location_id.id,
+                            'location_dest_id': self.location_dest_id.id,
+                            'picking_id': self.picking_id.id,
+                            'company_id': self.company_id.id,
+                            'quantity': new_move_line_quantity,
+                            'result_package_id': package.id,
+                        })
+
+                splitted_move_lines += added_move_line
+                all_quantity -= new_move_line_quantity
+
+            # do not create a new package if last package is not filled
+            if package_capacity_left == chunk_capacity:
+                package_params = {}
+                if package_type_id:
+                    package_params = {'package_type_id': package_type_id}
+                package = self.env['stock.package'].create(package_params)
+
+            if move_line_quantity == 0:
+                # move to the next move line if we can, that has a quantity > 0
+                while len(curr_move_lines) and not curr_move_line:
+                    curr_move_line = curr_move_lines.popleft()
+                    if curr_move_line and not curr_move_line.quantity:
+                        curr_move_line.unlink()
+                        curr_move_line = None
+                move_line_to_copy = None
+                move_line_quantity = curr_move_line.quantity if curr_move_line else 0
+
+            if move_line_quantity > 0:  # get data from existing move lines
+
+                # if this move line has more products than a package fits
+                # then we need to continue getting products from this package
+                if move_line_quantity > package_capacity_left:
+                    new_move_line_quantity = package_capacity_left
+                    move_line_quantity -= package_capacity_left
+                    package_capacity_left = chunk_capacity
+
+                # otherwise, put all products from a move line to the package
+                # if the package is not yet full, fill it if possible
+                # only if the package is full, create a new one
+                else:
+                    new_move_line_quantity = move_line_quantity
+                    package_capacity_left -= move_line_quantity
+                    move_line_quantity = 0
+                    if package_capacity_left == 0:
+                        package_capacity_left = chunk_capacity
+
+            # if there are no move lines left, create new ones
+            else:
+                new_move_line_quantity = min(all_quantity, package_capacity_left)
+                package_capacity_left = chunk_capacity
+
+        # delete excess move lines
+        for to_delete in curr_move_lines:
+            to_delete.unlink()
+
+        self.write({'move_line_ids': splitted_move_lines.ids})
+        return splitted_move_lines

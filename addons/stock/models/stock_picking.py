@@ -1992,7 +1992,14 @@ class StockPicking(models.Model):
         if self.env.context.get('sml_specific_default'):
             self = self.with_context(clean_context(self.env.context))
         if self.state not in ('done', 'cancel'):
-            return self.move_line_ids.action_put_in_pack(package_id=package_id, package_type_id=package_type_id, package_name=package_name)
+            context = self._get_put_in_pack_context()
+            return self.move_line_ids.with_context(**context).action_put_in_pack(package_id=package_id, package_type_id=package_type_id, package_name=package_name)
+
+    def _get_put_in_pack_context(self):
+        return {
+            **self.env.context,
+            'put_in_pack_from_picking': True,
+        }
 
     @api.model
     def get_action_click_graph(self):

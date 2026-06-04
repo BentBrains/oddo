@@ -156,8 +156,7 @@
                             </div>
                         </group>
                         <div>
-                            <div class="mt-1 mb-2 ms-auto d-flex flex-row flex-lg-column gap-2 w-lg-50"
-                                invisible="not display_assign_serial and not display_import_lot">
+                            <div class="mt-1 mb-2 ms-auto d-flex flex-row flex-lg-column gap-2 w-lg-50">
                                 <widget name="generate_serials" class="flex-grow-1" invisible="not display_assign_serial"/>
                                 <widget name="import_lots" class="flex-grow-1" invisible="not display_import_lot"/>
                             </div>
