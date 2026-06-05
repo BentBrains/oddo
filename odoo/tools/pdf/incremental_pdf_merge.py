@@ -15,6 +15,7 @@ from odoo.tools.pdf import (
     NameObject,
     BooleanObject,
     NumberObject,
+    RectangleObject,
     TextStringObject,
     DecodedStreamObject as StreamObject,
 )
@@ -23,6 +24,20 @@ from .constants import TrailerKeys as TK, PageAttributes as PG
 from .incremental_writer import IncrementalWriter
 
 _logger = logging.getLogger(__name__)
+
+
+def get_page_media_box(page) -> RectangleObject:
+    """ Returns the page's ``/MediaBox``, falling back to US Letter when absent.
+
+    ISO 32000-1:2008 (Section 7.7.3.3) requires a ``/MediaBox`` on every page (own or
+    inherited), but some PDFs omit it entirely. Assume US Letter instead of crashing.
+
+    :param page: The page object to read the media box from.
+    """
+    try:
+        return page.mediabox
+    except (TypeError, AssertionError):
+        return RectangleObject((0, 0, 612, 792))
 
 
 class IndirectObjectsWrapper:
@@ -150,7 +165,7 @@ class IncrementalPdfMerge:
                 continue
 
             overlay_resources = overlay_page.get(PG.RESOURCES, DictionaryObject())
-            media_box = page.mediabox
+            media_box = get_page_media_box(page)
 
             # Create the Appearance Stream XObject (Section 8.10): Extracts the raw content stream and
             # resources from the overlay page and wraps them in a Form XObject.

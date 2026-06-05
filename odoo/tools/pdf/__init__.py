@@ -54,9 +54,9 @@ PdfReaderBase, PdfWriter, filters, generic, errors, create_string_object =\
     pypdf.PdfReader, pypdf.PdfWriter, pypdf.filters, pypdf.generic, pypdf.errors, pypdf.create_string_object
 # because they got re-exported
 (ArrayObject, BooleanObject, ByteStringObject, DecodedStreamObject, DictionaryObject,
- IndirectObject, NameObject, NumberObject, PdfObject, NullObject, TextStringObject) =\
+ IndirectObject, NameObject, NumberObject, PdfObject, NullObject, RectangleObject, TextStringObject) =\
     (generic.ArrayObject, generic.BooleanObject, generic.ByteStringObject, generic.DecodedStreamObject, generic.DictionaryObject, generic.IndirectObject,
-     generic.NameObject, generic.NumberObject, generic.PdfObject, generic.NullObject, generic.TextStringObject)
+     generic.NameObject, generic.NumberObject, generic.PdfObject, generic.NullObject, generic.RectangleObject, generic.TextStringObject)
 
 # compatibility aliases
 PdfReadError = errors.PdfReadError  # moved in 2.0
