@@ -179,8 +179,40 @@ class TestAllocations(TestHrHolidaysCommon):
         self.assertEqual(employee_allocation.number_of_hours_display, 10)
         self.assertEqual(employee_emp_allocation.number_of_hours_display, 10)
 
+<<<<<<< ff1e936a7fe482a5180d09d54fd58f5796f50392
     def change_allocation_hours_unit(self):
         self.work_entry_type.write({
+||||||| aa7b5921191a0ff53ef1cc32af99fe458c45c0da
+    def change_allocation_type_hours(self):
+        self.leave_type.write({
+=======
+    def test_allocation_hours_recompute_on_schedule_change(self):
+        self.leave_type.request_unit = 'hour'
+        self.employee.resource_calendar_id = self.employee_emp.resource_calendar_id  # 8 hours/day
+
+        allocation = self.env['hr.leave.allocation'].create({
+            'name': 'Hours Allocation',
+            'holiday_status_id': self.leave_type.id,
+            'employee_id': self.employee.id,
+            'allocation_type': 'regular',
+            'number_of_days': 7,  # 7 days * 8 hours/day = 56 hours
+        })
+        self.assertEqual(allocation.number_of_hours_display, 56)
+
+        # Moving the employee to a 7 hours/day schedule must recompute the
+        # allocation duration so the accrued hours stay unchanged.
+        self.employee.resource_calendar_id = self.calendar_35h
+        self.assertEqual(allocation.number_of_days, 8)  # 56 hours / 7 hours/day
+        self.assertEqual(allocation.number_of_hours_display, 56)
+
+        # A later accrual adds time at the new schedule (number_of_days += days).
+        # The hours accrued under the old schedule must not be revalued.
+        allocation.number_of_days += 8  # +8 days * 7 hours/day = +56 hours
+        self.assertEqual(allocation.number_of_hours_display, 112)  # 56 + 56
+
+    def change_allocation_type_hours(self):
+        self.leave_type.write({
+>>>>>>> 620d0f72f7bd8ec59a029ea937aee39b313b5dde
             'name': 'Custom Time Off Test',
             'allocation_validation_type': 'hr'
         })
