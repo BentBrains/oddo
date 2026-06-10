@@ -198,7 +198,7 @@ class HrWorkEntryType(models.Model):
                 public_holiday_to_date = public_holiday.date_to.date()
 
                 if leave_from_date <= public_holiday_to_date and leave_to_date >= public_holiday_from_date:
-                    raise ValidationError(_("You cannot modify the 'Public Holiday Included' setting since one or more leaves for that \
+                    raise ValidationError(self.env._("You cannot modify the 'Public Holiday Included' setting since one or more leaves for that \
 time type are overlapping with public holidays, meaning that the balance of those employees would be affected by this change."))
 
     @api.constrains('count_days_as')
@@ -520,7 +520,11 @@ been taken for this time off type. Changing it now would affect existing employe
         for employee in employees:
             for work_entry_type in self:
                 lt_info = (
-                    work_entry_type.name,
+                    {
+                        'name': work_entry_type.name,
+                        'id': work_entry_type.id,
+                        'color': work_entry_type.color
+                    },
                     {
                         'remaining_leaves': 0,
                         'virtual_remaining_leaves': 0,
