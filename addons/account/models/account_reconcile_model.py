@@ -68,10 +68,16 @@ class AccountReconcileModelLine(models.Model):
             if record.amount_type == 'fixed' and record.amount == 0:
                 raise UserError(_("The amount is not a number"))
             if record.amount_type == 'percentage_st_line' and record.amount == 0:
-                raise UserError(_("Balance percentage can't be 0"))
-            if record.amount_type == 'percentage' and record.amount == 0:
                 raise UserError(_("Statement line percentage can't be 0"))
+<<<<<<< 56e149832f296f36f2704144280b1341fac3cd10
             if record.amount_type in {'regex', 'from_transaction_details'}:
+||||||| bfdcc8de11b17865f15d06cb68e1fd0ba5787303
+            if record.amount_type == 'regex':
+=======
+            if record.amount_type == 'percentage' and record.amount == 0:
+                raise UserError(_("Balance percentage can't be 0"))
+            if record.amount_type == 'regex':
+>>>>>>> 1e2c48f952b04eca853177406f2bd01da9bd1e1e
                 try:
                     re.compile(record.amount_string)
                 except re.error:
