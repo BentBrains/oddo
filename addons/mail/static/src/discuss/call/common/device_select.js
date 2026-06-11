@@ -112,4 +112,12 @@ export class DeviceSelect extends Component {
         }
         return this.store.rtc.microphonePermission === "granted";
     }
+
+    async handlePermissionKeydown(ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            const kind = this.props.kind;
+            await this.showPermissionDialog(kind);
+        }
+    }
 }
