@@ -3,3 +3,4 @@
 
 from . import test_sale_expense
 from . import test_reinvoice
+from . import test_so_expense_purchase_price
