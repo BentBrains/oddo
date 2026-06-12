@@ -20,7 +20,8 @@ const messagePatch = {
             super.isTranslatable ||
             (this.store.hasMessageTranslationFeature &&
                 this.channel_id?.channel_type === "livechat" &&
-                this.store.self_user?.share === false)
+                (this.channel_id?.self_member_id?.livechat_member_type === "agent" ||
+                    this.isSelfAuthored))
         );
     },
 };
