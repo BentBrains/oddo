@@ -43,7 +43,7 @@
                         <t t-call="website.s_mega_menu_big_icons_subtitles_item"
                             _icon_classes.f="fa-question-circle bg-o-color-1"
                             _title.translate="F.A.Q."
-                            _text.translate="All informations you need"/>
+                            _text.translate="All the information you need"/>
                         <t t-call="website.s_mega_menu_big_icons_subtitles_item"
                             _icon_classes.f="fa-shopping-basket bg-o-color-5"
                             _title.translate="Points of sale"
