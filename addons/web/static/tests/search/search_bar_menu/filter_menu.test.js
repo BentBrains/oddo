@@ -355,6 +355,44 @@ test("filter by a date field using relative smart dates works", async () => {
     expect(searchBar.env.searchModel.domain).toEqual([]);
 });
 
+test("several date filters in the same group each get relative smart dates", async () => {
+    mockDate("2017-03-22T01:00:00"); // Wednesday
+
+    const searchBar = await mountWithSearch(SearchBar, {
+        resModel: "foo",
+        searchViewId: false,
+        searchMenuTypes: ["filter"],
+        // Two date filters in the same group (no separator between them).
+        searchViewArch: `
+            <search>
+                <filter string="Start" name="start" date="date_field"/>
+                <filter string="End" name="end" date="birthday"/>
+            </search>
+        `,
+    });
+    await toggleSearchBarMenu();
+
+    const relativeOptions = ["Today", "This Week", "This Month", "This Quarter", "This Year"];
+
+    // Both date filters expose the relative smart-date options, not only the first one.
+    await toggleMenuItem("Start");
+    expect(queryAllTexts`.o-dropdown--menu .o_item_option`.slice(0, 5)).toEqual(relativeOptions);
+    await toggleMenuItem("Start"); // collapse
+
+    await toggleMenuItem("End");
+    expect(queryAllTexts`.o-dropdown--menu .o_item_option`.slice(0, 5)).toEqual(relativeOptions);
+
+    // Selecting a relative option on the second filter filters its own field.
+    await toggleMenuItemOption("End", "This Month");
+    expect(isOptionSelected("End", "This Month")).toBe(true);
+    expect(getFacetTexts()).toEqual(["End: This Month"]);
+    expect(searchBar.env.searchModel.domain).toEqual([
+        "&",
+        ["birthday", ">=", "today =1d"],
+        ["birthday", "<", "today =1d +1m"],
+    ]);
+});
+
 test("period and relative options of a date filter are mutually exclusive", async () => {
     mockDate("2017-03-22T01:00:00"); // Wednesday
 
