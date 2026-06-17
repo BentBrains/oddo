@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="report_export_commercial_invoice_doc">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page text-dark o_l10n_in_export_commercial_invoice">
+
+                        <div class="row mt-5 mb-4 align-items-start w-100" name="invoice_header">
+                            <div class="col-12 text-center">
+                                <h4 class="fw-bold mb-1 fs-5 text-primary">COMMERCIAL INVOICE</h4>
+                                <div class="text-uppercase small" t-if="o.fiscal_position_id and not is_html_empty(o.fiscal_position_id.note)" t-field="o.fiscal_position_id.note"/>
+                            </div>
+                        </div>
+
+                        <div class="row mb-3" name="partner_info">
+                            <div class="col-6" name="buyer_address">
+                                <strong>Buyer</strong><br/>
+                                <span t-field="o.partner_id.name"/><br/>
+                                <span t-field="o.partner_id.street"/>
+                                <t t-if="o.partner_id.street2">
+                                    , <span t-field="o.partner_id.street2"/>
+                                </t>
+                                <br/>
+                                <span t-field="o.partner_id.city"/>, <span t-field="o.partner_id.country_id.name"/><br/>
+                                Place of Supply - <span t-field="o.l10n_in_state_id.name"/>
+                            </div>
+                            <div class="col-6" name="consignee_address">
+                                <strong>Consignee</strong><br/>
+                                <span t-field="o.partner_shipping_id.name"/><br/>
+                                <span t-field="o.partner_shipping_id.street"/>
+                                <t t-if="o.partner_shipping_id.street2">
+                                    , <span t-field="o.partner_shipping_id.street2"/>
+                                </t>
+                                <br/>
+                                <span t-field="o.partner_shipping_id.city"/>, <span t-field="o.partner_shipping_id.country_id.name"/>
+                            </div>
+                        </div>
+
+                        <div class="mb-2 fw-bold text-primary fs-5" name="invoice_name" t-field="o.name"/>
+
+                        <div class="row mb-2" id="invoice_metadata_row_1">
+                            <div class="col-2" name="invoice_date" t-if="o.invoice_date">
+                                <strong>Invoice Date</strong><br/>
+                                <span t-field="o.invoice_date"/>
+                            </div>
+                            <div class="col-2" name="due_date" t-if="o.invoice_date_due">
+                                <strong>Due Date</strong><br/>
+                                <span t-field="o.invoice_date_due"/>
+                            </div>
+                            <div class="col-2" name="shipping_bill_no" t-if="o.l10n_in_shipping_bill_number">
+                                <strong>Shipping Bill No.</strong><br/>
+                                <span t-field="o.l10n_in_shipping_bill_number"/>
+                            </div>
+                            <div class="col-2" name="incoterm" t-if="o.invoice_incoterm_id">
+                                <strong>Incoterm</strong><br/>
+                                <span t-field="o.invoice_incoterm_id.code"/>
+                            </div>
+                        </div>
+
+                        <div class="row mb-4" id="invoice_metadata_row_2">
+                            <div class="col-3" name="port_code" t-if="o.l10n_in_shipping_port_code_id">
+                                <strong>Port Code</strong><br/>
+                                <span t-field="o.l10n_in_shipping_port_code_id.code"/>
+                            </div>
+                        </div>
+
+                        <table class="table table-sm table-bordered border-dark w-100 mb-0" name="invoice_line_table">
+                            <thead class="text-center text-uppercase small">
+                                <tr>
+                                    <th name="th_description" class="text-start">DESCRIPTION</th>
+                                    <th name="th_hsn">HSN</th>
+                                    <th name="th_quantity">QUANTITY</th>
+                                    <th name="th_priceunit">UNIT PRICE</th>
+                                    <th name="th_weight">WEIGHT</th>
+                                    <th name="th_totalweight">TOTAL WEIGHT</th>
+                                    <th name="th_subtotal" class="text-end">AMOUNT (<span t-field="o.currency_id.name"/>)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="invoice_tbody">
+                                <t t-foreach="o.invoice_line_ids.filtered(lambda l: l.display_type == 'product')" t-as="line">
+                                    <tr class="text-center" name="invoice_line_row">
+                                        <td class="text-start"><span t-field="line.name"/></td>
+                                        <td><span t-field="line.l10n_in_hsn_code"/></td>
+                                        <td><span t-field="line.quantity"/></td>
+                                        <td><span t-field="line.price_unit"/></td>
+                                        <td>
+                                            <span t-out="line.product_id.weight"/>
+                                            <span t-field="line.product_id.weight_uom_name"/>
+                                        </td>
+                                        <td>
+                                            <span t-out="line.product_id.weight * line.quantity"/>
+                                            <span t-field="line.product_id.weight_uom_name"/>
+                                        </td>
+                                        <td class="text-end"><span t-field="line.price_subtotal"/></td>
+                                    </tr>
+                                </t>
+
+                                <!-- Totals Section -->
+                                <tr>
+                                    <td colspan="5" rowspan="3" class="p-2 align-middle" style="border-bottom: hidden !important; border-left: hidden !important;">
+                                        <div name="edi_qr_code" class="w-100"></div>
+                                    </td>
+                                    <td name="td_untaxed_label" class="border-dark fw-bold text-nowrap">Untaxed Amount</td>
+                                    <td name="td_untaxed_amount" class="text-end border-dark"><span t-field="o.amount_untaxed"/></td>
+                                </tr>
+                                <tr>
+                                    <td name="td_igst_label" class="border-dark fw-bold">IGST</td>
+                                    <td name="td_igst_amount" class="text-end border-dark"><span t-field="o.amount_tax"/></td>
+                                </tr>
+                                <tr>
+                                    <td name="td_total_label" class="border-dark fw-bold text-primary">Total</td>
+                                    <td name="td_total_amount" class="text-end border-dark fw-bold text-primary"><span t-field="o.amount_total"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <div class="text-end mt-1 text-primary small" name="total_in_words">
+                            Total Amount in words:<br/>
+                            <span t-out="o.currency_id.amount_to_text(o.amount_total)"/>
+                        </div>
+
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

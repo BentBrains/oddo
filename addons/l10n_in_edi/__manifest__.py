@@ -22,6 +22,7 @@ For the creation of API username and password please ref this document: <https:/
         'views/edi_pdf_report.xml',
         'views/res_config_settings_views.xml',
         'views/account_journal_dashboard_views.xml',
+        'views/l10n_in_report_export_commercial_invoice_inherit.xml',
         'wizard/l10n_in_edi_cancel_views.xml',
         'security/ir.access.csv',
     ],
