@@ -4777,3 +4777,10 @@ class TestAccountMoveOutInvoiceOnchanges(AccountTestInvoicingCommon):
             909.09,
             msg="Price should be tax included"
         )
+
+    def test_ignore_decimal_precision_for_product_unit_of_measure(self):
+        self.env.cr.cache['account_disable_recursion_stack'] = {'ignore_discount_precision': True,
+        }
+
+        quantity_precision = self.env['decimal.precision'].precision_get('Product Unit of Measure')
+        self.assertEqual(quantity_precision, 13)
