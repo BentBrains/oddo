@@ -247,7 +247,7 @@ class ProductProduct(models.Model):
                 if cost_method == 'standard':
                     std_prices, total_values = products._run_standard_batch(at_date=at_date)
                 elif cost_method == 'average':
-                    std_prices, total_values = products._run_average_batch(at_date=at_date)
+                    std_prices, total_values = products._run_avco(at_date=at_date)
                 else:
                     std_prices, total_values = products._run_fifo_batch(at_date=at_date)
 
@@ -378,7 +378,7 @@ class ProductProduct(models.Model):
         value_by_product_id = {p.id: p.qty_available * std_price_by_product_id.get(p.id, 0) for p in self}
         return std_price_by_product_id, value_by_product_id
 
-    def _run_average_batch(self, at_date=None, lot=None, force_recompute=False):
+    def _run_avco(self, at_date=None, lot=None, force_recompute=False):
         std_price_by_product_id = defaultdict(float)
         value_by_product_id = defaultdict(float)
         quantity_by_product_id = {}
@@ -626,7 +626,7 @@ class ProductProduct(models.Model):
                             product.sudo().standard_price = last_in_price_unit
                 continue
             if cost_method == 'average':
-                new_standard_price_by_product = self._run_average_batch(force_recompute=True)[0]
+                new_standard_price_by_product = self._run_avco(force_recompute=True)[0]
                 for product in products:
                     if product.id in new_standard_price_by_product:
                         product.sudo().standard_price = new_standard_price_by_product[product.id]
