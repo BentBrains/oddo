@@ -199,14 +199,8 @@ registry.category("web_tour.tours").add("PosLoyaltySpecificDiscountWithFreeProdu
             Dialog.confirm("Open Register"),
             ProductScreen.clickDisplayedProduct("Test Product A"),
             ProductScreen.clickDisplayedProduct("Test Product C"),
-            PosLoyalty.orderTotalIs("130.00"),
-            PosLoyalty.isRewardButtonHighlighted(true, false),
-            {
-                content: `click Reward button`,
-                trigger: ProductScreen.controlButtonTrigger("Reward"),
-                run: "click",
-            },
-            Dialog.cancel(),
+            PosLoyalty.hasRewardLine("10% on Test Product C", "-10.00", "1"),
+            PosLoyalty.hasRewardLine("Free Product - Test Product B", "0.00", "1"),
             PosLoyalty.orderTotalIs("130.00"),
         ].flat(),
 });
