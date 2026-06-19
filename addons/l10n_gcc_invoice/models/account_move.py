@@ -26,6 +26,7 @@ class AccountMove(models.Model):
             return 'l10n_gcc_invoice.arabic_english_invoice'
         return super()._get_name_invoice_report()
 
+<<<<<<< 1e669803d7762d660ff56826f08c6ccea3519a2e
     def _num2words(self, number, lang):
         if num2words is None:
             _logger.warning("The library 'num2words' is missing, cannot render textual amounts.")
@@ -33,6 +34,10 @@ class AccountMove(models.Model):
 
         return num2words(number, lang=lang).title()
 
+||||||| 6859fbf063fe9e25d5f41f695554cc11feea3c77
+=======
+    # TODO: Remove in master
+>>>>>>> 19669f752f498a5423d2b66d08decb1b41fc982c
     def _load_narration_translation(self):
         # Workaround to have the english/arabic version of the payment terms
         # in the report
@@ -55,16 +60,15 @@ class AccountMove(models.Model):
         ], dirty=True)
         moves_to_fix.modified(['narration'])
 
+    # TODO: Remove in master
     @api.model_create_multi
     def create(self, vals_list):
         moves = super().create(vals_list)
-        moves._load_narration_translation()
         return moves
 
+    # TODO: Remove in master
     def _compute_narration(self):
         super()._compute_narration()
-        # Only update translations of real records
-        self.filtered('id')._load_narration_translation()
 
 
 class AccountMoveLine(models.Model):
