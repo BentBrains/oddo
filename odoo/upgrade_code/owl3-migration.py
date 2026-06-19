@@ -1100,6 +1100,7 @@ MISC_WHITELIST = {
 }
 # serviceName: [PluginClass, ImportPath]
 SERVICES_MAPPING = {
+    "bus.parameters": ['BusParametersPlugin', '@bus/bus_parameters_plugin'],
     "currency": ['CurrencyPlugin', '@web/webclient/currency_plugin'],
     "discuss.upgrade": ['DiscussUpgradePlugin', '@mail/core/common/upgrade/upgrade_plugin'],
     "notification": ['NotificationPlugin', '@web/core/notifications/notification_plugin'],
