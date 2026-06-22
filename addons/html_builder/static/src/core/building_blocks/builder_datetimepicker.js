@@ -2,6 +2,7 @@ import { useDateTimePicker } from "@web/core/datetime/datetime_picker_hook";
 import { Component, useEffect, proxy, props, t } from "@odoo/owl";
 import { ConversionError, formatDate, formatDateTime, parseDateTime } from "@web/core/l10n/dates";
 import { localization } from "@web/core/l10n/localization";
+import { _t } from "@web/core/l10n/translation";
 import { pick } from "@web/core/utils/objects";
 import { useBuilderComponent, useInputBuilderComponent } from "../utils";
 import { BuilderComponent } from "./builder_component";
@@ -9,6 +10,8 @@ import { BuilderTextInputBase } from "./builder_text_input_base";
 import { textInputBasePassthroughProps } from "./builder_input_base";
 
 const { DateTime } = luxon;
+
+const RELATIVE_TODAY_VALUE = "today";
 
 export class BuilderDateTimePicker extends Component {
     static template = "html_builder.BuilderDateTimePicker";
@@ -42,6 +45,8 @@ export class BuilderDateTimePicker extends Component {
         acceptEmptyDate: t.boolean().optional(true),
         minDate: t.any().optional(() => DateTime.fromObject({ year: 1000 })),
         maxDate: t.any().optional(() => DateTime.now().plus({ year: 200 })),
+        disabled: t.boolean().optional(false),
+        allowRelativeDate: t.boolean().optional(false),
     });
     static components = {
         BuilderComponent,
@@ -51,6 +56,7 @@ export class BuilderDateTimePicker extends Component {
     setup() {
         useBuilderComponent();
         this.defaultValue = DateTime.now().toUnixInteger().toString();
+        this.previousValue = undefined;
         const { state, commit, preview } = useInputBuilderComponent({
             id: this.props.id,
             defaultValue: this.props.acceptEmptyDate ? undefined : this.defaultValue,
@@ -110,6 +116,9 @@ export class BuilderDateTimePicker extends Component {
      * @returns {DateTime} the current value of the datetime picker
      */
     getCurrentValueDateTime() {
+        if (this.isRelativeDate) {
+            return DateTime.now();
+        }
         return this.domState.value ? DateTime.fromSeconds(parseInt(this.domState.value)) : false;
     }
 
@@ -128,6 +137,9 @@ export class BuilderDateTimePicker extends Component {
      * @returns {String} number of seconds
      */
     parseDisplayValue(displayValue) {
+        if (displayValue === RELATIVE_TODAY_VALUE) {
+            return displayValue;
+        }
         if (displayValue === "" && this.props.acceptEmptyDate) {
             return undefined;
         }
@@ -149,18 +161,43 @@ export class BuilderDateTimePicker extends Component {
         return this.defaultValue;
     }
 
+    get isRelativeDate() {
+        return this.state.value === RELATIVE_TODAY_VALUE;
+    }
+
     /**
      * @returns {String} a formatted date string
      */
     get displayValue() {
+        if (this.state.value === RELATIVE_TODAY_VALUE) {
+            return _t("Today");
+        }
         return this.state.value !== undefined ? this.formatRawValue(this.state.value) : undefined;
     }
 
     get textInputBaseProps() {
-        return pick(this.props, ...Object.keys(textInputBasePassthroughProps));
+        return {
+            ...pick(this.props, ...Object.keys(textInputBasePassthroughProps)),
+            disabled: this.props.disabled || this.isRelativeDate,
+        };
     }
 
     onFocus() {
-        this.dateTimePicker.open();
+        if (!this.props.disabled && !this.isRelativeDate) {
+            this.dateTimePicker.open();
+        }
+    }
+
+    toggleRelativeDate() {
+        if (this.props.disabled) {
+            return;
+        }
+        if (!this.isRelativeDate) {
+            this.previousValue = this.domState.value;
+            this.dateTimePicker.close();
+        }
+        this.commit(
+            this.isRelativeDate ? this.formatRawValue(this.previousValue) : RELATIVE_TODAY_VALUE
+        );
     }
 }
