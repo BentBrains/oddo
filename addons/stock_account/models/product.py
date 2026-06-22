@@ -514,18 +514,15 @@ class ProductProduct(models.Model):
 
         return std_price_by_product_id, value_by_product_id
 
-    def _run_fifo(self, quantity, lot=None, at_date=None, location=None):
+    def _get_fifo_price_unit(self, quantity, lot=None, location=None):
         """ Returns the value for the next outgoing product base on the qty give as argument."""
         self.ensure_one()
         if self.uom_id.compare(quantity, 0) <= 0:
             std_price = lot.standard_price if lot else self.standard_price
-            if at_date:
-                last_in = self._get_last_in(at_date)
-                return quantity * (last_in._get_price_unit() if last_in else std_price)
             return quantity * std_price
 
         fifo_cost = 0
-        fifo_stack, qty_on_first_move = self._run_fifo_get_stack(lot=lot, at_date=at_date, location=location)
+        fifo_stack, qty_on_first_move = self._run_fifo_get_stack(lot=lot, location=location)
         last_move = False
         # Going up to get the quantity in the argument
         while quantity > 0 and fifo_stack:
