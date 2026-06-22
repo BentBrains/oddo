@@ -138,6 +138,20 @@ class StockMove(models.Model):
             else:
                 move.remaining_value = move.remaining_qty * move.standard_price
 
+    def write(self, vals):
+        # Editing the done date of a valued move (to the past or the future) shifts the
+        # on-hand context of every move in between, so the valuation has to be replayed
+        # from the earliest impacted date.
+        recompute_date = None
+        if vals.get('date'):
+            new_date = fields.Datetime.to_datetime(vals['date'])
+            impacted_moves = self.filtered(lambda m: (m.is_in or m.is_out) and m.date != new_date)
+            recompute_date = min([*impacted_moves.mapped('date'), new_date]) if impacted_moves else False
+        res = super().write(vals)
+        if recompute_date:
+            impacted_moves._set_value(recompute_date=recompute_date)
+        return res
+
     def _read_group_select(self, table, aggregate_spec):
         if aggregate_spec in (
             "remaining_qty:sum",
@@ -192,6 +206,7 @@ class StockMove(models.Model):
         # Use _is_out() instead of is_out since the move is not done
         # It's called before action_done since we need the current fifo
         # stack. Limitation when validating at same time out and ins
+        self = self.sudo()
         moves_out = self.filtered(lambda m: m._is_out())
         moves_out._set_value()
         moves = super()._action_done(cancel_backorder=cancel_backorder)
@@ -296,16 +311,28 @@ class StockMove(models.Model):
         else:
             return self.product_id.standard_price
 
-    def _set_value(self, correction_quantity=None):
+    def _set_value(self, recompute_date=None):
         """Set the value of the move.
 
-        :param correction_quantity: if set, it means that the quantity of the move has been
-            changed by this amount (can be positive or negative). In that case, we just update
-            the value of the move based on the ratio of extra_quantity / quantity. It only applies
-            on out_move since their value is computed during action_done, and it's used to get a
-            more accurate value for COGS. In case of in move correction, you have to call _set_value
-            without arguments.
+        :param recompute_date: if provided, valuation runs in correction mode. The given
+            moves changed position in the valuation timeline (their date moved, or the
+            quantity of one of their lines was edited), which shifts the on-hand context of
+            every later move. The valuation of every impacted product is therefore replayed
+            from ``recompute_date`` (the earliest impacted date among the moves) through
         """
+        # If an in move value is update, but it's already out of stock. Then we need to replay the valuation
+        if not recompute_date and any(m.is_in and m.remaining_qty != m._get_valued_qty() for m in self):
+            self._set_value(recompute_date=min(self.mapped('date')))
+            return
+
+        # If we ask for a recomputation but everything still in inventory. Then it's useless and can be skipped.
+        if recompute_date and any(m.remaining_qty != m._get_valued_qty() or m.is_out for m in self):
+            # 1. update in moves to their new value
+            self.filtered(lambda m: m.is_in)._set_value()
+            # 2. replay valuation on product level
+            self.product_id._correct_inventory_valuation(recompute_date)
+            return
+
         products_to_recompute = set()
         lots_to_recompute = set()
         fifo_qty_processed = defaultdict(float)
@@ -326,11 +353,6 @@ class StockMove(models.Model):
                 continue
             # Outgoing moves
             if not move._is_out():
-                continue
-            if correction_quantity:
-                previous_qty = move.quantity - correction_quantity
-                ratio = correction_quantity / previous_qty if previous_qty else 0
-                move.value += ratio * move.value
                 continue
             if move.product_id.lot_valuated:
                 value = 0.0

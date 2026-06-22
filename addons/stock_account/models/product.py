@@ -1,11 +1,18 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from collections import defaultdict
+from typing import NamedTuple
 
 from odoo import api, fields, models, _
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import UserError
 from odoo.fields import Domain
 from odoo.tools import SQL, split_every
+
+
+class FifoCandidate(NamedTuple):
+    quantity: float
+    value: float
+    out_move: models.Model = None
 
 
 class ProductTemplate(models.Model):
@@ -178,7 +185,6 @@ class ProductProduct(models.Model):
         total_value_by_company_id = {}
         lot_valuated_products_ids = {p.id for p in self if p.lot_valuated}
 
-        products = self._with_valuation_context()
         at_date = self.env.context.get('to_date')
         original_value = at_date
         at_date = fields.Datetime.to_datetime(at_date)
@@ -186,8 +192,6 @@ class ProductProduct(models.Model):
             (isinstance(original_value, str) and len(original_value) == 10):
             at_date = datetime.combine(at_date.date(), time.max)
 
-        if at_date:
-            products = products.with_context(at_date=at_date, to_date=at_date)
         for company in self.env.companies:
             std_price_by_product_id = defaultdict(float)
             total_value_by_product_id = defaultdict(float)
@@ -313,15 +317,27 @@ class ProductProduct(models.Model):
                 lots.with_context(disable_auto_revaluation=True).standard_price = product.standard_price
         return
 
-    def _get_standard_price_at_date(self, date=None):
-        """ Get Last Price History """
-        self.ensure_one()
-        if not date or date == fields.Date.context_today(self):
-            return self.standard_price
-        if self.cost_method != 'standard':
-            raise ValidationError(_("You can only get the standard price at a given date for products with 'Standard Price' as cost method."))
-        product_value = self._get_last_product_value(date).get(self)
-        return product_value.value if product_value else self.standard_price
+    def _correct_inventory_valuation(self, from_date):
+        for cost_method, products in self.grouped('cost_method').items():
+            if cost_method == 'standard':
+                products._run_standard_batch(at_date=from_date, correction=True)
+            if cost_method == 'average':
+                products._run_avco(at_date=from_date, correction=True)
+            if cost_method == 'fifo':
+                products._run_fifo_batch(at_date=from_date, correction=True)
+
+    def _get_stock_moves_with_valuation_by_product(self, from_date):
+        return self.env['stock.move'].search([
+            ('product_id', 'in', self.ids), ('date', '>', from_date),
+            ('company_id', '=', self.env.company.id),
+            '|', ('is_in', '=', True), ('is_out', '=', True),
+        ], order='product_id, date').grouped('product_id')
+
+    def _get_std_price_history_by_product(self, from_date):
+        return self.env['product.value'].search([
+            ('product_id', 'in', self.ids), ('move_id', '=', False), ('date', '>', from_date),
+            ('company_id', '=', self.env.company.id),
+        ], order='product_id, date').grouped('product_id')
 
     def _get_last_product_value(self, date=None, lot=False):
         domain = Domain([
@@ -367,7 +383,11 @@ class ProductProduct(models.Model):
             moves_qty_by_product[product] = qty_by_move
         return moves_qty_by_product
 
-    def _run_standard_batch(self, at_date=None, lot=None):
+    def _run_standard_batch(self, at_date=None, lot=None, correction=None):
+        if at_date and correction and at_date != datetime.min:
+            # take the state just before ``at_date`` (dates are second-granular): the
+            # moves and price changes strictly after it are replayed below
+            at_date = at_date - timedelta(seconds=1)
         std_price_by_product_id = {product.id: product.standard_price for product in self}
         if at_date:
             product_value_by_product = self._get_last_product_value(at_date, lot=lot)
@@ -376,9 +396,34 @@ class ProductProduct(models.Model):
                 for product in self
             }
         value_by_product_id = {p.id: p.qty_available * std_price_by_product_id.get(p.id, 0) for p in self}
+        if not correction:
+            return std_price_by_product_id, value_by_product_id
+
+        moves_by_product = self._get_stock_moves_with_valuation_by_product(at_date)
+        std_price_history_by_product = self._get_std_price_history_by_product(at_date)
+
+        for product in self:
+            std_price = std_price_by_product_id.get(product.id, product.standard_price)
+            price_changes = iter(std_price_history_by_product.get(product, self.env['product.value']))
+            next_change = next(price_changes, None)
+            for move in moves_by_product.get(product, self.env['stock.move']):
+                # advance to the latest standard price effective at the move date
+                while next_change and next_change.date <= move.date:
+                    std_price = next_change.value
+                    next_change = next(price_changes, None)
+                if move.is_in:
+                    continue
+                new_value = move._get_valued_qty(signed=True) * std_price
+                if move.value != new_value:
+                    move.value = new_value
+
         return std_price_by_product_id, value_by_product_id
 
-    def _run_avco(self, at_date=None, lot=None, force_recompute=False):
+    def _run_avco(self, at_date=None, lot=None, force_recompute=None, correction=None):
+        if at_date and correction and at_date != datetime.min:
+            # take the state just before ``at_date`` (dates are second-granular): the
+            # moves and price changes strictly after it are replayed below
+            at_date = at_date - timedelta(seconds=1)
         std_price_by_product_id = defaultdict(float)
         value_by_product_id = defaultdict(float)
         quantity_by_product_id = {}
@@ -398,7 +443,7 @@ class ProductProduct(models.Model):
             moves_domain &= Domain([
                 ('move_line_ids.lot_id', 'in', lot.id),
             ])
-        if at_date:
+        if at_date and not correction:
             moves_domain &= Domain([
                 ('date', '<=', at_date),
             ])
@@ -435,6 +480,9 @@ class ProductProduct(models.Model):
         batch_size = 50000
 
         move_ids_by_product = defaultdict(list)
+        std_price_history_by_product_id = False
+        if correction:
+            std_price_history_by_product_id = self._get_std_price_history_by_product(at_date)
         # Limit the memory usage since it's possible to have millions of stock.move
         for moves_batch in split_every(batch_size, moves.ids):
             moves_batch = self.env['stock.move'].browse(moves_batch)
@@ -458,11 +506,19 @@ class ProductProduct(models.Model):
             average_cost = std_price_by_product_id.get(product.id, first_move.value / first_move._get_valued_qty() if first_move._get_valued_qty() else 0)
             value = value_by_product_id.get(product.id, 0)
 
+            price_changes = iter(std_price_history_by_product_id.get(product, self.env['product.value']) if correction else self.env['product.value'])
+            next_change = next(price_changes, None)
+
             for moves_batch in split_every(batch_size, product_moves.ids):
                 moves_batch = self.env['stock.move'].browse(moves_batch)
                 moves_batch.fetch(move_fields)
                 moves_batch.move_line_ids.fetch(move_line_fields)
                 for move in moves_batch:
+                    # advance to the latest standard price effective at the move date
+                    while next_change and next_change.date <= move.date:
+                        average_cost = next_change.value
+                        value = average_cost * quantity
+                        next_change = next(price_changes, None)
                     if move.is_in or move.is_dropship:
                         in_qty = move._get_valued_qty()
                         in_value = move.value
@@ -489,6 +545,8 @@ class ProductProduct(models.Model):
                             lot_qty = move._get_valued_qty(lot)
                             out_value = (out_value * lot_qty / out_qty) if out_qty else 0
                             out_qty = lot_qty
+                        if correction and move.date > at_date and move.is_out and move.value != -out_value:
+                            move.value = -out_value
                         value -= out_value
                         quantity -= out_qty
 
@@ -500,21 +558,125 @@ class ProductProduct(models.Model):
 
         return std_price_by_product_id, value_by_product_id
 
-    def _run_fifo_batch(self, at_date=None, lot=None, location=None):
+    def _run_fifo_batch(self, at_date=None, lot=None, correction=None):
         std_price_by_product_id = {}
         value_by_product_id = {}
-        for product in self:
-            quantity = product.qty_available
+        stack_by_product = defaultdict(list)
+        products = self.sudo()._with_valuation_context()
+        if at_date and correction and at_date != datetime.min:
+            at_date = at_date - timedelta(seconds=1)
+        if at_date:
+            products = products.with_context(to_date=at_date)
             if lot:
-                quantity = lot.product_qty
-            value = product._run_fifo(quantity, lot, at_date, location)
+                lot = lot.with_context(to_date=at_date)
+        qty_by_product = {p: (lot.product_qty if lot else p.qty_available) for p in products}
+        for product in products:
+            quantity = qty_by_product.get(product, 0)
+            if product.uom_id.compare(quantity, 0) < 0:
+                std_price = lot.standard_price if lot else product.standard_price
+                if at_date:
+                    last_in = product._get_last_in(at_date)
+                    std_price = last_in._get_price_unit() if last_in else std_price
+                std_price_by_product_id[product.id] = std_price
+                value_by_product_id[product.id] = quantity * std_price
+                # negative on hand: a single oversold tuple to replay onto
+                stack_by_product[product] = [FifoCandidate(quantity, quantity * std_price)]
+                continue
+
+            fifo_stack, qty_on_first_move = product._run_fifo_get_stack(lot=lot, at_date=at_date)
+            value = 0
+            for index, move in enumerate(fifo_stack):
+                # the bottom of the stack is only partially on hand, so prorate its value
+                if index == 0 and qty_on_first_move:
+                    full_qty = move._get_valued_qty()
+                    valued_qty = qty_on_first_move
+                    valued_value = move.value * qty_on_first_move / full_qty if full_qty else 0
+                else:
+                    valued_qty = move._get_valued_qty()
+                    valued_value = move.value
+                value += valued_value
+                if correction:
+                    # snapshot the on-hand tuples (oldest first) to replay outs/ins onto
+                    stack_by_product[product].append(FifoCandidate(valued_qty, valued_value))
+
             std_price = value / quantity if quantity else 0
             std_price_by_product_id[product.id] = std_price
             value_by_product_id[product.id] = value
 
+        if not correction:
+            return std_price_by_product_id, value_by_product_id
+
+        moves_by_product = self._get_stock_moves_with_valuation_by_product(at_date)
+        std_price_history_by_product = self._get_std_price_history_by_product(at_date)
+
+        for product in self:
+            stack = stack_by_product[product]
+            unit_price = std_price_by_product_id.get(product.id, product.standard_price)
+            price_changes = iter(std_price_history_by_product.get(product, self.env['product.value']))
+            next_change = next(price_changes, None)
+            for move in moves_by_product.get(product, self.env['stock.move']):
+                # advance to the latest standard price effective at the move date and
+                # revalue every tuple still on the stack at that new price
+                while next_change and next_change.date <= move.date:
+                    unit_price = next_change.value
+                    stack[:] = [FifoCandidate(m.quantity, m.quantity * unit_price, m.out_move) for m in stack]
+                    next_change = next(price_changes, None)
+
+                if move.is_in:
+                    in_qty = move._get_valued_qty()
+
+                    unit_price = move.value / in_qty if in_qty else unit_price
+                    # an incoming move first replenishes any oversold (negative) tuple,
+                    # revaluing what remains of it at its own price
+                    while in_qty > 0 and stack and stack[0].quantity < 0:
+                        shortage_move = stack[0]
+                        shortage = -shortage_move.quantity
+                        filled = min(shortage, in_qty)
+                        # the out move that oversold this quantity now gets its real cost:
+                        # swap the extrapolated price for the incoming move's actual price
+                        if shortage_move.out_move:
+                            old_unit = shortage_move.value / shortage_move.quantity
+                            shortage_move.out_move.value += filled * (old_unit - unit_price)
+                        in_qty -= filled
+                        remaining_qty = shortage_move.quantity + filled
+                        if remaining_qty < 0:
+                            stack[0] = FifoCandidate(remaining_qty, remaining_qty * unit_price, shortage_move.out_move)
+                        else:
+                            stack.pop(0)
+                    # the rest is added as a new tuple at the end of the stack
+                    if in_qty > 0:
+                        stack.append(FifoCandidate(in_qty, in_qty * unit_price))
+                elif move.is_out:
+                    out_qty = move._get_valued_qty()
+                    out_value = 0
+                    # pop tuples from the beginning of the stack until the qty is matched,
+                    # prorating the last partially consumed tuple
+                    while out_qty > 0 and stack and stack[0].quantity > 0:
+                        candidate_qty, candidate_value = stack[0].quantity, stack[0].value
+                        if candidate_qty > out_qty:
+                            consumed_value = candidate_value * out_qty / candidate_qty
+                            stack[0] = FifoCandidate(candidate_qty - out_qty, candidate_value - consumed_value)
+                            out_value += consumed_value
+                            out_qty = 0
+                        else:
+                            out_value += candidate_value
+                            out_qty -= candidate_qty
+                            stack.pop(0)
+                    # oversold: extrapolate at the last known price and stack the shortage,
+                    # keeping a reference to this move so its value can be corrected once
+                    # an incoming move reveals the real cost of the missing quantity
+                    if out_qty > 0:
+                        out_value += out_qty * unit_price
+                        stack.append(FifoCandidate(-out_qty, -out_qty * unit_price, move))
+                    if move.value != -out_value:
+                        move.value = -out_value
+
+            std_price_by_product_id[product.id] = unit_price
+            value_by_product_id[product.id] = sum(stack_tuple.value for stack_tuple in stack)
+
         return std_price_by_product_id, value_by_product_id
 
-    def _get_fifo_price_unit(self, quantity, lot=None, location=None):
+    def _get_fifo_price_unit(self, quantity, lot=None):
         """ Returns the value for the next outgoing product base on the qty give as argument."""
         self.ensure_one()
         if self.uom_id.compare(quantity, 0) <= 0:
@@ -522,7 +684,7 @@ class ProductProduct(models.Model):
             return quantity * std_price
 
         fifo_cost = 0
-        fifo_stack, qty_on_first_move = self._run_fifo_get_stack(lot=lot, location=location)
+        fifo_stack, qty_on_first_move = self._run_fifo_get_stack(lot=lot)
         last_move = False
         # Going up to get the quantity in the argument
         while quantity > 0 and fifo_stack:
@@ -550,12 +712,10 @@ class ProductProduct(models.Model):
                 fifo_cost += quantity * self.standard_price
         return fifo_cost
 
-    def _run_fifo_get_stack(self, lot=None, at_date=None, location=None):
+    def _run_fifo_get_stack(self, lot=None, at_date=None):
         # TODO: return a list of tuple (move, valued_qty) instead
         fifo_stack = []
         fifo_stack_size = 0
-        if location:
-            self = self.with_context(location=location.ids)  # noqa: PLW0642
         if lot:
             fifo_stack_size = lot.product_qty
         else:
@@ -574,10 +734,7 @@ class ProductProduct(models.Model):
             moves_domain &= Domain([('move_line_ids.lot_id', 'in', lot.id)])
         if at_date:
             moves_domain &= Domain([('date', '<=', at_date)])
-        if location:
-            moves_domain &= Domain([('location_dest_id', '=', location.id)])
-        else:
-            moves_domain &= Domain([('is_in', '=', True)])
+        moves_domain &= Domain([('is_in', '=', True)])
 
         # Arbitrary limit as we can't guess how many moves correspond to the qty_available, but avoid fetching all moves at the same time.
         initial_limit = 100
@@ -690,6 +847,8 @@ class ProductCategory(models.Model):
                 products_to_update = self.env['product.product'].search([('categ_id', 'in', updated_categories.ids)])
         res = super().write(vals)
         if products_to_update:
+            # the cost method changed: replay the whole open period with the new method.
+            products_to_update._correct_inventory_valuation(self.env.company._get_last_closing_date())
             products_to_update._update_standard_price()
         products_lot_valuated = products_to_update.filtered(lambda p: p.lot_valuated)
         if products_lot_valuated:

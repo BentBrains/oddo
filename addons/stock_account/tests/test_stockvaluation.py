@@ -669,8 +669,7 @@ class TestStockValuation(TestStockValuationCommon):
         self.assertEqual(move3.product_qty, 8)
         # old value: -80 -(8@10)
         # real value: -148 => -(10@10 + 4@12)
-        # estimated value: -140 => -(14@10)
-        self.assertEqual(move3.value, -140)
+        self.assertEqual(move3.value, -148)
 
         self.assertEqual(product.total_value, 72)
         closing_move = self._close()
