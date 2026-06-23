@@ -131,7 +131,7 @@ class ProductTemplate(models.Model):
         string="Website Sequence",
         help="Determine the display order in the Website E-commerce",
         default=_default_website_sequence,
-        init_storage='_init_column_website_sequence',
+        init_storage="_init_column_website_sequence",
         copy=False,
         index=True,
     )
@@ -166,7 +166,7 @@ class ProductTemplate(models.Model):
     variants_default_code = fields.Char(
         compute="_compute_variants_default_code",
         store=True,
-        init_storage='_init_column_variants_default_code',
+        init_storage="_init_column_variants_default_code",
         index="trigram",
         help="Technical field to enhance performance when looking up default code of product"
         "variants (LIKE/ILIKE)",
@@ -178,6 +178,15 @@ class ProductTemplate(models.Model):
     available_threshold = fields.Float(string="Show Threshold", default=5.0)
     show_availability = fields.Boolean(string="Show availability Qty", default=False)
     out_of_stock_message = fields.Html(string="Out-of-Stock Message", translate=html_translate)
+    auto_unpublished_date = fields.Datetime(
+        string="Auto-Unpublished Date",
+        compute="_compute_is_published",
+        store=True,
+        readonly=True,
+        copy=False,
+    )
+
+    is_published = fields.Boolean(compute="_compute_is_published", store=True, readonly=False)
 
     # === INDEXES === #
 
@@ -259,6 +268,53 @@ class ProductTemplate(models.Model):
         """Set `publish_date` to the moment of (re-)publishing."""
         self.filtered("is_published").publish_date = fields.Datetime.now()
 
+    @api.depends(
+        "is_storable",
+        "allow_out_of_stock_order",
+        "website_id.unpublish_out_of_stock",
+        "product_variant_ids.qty_available",
+        "product_variant_ids.outgoing_qty",
+    )
+    def _compute_is_published(self):
+        """Auto-unpublish a product when all variants are out of stock, republish when restocked.
+
+        A manual republish is preserved: it makes `publish_date` newer than `auto_unpublished_date`,
+        after which we stop auto-unpublishing until the product is restocked and runs out again.
+        """
+        enabled_websites = (
+            self.env["website"].sudo().search([("unpublish_out_of_stock", "=", True)])
+        )
+        if not enabled_websites:
+            return
+        for template in self:
+            if (
+                not isinstance(template.id, int)
+                or not template.is_storable
+                or (template.website_id and not template.website_id.unpublish_out_of_stock)
+            ):
+                continue
+            websites = template.website_id or enabled_websites
+            variants = template.product_variant_ids.filtered("active")
+            sold_out = bool(variants) and all(
+                variant.with_context(website_id=website.id)._is_sold_out()
+                for website in websites
+                for variant in variants
+            )
+            if (
+                sold_out
+                and template.is_published
+                and not (
+                    template.publish_date
+                    and template.auto_unpublished_date
+                    and template.publish_date > template.auto_unpublished_date
+                )
+            ):
+                template.is_published = False
+                template.auto_unpublished_date = fields.Datetime.now()
+            elif not sold_out and template.auto_unpublished_date:
+                template.is_published = True
+                template.auto_unpublished_date = False
+
     def _compute_website_url(self):
         super()._compute_website_url()
         for product in self:
@@ -284,6 +340,9 @@ class ProductTemplate(models.Model):
                 "suggest_accessory_products": not vals.get("accessory_product_ids"),
                 "suggest_alternative_products": not vals.get("alternative_product_ids"),
             })
+        storable = records.filtered("is_storable")
+        if storable:
+            self.env.add_to_compute(storable._fields["is_published"], storable)
         return records
 
     def write(self, vals):
@@ -1134,9 +1193,11 @@ class ProductTemplate(models.Model):
         _logger.debug(
             "Table '%s': setting default value of new column %s to unique values for each row",
             self._table,
-            'website_sequence',
+            "website_sequence",
         )
-        self.env.cr.execute(SQL("SELECT id FROM %s WHERE website_sequence IS NULL", SQL.identifier(self._table)))
+        self.env.cr.execute(
+            SQL("SELECT id FROM %s WHERE website_sequence IS NULL", SQL.identifier(self._table))
+        )
         prod_tmpl_ids = self.env.cr.dictfetchall()
         max_seq = self._default_website_sequence()
         query = f"""
