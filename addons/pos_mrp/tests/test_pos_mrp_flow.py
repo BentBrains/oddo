@@ -381,6 +381,7 @@ class TestPosMrp(CommonPosMrpTest):
         self.product_product_comp_one.uom_id = self.env.ref('uom.product_uom_dozen').id
 
         # Edit kit product quantity
+        self.bom_one_line.bom_line_ids[0].product_id.categ_id = self.category_fifo_realtime
         self.bom_one_line.bom_line_ids[0].product_qty = 1
         self.bom_one_line.bom_line_ids[0].uom_id = self.env.ref('uom.product_uom_unit').id
         self.bom_one_line.product_qty = 1
