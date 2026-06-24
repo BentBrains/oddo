@@ -34,6 +34,24 @@ class WebsiteSeoMetadata(models.AbstractModel):
         for record in self:
             record.is_seo_optimized = record.website_meta_title and record.website_meta_description and record.website_meta_keywords
 
+    def _get_sitemap_lastmod(self):
+        # Temporarly putting this here, Will deciede later if we want to move
+        # it to website.published.mixin or not
+        """Return the datetime used as ``<lastmod>`` for this record's sitemap
+        entry: the last time the rendered page significantly changed.
+
+        Defaults to the record's own ``write_date`` (a ``log_access`` column the
+        ORM always sets, equal to ``create_date`` on creation, so it never needs
+        a creation-date fallback). Override per-model to take the ``max`` across
+        related records whose change alters the rendered page (variants, images,
+        tickets, member slides, ...) so search engines get an accurate recrawl
+        signal. ``create_date`` is deliberately not used: ``lastmod`` must mean
+        last *modification*, and search engines drop the signal entirely if it
+        looks inaccurate.
+        """
+        self.ensure_one()
+        return self.write_date
+
     def _default_website_meta(self):
         """ This method will return default meta information. It return the dict
             contains meta property as a key and meta content as a value.
