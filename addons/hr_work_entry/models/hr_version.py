@@ -215,7 +215,10 @@ class HrVersion(models.Model):
                     start_dt, end_dt, resources_per_tz=resources_per_tz)[resource.id]
                 real_leaves = (static_attendances & multi_day_leaves) | one_day_leaves
             elif version.has_static_work_entries() or not leaves:
-                real_leaves = expected_attendances & leaves
+                if calendar.attendance_ids and all(calendar.attendance_ids.mapped('duration_based')):
+                    real_leaves = leaves
+                else:
+                    real_leaves = expected_attendances & leaves
             else:
                 resources_per_tz = version._get_resources_per_tz()
                 static_attendances = calendar._attendance_intervals_batch(
@@ -454,7 +457,23 @@ class HrVersion(models.Model):
             date_start = vals['date_start']
             date_stop = vals['date_stop']
             tz = _get_tz(vals['version_id'])
-            if not self._generate_work_entries_postprocess_adapt_to_calendar(vals):
+            adapt_to_calendar = self._generate_work_entries_postprocess_adapt_to_calendar(vals)
+            leave = vals.get('leave_ids')
+            if adapt_to_calendar and leave and len(leave) == 1 and leave.work_entry_type_request_unit == 'half_day' \
+                    and leave.request_date_from != leave.request_date_to:
+                calendar = vals['version_id'].resource_calendar_id
+                if calendar.attendance_ids and all(calendar.attendance_ids.mapped('duration_based')):
+                    day = date_start.astimezone(tz).date()
+                    day_hours = calendar._get_duration_based_work_hours_on_date(day)
+                    is_half = (
+                        day == leave.request_date_from and leave.request_date_from_period == 'pm'
+                    ) or (
+                        day == leave.request_date_to and leave.request_date_to_period == 'am'
+                    )
+                    vals['date'] = day
+                    vals['duration'] = (day_hours / 2 if is_half else day_hours) if day_hours else 0.0
+                    continue
+            if not adapt_to_calendar:
                 vals['date'] = date_start.astimezone(tz).date()
                 if 'duration' in vals:
                     continue

@@ -8,7 +8,7 @@ from dateutil.relativedelta import relativedelta
 from odoo import SUPERUSER_ID
 from odoo.exceptions import ValidationError
 from odoo.tests.common import tagged
-from odoo.fields import Date
+from odoo.fields import Command, Date
 from odoo.addons.hr_work_entry.tests.common import TestWorkEntryBase
 from odoo.addons.hr_holidays.tests.common import TestHolidayContract
 from odoo.addons.mail.tests.common import mail_new_test_user
@@ -69,6 +69,13 @@ class TestWorkeEntryHolidays(TestWorkEntryBase, TestHolidayContract):
             'company_id': cls.external_company.id,
             'date_version': cls.start.date() - relativedelta(days=5),
             'contract_date_start': cls.start.date() - relativedelta(days=5),
+        })
+        cls.duration_based_calendar = cls.env["resource.calendar"].create({
+            "name": "Duration based",
+            "attendance_ids": [
+                Command.clear(),
+                *[Command.create({'duration_hours': 8, "dayofweek": str(i)}) for i in range(7)],
+            ],
         })
 
     def test_time_week_leave_work_entry(self):
@@ -247,6 +254,90 @@ class TestWorkeEntryHolidays(TestWorkEntryBase, TestHolidayContract):
         self.assertTrue(all(vals['work_entry_type_id'] in [self.work_entry_type_leave, self.half_day_work_entry_type] for vals in leave_work_entries))
         self.assertEqual(8.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 27))['duration'])
         self.assertEqual(4.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 28))['duration'])
+
+    def test_work_entries_duration_based_leave_across_multiple_days(self):
+        """
+        Verify work entry generation for a multi-day hour-based leave on a duration-based calendar.
+
+        A leave from Monday 18:00 to Wednesday 03:00 should generate:
+        - a 6h leave work entry on Monday,
+        - an 8h leave work entry on Tuesday,
+        - a 3h leave work entry on Wednesday.
+        """
+        employee = self.env['hr.employee'].create({
+            'name': 'Duration Based Employee',
+            'wage': 5000.0,
+            'date_version': Date.to_date('2018-01-01'),
+            'contract_date_start': Date.to_date('2018-01-01'),
+            'contract_date_end': Date.today() + relativedelta(years=2),
+            'resource_calendar_id': self.duration_based_calendar.id,
+        })
+
+        leave = self.env['hr.leave'].create({
+            'name': 'Multi-day Leave',
+            'employee_id': employee.id,
+            'work_entry_type_id': self.hours_work_entry_type.id,
+            'request_date_from': date(2025, 11, 3),  # Monday, 18:00
+            'request_hour_from': 18,
+            'request_date_to': date(2025, 11, 5),  # Wednesday, 03:00
+            'request_hour_to': 3,
+        })
+        self.assertAlmostEqual(leave.number_of_hours, 17)
+        leave.action_approve()
+
+        work_entries_vals = employee.version_id._generate_work_entries(datetime(2025, 11, 1), datetime(2025, 11, 30))
+        leave_work_entries = [
+            vals for vals in work_entries_vals
+            if vals['employee_id'] == employee and vals['work_entry_type_id'] == self.hours_work_entry_type
+        ]
+        self.assertAlmostEqual(6.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 3))['duration'])
+        self.assertEqual(8.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 4))['duration'])
+        self.assertEqual(3.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 5))['duration'])
+
+    def test_work_entries_overlap_half_day_leaves_duration_based(self):
+        """
+        Verify work entry generation for overlapping half-day leaves on a duration-based calendar.
+
+        A leave from Thursday AM to Friday AM should generate:
+        - a full-day leave work entry on Thursday (8h),
+        - a half-day leave work entry on Friday morning (4h),
+        - a half-day attendance work entry on Friday afternoon (4h).
+        """
+        employee = self.env['hr.employee'].create({
+            'name': 'Duration Based Employee',
+            'wage': 5000.0,
+            'date_version': Date.to_date('2018-01-01'),
+            'resource_calendar_id': self.duration_based_calendar.id,
+        })
+
+        leave = self.env['hr.leave'].create({
+            'name': 'Half-Day Leave',
+            'employee_id': employee.id,
+            'request_date_from': date(2025, 11, 27),
+            'request_date_from_period': 'am',
+            'request_date_to': date(2025, 11, 28),
+            'request_date_to_period': 'am',
+            'work_entry_type_id': self.half_day_work_entry_type.id,
+        })
+        leave.action_approve()
+
+        work_entries_vals = employee.version_id._generate_work_entries(datetime(2025, 11, 1), datetime(2025, 11, 30))
+        work_entries_vals = [
+            vals for vals in work_entries_vals
+            if vals['employee_id'] == employee
+            and vals['date'] >= date(2025, 11, 27)
+            and vals['date'] <= date(2025, 11, 28)
+        ]
+
+        leave_work_entries = [vals for vals in work_entries_vals if vals['work_entry_type_id'] == self.half_day_work_entry_type]
+        self.assertEqual(2, len(leave_work_entries))
+        self.assertEqual(8.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 27))['duration'])
+        self.assertEqual(4.0, next(vals for vals in leave_work_entries if vals['date'] == date(2025, 11, 28))['duration'])
+
+        attendance_work_entries = [vals for vals in work_entries_vals if vals['work_entry_type_id'] != self.half_day_work_entry_type]
+        self.assertEqual(1, len(attendance_work_entries), "Friday afternoon should still be worked")
+        self.assertEqual(date(2025, 11, 28), attendance_work_entries[0]['date'])
+        self.assertEqual(4.0, attendance_work_entries[0]['duration'])
 
     def test_work_entries_overlap_hours_leaves(self):
         """Test that hour-based leaves correctly split a single day's work entry.
