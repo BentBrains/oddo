@@ -387,6 +387,8 @@ class L10nSaEdiDocument(models.Model):
             self.journal_id.l10n_sa_latest_submission_hash = self.env['account.edi.xml.ubl_21.zatca']._l10n_sa_generate_invoice_xml_hash(xml_content)
             self.l10n_sa_chain_index = False
             self.env['l10n_sa_edi.document'].search([('l10n_sa_edi_chain_head_id', '=', self.id)]).l10n_sa_edi_chain_head_id = False  # Reset invoices blocked by this since rejections aren't blocking
+            if self.resource._l10n_sa_is_simplified():
+                self.resource.l10n_sa_qr_code_str = False
 
         else:
             # if there is an error, but no exception or rejection in the response
