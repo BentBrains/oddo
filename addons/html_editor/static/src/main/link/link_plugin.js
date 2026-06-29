@@ -286,6 +286,7 @@ export class LinkPlugin extends Plugin {
         ],
 
         advanced_popover_options: [],
+        auto_link_attribute_predicates: [],
 
         immutable_link_selectors: [
             '[data-bs-toggle="tab"]',
@@ -440,12 +441,45 @@ export class LinkPlugin extends Plugin {
         if (url !== undefined) {
             link.setAttribute("href", url);
         }
-        for (const [param, value] of Object.entries(this.config.defaultLinkAttributes || {})) {
+        // defaults first, then URL-derived auto attributes (e.g. rel="nofollow"
+        // for internal Documents links) take precedence.
+        const merged = {
+            ...this.config.defaultLinkAttributes,
+            ...this.getAutoLinkAttributes(url),
+        };
+        for (const [param, value] of Object.entries(merged)) {
             link.setAttribute(param, `${value}`);
         }
         link.textContent = label;
         this.trigger("on_link_created_handlers", link);
         return link;
+    }
+
+    /**
+     * Attributes that should be auto-applied to a link with the given URL,
+     * based on the registered `auto_link_attribute_predicates` (e.g.
+     * rel="nofollow" for internal Documents links). Space-separated attributes
+     * (currently `rel`) accumulate instead of overwriting.
+     *
+     * @param {string} url
+     * @returns {Object<string, string>}
+     */
+    getAutoLinkAttributes(url) {
+        const attributes = {};
+        if (!url) {
+            return attributes;
+        }
+        for (const { attribute, value, predicate } of this.getResource(
+            "auto_link_attribute_predicates"
+        )) {
+            if (!predicate(url)) {
+                continue;
+            }
+            attributes[attribute] = attributes[attribute]
+                ? `${attributes[attribute]} ${value}`
+                : value;
+        }
+        return attributes;
     }
 
     /**
@@ -683,6 +717,7 @@ export class LinkPlugin extends Plugin {
             allowTargetBlank: this.config.allowTargetBlank,
             allowStripDomain: this.config.allowStripDomain,
             advancedAttributeOptions: this.getResource("advanced_popover_options"),
+            autoLinkAttributePredicates: this.getResource("auto_link_attribute_predicates"),
         };
 
         const popover = this.getActivePopover(linkElement);
