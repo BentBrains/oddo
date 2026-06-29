@@ -1,5 +1,5 @@
 import { useService } from "@web/core/utils/hooks";
-import { Component, onWillStart, onWillUpdateProps } from "@odoo/owl";
+import { Component, onWillStart, onWillUpdateProps, proxy } from "@odoo/owl";
 
 export class PurchaseDashBoard extends Component {
     static template = "purchase.PurchaseDashboard";
@@ -7,17 +7,33 @@ export class PurchaseDashBoard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this.state = proxy({
+            purchaseData: undefined,
+            multiuser: false,
+        });
 
         onWillStart(async () => {
             await this.updateDashboardState();
         });
+
         onWillUpdateProps(async () => {
             await this.updateDashboardState();
         });
     }
     async updateDashboardState() {
-        this.purchaseData = await this.orm.call("purchase.order", "retrieve_dashboard");
-        this.multiuser = JSON.stringify(this.purchaseData.global) !== JSON.stringify(this.purchaseData.my);
+        const applyPurchaseData = (data) => {
+            this.state.purchaseData = data;
+            this.state.multiuser = JSON.stringify(data.global) !== JSON.stringify(data.my);
+        };
+
+        const data = await this.orm
+            .cache({
+                type: "disk",
+                update: "always",
+                callback: (freshData, hasChanged) => hasChanged && applyPurchaseData(freshData),
+            })
+            .call("purchase.order", "retrieve_dashboard");
+        applyPurchaseData(data);
     }
 
     /**
