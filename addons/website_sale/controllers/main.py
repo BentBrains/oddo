@@ -617,14 +617,38 @@ class WebsiteSale(payment_portal.PaymentPortal):
         ProductAttributeValue = self.env["product.attribute.value"]
         pavs_per_attribute = defaultdict(lambda: ProductAttributeValue)
         if products:
+            products_domain = [[("pav_attribute_line_ids.product_tmpl_id", "in", filtered_query)]]
+            if attribute_value_dict:
+                shop_domain_without_attributes = self._get_shop_domain(
+                    search_term,
+                    category,
+                    attribute_value_dict={},
+                    tags=tags if filter_by_tags_enabled else None,
+                )
+                shop_query_without_attributes = request.env["product.template"]._search(
+                    shop_domain_without_attributes
+                )
+                # Allow selecting pavs that are not exclusive if its from the same attribute
+                products_domain.append(
+                    Domain.AND([
+                        [
+                            (
+                                "pav_attribute_line_ids.product_tmpl_id",
+                                "in",
+                                shop_query_without_attributes,
+                            )
+                        ],
+                        [("attribute_id", "in", attribute_ids)],
+                    ])
+                )
+
+            filters_domain = Domain.AND([
+                [("attribute_id.visibility", "=", "visible")],
+                Domain.OR(products_domain),
+            ])
+
             grouped_pavs = ProductAttributeValue._read_group(
-                domain=[
-                    ("pav_attribute_line_ids.product_tmpl_id", "in", filtered_query),
-                    ("attribute_id.visibility", "=", "visible"),
-                ],
-                groupby=["attribute_id"],
-                order="attribute_id",
-                aggregates=["id:recordset"],
+                domain=filters_domain, groupby=["attribute_id"], aggregates=["id:recordset"]
             )
             pavs_per_attribute.update({attribute: pavs.sorted() for attribute, pavs in grouped_pavs})
             # Return attributes as recordset of `product.attribute`
