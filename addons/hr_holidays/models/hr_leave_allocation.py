@@ -12,8 +12,6 @@ from odoo.addons.hr_holidays.models.hr_leave import get_employee_from_context
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools.float_utils import float_round
 
-import logging
-_logger = logging.getLogger(__name__)
 
 class HrLeaveAllocation(models.Model):
     """ Allocation Requests Access specifications: similar to leave requests
@@ -146,12 +144,12 @@ class HrLeaveAllocation(models.Model):
 
     # ============================== Accrual type allocation fields ==============================
     accrual_plan_id = fields.Many2one('hr.leave.accrual.plan', index='btree_not_null', tracking=True)
-    # Only when date_from <= today [<= date_to] and `_provess_accrual_plans` has been called, `last_accrual`, `lastcall` and `nextcall` will be assigned a value !
+    # Only when `date_from <= today [<= date_to]` and once `_process_accrual_plans` has been called: `last_accrual`, `lastcall` and `nextcall` will be assigned a value !
     last_accrual = fields.Date("Date of the last accrual allocation", export_string_translation=False)
     lastcall = fields.Date('Date of the last executed accrual event (accrual, carryover date, expiring carriedover days, ...)', export_string_translation=False)
     nextcall = fields.Date('Date of the closest next accrual event (accrual, carryover date, expiring carriedover days, ...)', export_string_translation=False)
-    yearly_accrued_amount = fields.Float(export_string_translation=False)
-    previous_carryover_number_of_days = fields.Float(' The number of days during the last carryover date', export_string_translation=False)
+    yearly_accrued_days = fields.Float('Number of accrued days since the last carryover', export_string_translation=False)
+    previous_carryover_number_of_days = fields.Float('The number of days during the last carryover date', export_string_translation=False)
     carried_over_days_expiration_date = fields.Date('Carried over days expiration date', export_string_translation=False)
 
     @api.constrains('date_from', 'date_to')
@@ -232,7 +230,7 @@ class HrLeaveAllocation(models.Model):
                 )
             allocation.name_validity = name_validity
 
-    @api.depends('employee_id', 'work_entry_type_id')
+    @api.depends('employee_id', 'work_entry_type_id', 'nextcall')
     def _compute_leaves(self):
         date_from = fields.Date.context_today(self)
         employee_days_per_allocation = self.employee_id._get_consumed_leaves(self.work_entry_type_id, date_from, ignore_future=True)[0]
@@ -311,6 +309,7 @@ class HrLeaveAllocation(models.Model):
 
     @api.depends('work_entry_type_id', 'number_of_hours_display', 'number_of_days_display', 'type_request_unit', 'employee_id')
     def _compute_number_of_days(self):
+        # _logger.warning('++++ number_of_days')
         for allocation in self:
             allocation_unit = allocation.type_request_unit
             if allocation_unit != 'hour':
@@ -383,22 +382,42 @@ class HrLeaveAllocation(models.Model):
             carryover_date += relativedelta(years=1)
         return carryover_date
 
+    def _convert_to_type_request_unit(self, duration, duration_unit, allocation_data={}):
+        self.ensure_one()
+        return self._convert_duration(duration, duration_unit, self.type_request_unit, allocation_data)
+
+    def _convert_from_type_request_unit(self, duration, duration_unit, allocation_data={}):
+        return self._convert_duration(duration, self.type_request_unit, duration_unit, allocation_data)
+
+    @api.model
+    def _convert_duration(self, duration, src_unit, dst_unit, allocation_data={}):
+        """ Possibly accrual inconsistent (see this class comment)
+            :param duration_unit: either 'hour', 'half_day' or 'day'
+        """
+        if dst_unit == 'hour' and src_unit in ('day', 'half_day'):
+            return duration * self._get_employee_hours_per_day(allocation_data)
+        if dst_unit in ('day', 'half_day') and src_unit == 'hour':
+            return duration / self._get_employee_hours_per_day(allocation_data)
+        return duration
+
     def _add_days_to_allocation(self, allocation_data, current_level, period_start, period_end, start_date, end_date):
         """ Accrual inconsistent (see this class comment) """
         self.ensure_one()
-        days_to_add = self._get_period_added_days(allocation_data, current_level, period_start, start_date, period_end, end_date)
+        added_duration = self._get_period_added_duration(
+            allocation_data, current_level, period_start, start_date, period_end, end_date)
         if current_level.cap_accrued_time_yearly:
-            maximum_leave_yearly = current_level.maximum_leave_yearly if current_level.added_value_type != 'hour'\
-                else current_level.maximum_leave_yearly / self._get_employee_hours_per_day(allocation_data)
-            yearly_remaining_amount = maximum_leave_yearly - allocation_data['yearly_accrued_amount']
-            days_to_add = min(days_to_add, yearly_remaining_amount)
+            maximum_leave_yearly = self._convert_to_type_request_unit(
+                current_level.maximum_leave_yearly, current_level.added_value_type, allocation_data)
+            yearly_remaining_duration = max(0, maximum_leave_yearly - allocation_data['yearly_accrued_duration'])
+            added_duration = min(added_duration, yearly_remaining_duration)
         if current_level.cap_accrued_time:
-            lvl_max_leave_days = current_level.maximum_leave if current_level.added_value_type == "day"\
-                else current_level.maximum_leave / self._get_employee_hours_per_day(allocation_data)
-            capped_total_balance = allocation_data['leaves_taken'] + lvl_max_leave_days
-            days_to_add = min(days_to_add, capped_total_balance - allocation_data['number_of_days'])
-        allocation_data['number_of_days'] += days_to_add
-        allocation_data['yearly_accrued_amount'] += days_to_add
+            lvl_max_leave_duration = self._convert_to_type_request_unit(
+                current_level.maximum_leave, current_level.added_value_type, allocation_data)
+            capped_total_balance = allocation_data['leaves_spent_duration'] + lvl_max_leave_duration
+            added_duration = min(added_duration, capped_total_balance - allocation_data['allocated_duration'])
+        # _logger.warning(f'{start_date} - {end_date} --- +{added_duration} - {allocation_data['allocated_duration']}')
+        allocation_data['allocated_duration'] += added_duration
+        allocation_data['yearly_accrued_duration'] += added_duration
         allocation_data['last_accrual'] = allocation_data['nextcall']
 
     def _get_current_accrual_plan_levels(self, target_date) -> dict[str, tuple] | None:
@@ -456,7 +475,7 @@ class HrLeaveAllocation(models.Model):
             return None
         accrual_level = plan_levels['previous_level'] if 'previous_level' in plan_levels\
             and self.accrual_plan_id.accrued_gain_time == 'end' else plan_levels['current_level']
-        return {'current_level': plan_levels['current_level' ], 'accrual_level': accrual_level}
+        return {'current_level': plan_levels['current_level'], 'accrual_level': accrual_level}
 
     def _get_accrual_plan_level_work_entry_prorata(self, level, start_period, start_date, end_period, end_date):
         """ Possibly accrual inconsistent (see this class comment) """
@@ -490,24 +509,21 @@ class HrLeaveAllocation(models.Model):
             work_entry_prorata = worked / (left + planned_worked) if (left + planned_worked) else 0
         return work_entry_prorata
 
-    def _get_period_added_days(self, allocation_data, level, period_start, start_date, period_end, end_date):
+    def _get_period_added_duration(self, allocation_data, level, period_start, start_date, period_end, end_date):
         """ Accrual inconsistent (see this class comment) """
         self.ensure_one()
         if level.frequency in level._get_hourly_frequencies() or level.accrual_plan_id.is_based_on_worked_time:
             work_entry_prorata = self._get_accrual_plan_level_work_entry_prorata(level, period_start, start_date, period_end, end_date)
-            added_days = work_entry_prorata * level.added_value
+            added_value = work_entry_prorata * level.added_value
         else:
-            added_days = level.added_value
-        # Convert time in hours to time in days in case the level is encoded in hours
-        if level.added_value_type == 'hour':
-            added_days = added_days / self._get_employee_hours_per_day(allocation_data)
+            added_value = level.added_value
+        added_duration = self._convert_to_type_request_unit(added_value, level.added_value_type, allocation_data)
         period_prorata = 1
         if (period_start != start_date or period_end != end_date) and not level.accrual_plan_id.is_based_on_worked_time:
-            # _logger.warning(f'{start_date} - {end_date} --PERIOD-- {period_start} - {period_end}')
             period_days = period_end - period_start + timedelta(days=1)
             days = end_date - start_date + timedelta(days=1)
             period_prorata = min(1, days / period_days) if period_days else 1
-        return added_days * period_prorata
+        return added_duration * period_prorata
 
     @api.model
     def _get_carryover_expiration_date(self, current_carryover_date, current_level):
@@ -518,24 +534,24 @@ class HrLeaveAllocation(models.Model):
     @api.model
     def _get_days_after_expiration(self, allocation_data):
         """ Accrual inconsistent (see this class comment) """
-        expiring_days = allocation_data['previous_carryover_number_of_days'] - allocation_data['leaves_taken']
-        return max(allocation_data['number_of_days'] - expiring_days, allocation_data['leaves_taken'])
+        expiring_days = allocation_data['previous_carryover_allocated_duration'] - allocation_data['leaves_spent_duration']
+        return max(allocation_data['allocated_duration'] - expiring_days, allocation_data['leaves_spent_duration'])
 
     def _process_carryover_date(self, allocation_data, current_level, carryover_date):
         """ Accrual inconsistent (see this class comment) """
         self.ensure_one()
         if current_level.action_with_unused_accruals == 'lost' or not self.accrual_plan_id.can_be_carryover:
-            allocation_data['number_of_days'] = allocation_data['leaves_taken']
+            allocation_data['allocated_duration'] = allocation_data['leaves_spent_duration']
         else:
             if current_level.accrual_validity:
                 allocation_data['carried_over_days_expiration_date'] = self._get_carryover_expiration_date(carryover_date, current_level)
             if current_level.carryover_options == 'limited':
-                left_allocated_days = allocation_data['number_of_days'] - allocation_data['leaves_taken']
-                max_carriedover_days = current_level.max_carriedover_duration if current_level.added_value_type == 'day'\
-                    else current_level.max_carriedover_duration / self._get_employee_hours_per_day(allocation_data)
-                carriedover_days = min(max_carriedover_days, left_allocated_days)
-                allocation_data['number_of_days'] = carriedover_days + allocation_data['leaves_taken']
-        allocation_data['previous_carryover_number_of_days'] = allocation_data['number_of_days']
+                left_allocated_duration = allocation_data['allocated_duration'] - allocation_data['leaves_spent_duration']
+                max_carriedover_duration = self._convert_to_type_request_unit(
+                    current_level.max_carriedover_duration, current_level.added_value_type, allocation_data)
+                carriedover_duration = min(max_carriedover_duration, left_allocated_duration)
+                allocation_data['allocated_duration'] = carriedover_duration + allocation_data['leaves_spent_duration']
+        allocation_data['previous_carryover_allocated_duration'] = allocation_data['allocated_duration']
 
     def _process_accrual_start(self, allocation_data, current_level, next_accrual):
         """ Process accrual based on self.nextcall when accrued_gain_time is `start`
@@ -622,27 +638,11 @@ class HrLeaveAllocation(models.Model):
             return None
         return lvls_boundaries[level_idx + 1]
 
-    def _get_accrual_allocation_data(self):
-        allocation_data = {}
-        for allocation in self:
-            allocation_data[allocation] = {
-                'last_accrual': allocation.last_accrual,
-                'lastcall': allocation.lastcall,
-                'nextcall': allocation.nextcall,
-                'number_of_days': allocation.number_of_days,
-                'yearly_accrued_amount': allocation.yearly_accrued_amount,
-                'carried_over_days_expiration_date': allocation.carried_over_days_expiration_date,
-                'previous_carryover_number_of_days': allocation.previous_carryover_number_of_days,
-                # -------- Not updated fields (see _get_accrual_to_update_fields)
-                'leaves_taken': None,
-            }
-        return allocation_data
-
     def _process_accrual_plans(self, date_to=None, precomputed_allocations={}):
         """ This method is part of the cron's process.
             The goal of this method is to retroactively apply accrual plan levels and progress from nextcall to date_to or today.
         """
-        def _get_leaves_taken(allocation, allocation_data):
+        def _get_leaves_spent_duration(allocation, allocation_data):
             if len(precomputed_allocations):
                 allocations = dict(precomputed_allocations)
                 allocations[allocation] = allocation_data
@@ -653,19 +653,17 @@ class HrLeaveAllocation(models.Model):
                 allocation.work_entry_type_id, allocation_data['nextcall'], ignore_future=True,
                 precomputed_allocations=allocations)[0]
             leaves_taken = employee_days_per_allocation[allocation.employee_id][allocation.work_entry_type_id][allocation]['leaves_taken']
-            if allocation.work_entry_type_id.unit_of_measure == 'hour':
-                leaves_taken /= allocation.employee_id._get_hours_per_day(allocation_data['nextcall'] or allocation.date_from)
-            return leaves_taken
+            return allocation._convert_to_type_request_unit(
+                leaves_taken, allocation.work_entry_type_id.unit_of_measure, allocation_data)
 
         accrual_allocations = self.filtered('accrual_plan_id')
-        allocations_data = self._get_accrual_allocation_data()
-        for allocation in accrual_allocations:
-            allocation_data = dict(precomputed_allocations[allocation]) if allocation in precomputed_allocations\
-                else allocations_data[allocation]
-
-            if not allocation.accrual_plan_id.level_ids:
-                continue
-            level_ids = allocation.accrual_plan_id.level_ids.sorted('sequence')
+        precomputed_alloc_recordset = accrual_allocations.filtered(lambda alloc: alloc in precomputed_allocations)
+        allocations_data = (accrual_allocations - precomputed_alloc_recordset)._get_accrual_allocation_data()
+        allocations_data.update({allocation: dict(precomputed_allocations[allocation]) for allocation in precomputed_allocations})
+        accrual_plan_with_levels = accrual_allocations.filtered('accrual_plan_id.level_ids')
+        for allocation in accrual_plan_with_levels:
+            allocation_data = allocations_data[allocation]
+            level_ids = allocation.accrual_plan_id.level_ids
             first_level = level_ids[0]
             first_level_start_date = first_level._get_start_date(allocation.date_from)
             date_to = date_to or date.today()
@@ -673,16 +671,13 @@ class HrLeaveAllocation(models.Model):
                 continue
 
             if not allocation_data['nextcall']:
-                # First time the plan is run
+                # First time the plan is run for this allocation
                 allocation._init_accrual_calls(allocation_data)
 
             while allocation_data['nextcall'] <= date_to:
-                allocation_data['leaves_taken'] = _get_leaves_taken(allocation, allocation_data)
-                # _logger.warning(f'{allocation_data['nextcall']} - nd:{allocation_data['number_of_days']} - lt:{allocation_data['leaves_taken']}')
+                allocation_data['leaves_spent_duration'] = _get_leaves_spent_duration(allocation, allocation_data)
+                # _logger.warning(f'{allocation_data['nextcall']} - nd:{allocation_data['allocated_duration']} - lt:{allocation_data['leaves_spent_duration']}')
                 plan_levels = allocation._get_current_accrual_plan_level_idx_for_accrual(allocation_data['nextcall'])
-                if not plan_levels:
-                    break
-
                 (current_level, current_level_idx), (accrual_level, accrual_level_idx) = plan_levels["current_level"], plan_levels["accrual_level"]
                 nextcall = current_level._get_next_date(allocation_data['nextcall'])
 
@@ -705,39 +700,70 @@ class HrLeaveAllocation(models.Model):
                 if current_level.accrual_validity or allocation._has_expiring_days(allocation_data):
                     # 3. Take expiring days into account
                     if allocation_data['nextcall'] == allocation_data['carried_over_days_expiration_date']:
-                        allocation_data['number_of_days'] = allocation._get_days_after_expiration(allocation_data)
+                        allocation_data['allocated_duration'] = allocation._get_days_after_expiration(allocation_data)
 
                 if allocation.accrual_plan_id.accrued_gain_time == 'start':
                     if allocation_data['nextcall'] == carryover_date:
-                        allocation_data['yearly_accrued_amount'] = 0
+                        allocation_data['yearly_accrued_duration'] = 0
                     allocation._process_accrual_start(allocation_data, accrual_level, next_accrual)
                 else:
                     allocation._process_accrual_end(
                         allocation_data, accrual_level, accrual_level_idx, first_level_start_date)
                     if allocation_data['nextcall'] == carryover_date:
-                        allocation_data['yearly_accrued_amount'] = 0
+                        allocation_data['yearly_accrued_duration'] = 0
 
                 allocation_data['lastcall'] = allocation_data['nextcall']
                 allocation_data['nextcall'] = nextcall
-            if allocation_data['leaves_taken'] is None:
-                allocation_data['leaves_taken'] = _get_leaves_taken(allocation, allocation_data)
+
+            if allocation_data['leaves_spent_duration'] is None:
+                allocation_data['leaves_spent_duration'] = _get_leaves_spent_duration(allocation, allocation_data)
+
+        for allocation in (accrual_allocations - accrual_plan_with_levels):
+            allocations_data[allocation]['leaves_spent_duration'] = _get_leaves_spent_duration(allocation, allocations_data[allocation])
+
         return allocations_data
+
+    def _get_accrual_allocation_data(self):
+        allocation_data = {}
+        for allocation in self:
+            allocation_data[allocation] = {
+                'last_accrual': allocation.last_accrual,
+                'lastcall': allocation.lastcall,
+                'nextcall': allocation.nextcall,
+                'allocated_duration': allocation._convert_to_type_request_unit(allocation.number_of_days, 'day'),
+                'yearly_accrued_duration': allocation._convert_to_type_request_unit(allocation.yearly_accrued_days, 'day'),
+                'carried_over_days_expiration_date': allocation.carried_over_days_expiration_date,
+                'previous_carryover_allocated_duration':
+                    allocation._convert_to_type_request_unit(allocation.previous_carryover_number_of_days, 'day'),
+                # -------- Not updated fields (see _update_accrual)
+                'leaves_spent_duration': None,
+            }
+        return allocation_data
 
     def _update_accrual(self, target_date=None):
         """ Method called by the cron task in order to increment the number_of_days when necessary. """
         allocations_data = self._process_accrual_plans(target_date)
-        to_update_fields = ('last_accrual', 'lastcall', 'nextcall', 'number_of_days', 'yearly_accrued_amount',
-            'carried_over_days_expiration_date', 'previous_carryover_number_of_days')
+        to_update_fields = ('last_accrual', 'lastcall', 'nextcall', 'carried_over_days_expiration_date')
         for allocation in self:
             values = allocations_data[allocation]
             to_update_values = {field: values[field] for field in to_update_fields}
+            to_update_values.update({
+                # Set 'number_of_hours_display' and 'number_of_days' at the same time otherwise there could be inconsitency depending
+                # on which field is read first after the write !
+                # 'number_of_hours_display': allocation._convert_from_type_request_unit(values['allocated_duration'], 'hour', values),
+                'number_of_days': allocation._convert_from_type_request_unit(values['allocated_duration'], 'day', values),
+                'yearly_accrued_days':
+                    allocation._convert_from_type_request_unit(values['yearly_accrued_duration'], 'day', values),
+                'previous_carryover_number_of_days':
+                    allocation._convert_from_type_request_unit(values['previous_carryover_allocated_duration'], 'day', values),
+            })
             allocation.write(to_update_values)
 
     def _get_additionnal_future_leaves_on(self, accrual_date, allocations_data={}):
         """ Possibly accrual inconsistent (see this class comment)
             :param allocations_data: can be a dict containing the allocation mapped to their data. If `allocations_data` is a dict,
             then this function will return the additionnal leaves compared to the leaves in the allocations_data (instead of
-            comparing it to self.number_of_days)
+            comparing it to self.number_of_days or self.number_of_hours_display)
         """
         self.ensure_one()
         if not accrual_date or accrual_date <= date.today():
@@ -756,14 +782,15 @@ class HrLeaveAllocation(models.Model):
             return 0
 
         future_alloc_data = self.sudo()._process_accrual_plans(accrual_date, precomputed_allocations=allocations_data)[self]
-        current_number_of_days = allocation_data.get('number_of_days', self.number_of_days)
-        if self.work_entry_type_id.unit_of_measure == 'hour':
-            future_leave_hours = future_alloc_data['number_of_days'] * self._get_employee_hours_per_day(future_alloc_data)
-            current_leave_hours = current_number_of_days * self._get_employee_hours_per_day(allocation_data)
-            res = float_round(future_leave_hours - current_leave_hours, precision_digits=2)
+        if allocated_duration := allocation_data.get('allocated_duration'):
+            current_allocated_duration = self._convert_from_type_request_unit(
+                allocated_duration, self.work_entry_type_id.unit_of_measure, allocation_data)
         else:
-            res = round((future_alloc_data['number_of_days'] - current_number_of_days), 2)
-        return res
+            current_allocated_duration = self.number_of_hours_display if self.work_entry_type_id.unit_of_measure == 'hour'\
+                else self.number_of_days
+        future_allocated_duration = self._convert_from_type_request_unit(
+            future_alloc_data['allocated_duration'], self.work_entry_type_id.unit_of_measure, allocation_data)
+        return float_round(future_allocated_duration - current_allocated_duration, precision_digits=2)
 
     def _get_next_states_by_state(self):
         self.ensure_one()
@@ -1003,6 +1030,7 @@ class HrLeaveAllocation(models.Model):
             'lastcall': False,
             'nextcall': False,
             'number_of_days': 0.0,
+            'number_of_hours_display': 0.0,
             'carried_over_days_expiration_date': False,
             'previous_carryover_number_of_days': 0,
         }

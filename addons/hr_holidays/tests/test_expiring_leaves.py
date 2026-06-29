@@ -752,7 +752,7 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
         logged_in_emp = self.env.user.employee_id
         with freeze_time("2023-01-01"):
             # Allocation 1
-            self.env['hr.leave.allocation'].sudo().with_context(tracking_disable=True).create({
+            allocation1 = self.env['hr.leave.allocation'].sudo().with_context(tracking_disable=True).create({
                 'date_from': '2023-01-01',
                 'date_to': '2024-10-01',
                 'accrual_plan_id': accrual_plan_without_accrual_validity.id,
@@ -761,7 +761,7 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
                 'number_of_days': 0,
             })
             # Allocation 2
-            self.env['hr.leave.allocation'].sudo().with_context(tracking_disable=True).create({
+            allocation2 = self.env['hr.leave.allocation'].sudo().with_context(tracking_disable=True).create({
                 'date_from': '2023-01-01',
                 'accrual_plan_id': self.accrual_plan_with_accrual_validity.id,
                 'work_entry_type_id': self.work_entry_type.id,
@@ -770,17 +770,16 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
             })
 
         with freeze_time("2024-04-01"):
-            self.env['hr.leave.allocation'].with_user(self.user_hruser)._update_accrual()
+            (allocation1 | allocation2).with_user(self.user_hruser)._update_accrual()
 
-        target_date = date(2024, 4, 1)
-        allocation_data = self.work_entry_type.get_allocation_data(logged_in_emp, target_date)
-        # Assert the date of expiration
-        self.assertEqual(allocation_data[logged_in_emp][0][1]['closest_allocation_expire'],
-                    (target_date + relativedelta(month=7)).strftime('%m/%d/%Y'),
-                    "The expiration date should be the carried over days expiration date of allocation 3")
+            allocation_data = self.work_entry_type.get_allocation_data(logged_in_emp)
+            # Expiration happens 3 month after the carryover date (happens on the 1st of April)
+            self.assertEqual(allocation_data[logged_in_emp][0][1]['closest_allocation_expire'],
+                '07/01/2024',
+                "The expiration date should be the carried over days expiration date of allocation 3")
 
-        # Assert the number of expiring leaves
-        self.assertEqual(allocation_data[logged_in_emp][0][1]['closest_allocation_remaining'], 3)
+            # Assert the number of expiring leaves
+            self.assertEqual(allocation_data[logged_in_emp][0][1]['closest_allocation_remaining'], 3)
 
     @users('enguerran')
     def test_carried_over_days_expiration_date_2(self):
@@ -807,7 +806,7 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
 
         logged_in_emp = self.env.user.employee_id
         with freeze_time("2023-01-01"):
-            self.env['hr.leave.allocation'].with_context(tracking_disable=True).create({
+            allocation = self.env['hr.leave.allocation'].with_context(tracking_disable=True).create({
                 'date_from': '2023-01-01',
                 'accrual_plan_id': self.accrual_plan_with_accrual_validity.id,
                 'work_entry_type_id': self.work_entry_type.id,
@@ -816,7 +815,7 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
             })
 
         with freeze_time("2024-04-01"):
-            self.env['hr.leave.allocation'].with_user(self.user_hruser)._update_accrual()
+            allocation.with_user(self.user_hruser)._update_accrual()
             leave = self.env['hr.leave'].create({
                 'name': 'leave',
                 'employee_id': logged_in_emp.id,
@@ -866,7 +865,7 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
         for test_date, expected_nbr_of_days in assertions:
             with freeze_time(test_date):
                 allocation._update_accrual()
-                self._assert_allocation_nbr_of_days_and_remaining_leaves_equal(
+                self._assert_allocation_balance(
                     allocation, expected_nbr_of_days, expected_nbr_of_days, target_date=test_date)
 
     def test_accrual_plan_start_carryover_first_period_expired(self):
@@ -893,5 +892,4 @@ class TestExpiringLeaves(HttpCase, TestHrHolidaysCommon):
         for test_date, expected_nbr_of_days in assertions:
             with freeze_time(test_date):
                 allocation._update_accrual()
-                self._assert_allocation_nbr_of_days_and_remaining_leaves_equal(
-                    allocation, expected_nbr_of_days, expected_nbr_of_days, target_date=test_date)
+                self._assert_allocation_balance(allocation, expected_nbr_of_days, expected_nbr_of_days, target_date=test_date)

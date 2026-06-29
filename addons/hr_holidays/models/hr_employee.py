@@ -594,15 +594,15 @@ class HrEmployee(models.Model):
             allocation_data = allocations_leaves_consumed[allocation.employee_id][allocation.work_entry_type_id][allocation]
             future_leaves = 0
             if allocation in precomputed_allocations:
-                max_leaves = precomputed_allocations[allocation]['number_of_days']
-                if allocation.work_entry_type_id.unit_of_measure == 'hour':
-                    max_leaves *= allocation._get_employee_hours_per_day(allocation_data)
+                precomputed_alloc = precomputed_allocations[allocation]
+                max_leaves = allocation._convert_from_type_request_unit(
+                    precomputed_alloc['allocated_duration'], allocation.work_entry_type_id.unit_of_measure, precomputed_alloc)
             else:
                 if allocation.accrual_plan_id and not ignore_future:
                     future_leaves = allocation._get_additionnal_future_leaves_on(target_date)
                 max_leaves = (allocation.number_of_hours_display
                     if allocation.work_entry_type_id.unit_of_measure == 'hour'
-                    else allocation.number_of_days_display) + future_leaves
+                    else allocation.number_of_days) + future_leaves
             allocation_data.update({
                 'max_leaves': max_leaves,
                 'accrual_bonus': future_leaves,
