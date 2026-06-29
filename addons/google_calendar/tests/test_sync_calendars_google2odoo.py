@@ -20,7 +20,7 @@ class TestSyncCalendarsGoogle2Odoo(TestSyncGoogle):
 
         calendar = self.env['calendar.calendar'].search([('google_id', '=', 'google-new-1')], limit=1)
         self.assertTrue(calendar)
-        self.assertEqual(calendar.name, 'My New Calendar')
+        self.assertEqual(calendar.calendar_users[0].label, 'My New Calendar')
         self.assertGoogleEventNotInserted()
 
     def test_g2o_deleted_calendar_is_unlinked(self):
@@ -60,10 +60,10 @@ class TestSyncCalendarsGoogle2Odoo(TestSyncGoogle):
         odoo_cal = self.create_calendar(name='Old Name', google_id='google-upd-1', need_sync=False)
         google_calendars = GoogleCalendar([{'id': 'google-upd-1', 'summary': 'New Name From Google'}])
 
-        self.env['calendar.calendar']._sync_calendars_google2odoo(google_calendars)
+        self.env['calendar.calendar'].with_user(self.organizer_user)._sync_calendars_google2odoo(google_calendars)
 
         self.assertEqual(
-            odoo_cal.name, 'New Name From Google',
+            odoo_cal.calendar_users[0].label, 'New Name From Google',
             "Calendar name should be updated from Google when Odoo has no pending changes",
         )
 
