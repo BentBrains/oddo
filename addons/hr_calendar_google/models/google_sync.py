@@ -32,6 +32,12 @@ class GoogleSync(models.AbstractModel):
 
     def _sync_employee_locations(self, gevents, user):
         """ Create missing locations and update the employee record. """
+        EmployeeLocation = self.env['hr.employee.location'].sudo().with_context(active_test=False)
+        cancelled_google_ids = [e.id for e in gevents if e.is_cancelled()]
+        if cancelled_google_ids:
+            EmployeeLocation.search([('google_id', 'in', cancelled_google_ids)]).unlink()
+        gevents = [e for e in gevents if not e.is_cancelled()]
+
         # 1. Create a map with the gevents by location and a map with the location name by their type.
         gevents_by_location_data = {}
         for e in gevents:
@@ -51,9 +57,10 @@ class GoogleSync(models.AbstractModel):
             new_recs = self.env['hr.work.location'].sudo().create(to_create)
             work_location_by_location_data.update({(rec.location_type, rec.name): rec for rec in new_recs})
 
-        # 3. Map the working locations updates.
-        updates = {}
-        days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+        if not user.employee_id:
+            return
+
+        # 3. Create or update dated working location exceptions.
         for location_data, evs in gevents_by_location_data.items():
             if location_data in work_location_by_location_data:
                 loc_id = work_location_by_location_data[location_data].id
@@ -61,8 +68,22 @@ class GoogleSync(models.AbstractModel):
                     dt_str = e.start.get('date') or e.start.get('dateTime')
                     if dt_str:
                         dt = datetime.fromisoformat(dt_str).date() if 'T' in dt_str else date.fromisoformat(dt_str)
-                        updates[f"{days[dt.weekday()]}_location_id"] = loc_id
-
-        # 4. Write the working location updates in the employee record.
-        if updates and user.employee_id:
-            user.employee_id.sudo().write(updates)
+                        employee_location = EmployeeLocation.search([
+                            '|',
+                            ('google_id', '=', e.id),
+                            '&',
+                            ('employee_id', '=', user.employee_id.id),
+                            ('date', '=', dt),
+                        ], limit=1)
+                        vals = {
+                            'date': dt,
+                            'employee_id': user.employee_id.id,
+                            'work_location_id': loc_id,
+                            'google_id': e.id,
+                            'need_sync': False,
+                            'active': True,
+                        }
+                        if employee_location:
+                            employee_location.write(vals)
+                        else:
+                            EmployeeLocation.create(vals)

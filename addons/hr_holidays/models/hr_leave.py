@@ -1102,6 +1102,7 @@ class HrLeave(models.Model):
         validated_leaves = self.filtered(lambda l: l.state == 'validate')
         if validated_leaves and (('state' in values and values['state'] != 'validate') or date_fields.intersection(values)):
             validated_leaves._remove_resource_leave()
+            validated_leaves._remove_home_work_locations()
 
         employee_id = values.get('employee_id', False)
         if not self.env.context.get('leave_fast_create'):
@@ -1193,12 +1194,56 @@ class HrLeave(models.Model):
             return self.env['resource.calendar.leaves'].search([('holiday_id', 'in', self.ids)]).sudo().unlink()
         return self.env['resource.calendar.leaves'].search([('holiday_id', 'in', self.ids)]).unlink()
 
+    def _is_home_working(self):
+        hr_homeworking_code = self.env['ir.config_parameter'].sudo().get_str('hr_holidays.hr_homeworking_code') or 'WORK110'
+        return self.work_entry_type_id.code == hr_homeworking_code
+
+    def _get_home_work_location(self):
+        return self.env.ref('hr.home_work_location', raise_if_not_found=False) or self.env['hr.work.location'].search([
+            ('location_type', '=', 'home'),
+        ], limit=1)
+
+    def _create_home_work_locations(self):
+        home_location = self._get_home_work_location()
+        if not home_location:
+            return
+
+        EmployeeLocation = self.env['hr.employee.location'].sudo()
+        vals_list = []
+        for leave in self:
+            current_date = leave.request_date_from
+            while current_date <= leave.request_date_to:
+                employee_location = EmployeeLocation.search([
+                    ('employee_id', '=', leave.employee_id.id),
+                    ('date', '=', current_date),
+                ], limit=1)
+                vals = {
+                    'work_location_id': home_location.id,
+                    'holiday_id': leave.id,
+                }
+                if employee_location:
+                    employee_location.write(vals)
+                else:
+                    vals_list.append({
+                        **vals,
+                        'employee_id': leave.employee_id.id,
+                        'date': current_date,
+                    })
+                current_date += timedelta(days=1)
+        if vals_list:
+            EmployeeLocation.create(vals_list)
+
+    def _remove_home_work_locations(self):
+        self.env['hr.employee.location'].sudo().search([('holiday_id', 'in', self.ids)]).unlink()
+
     def _validate_leave_request(self):
         """ Validate time off requests
         by creating a calendar event and a resource time off. """
         holidays = self.filtered("employee_id")
         holidays._create_resource_leave()
-        meeting_holidays = holidays.filtered(lambda l: l.work_entry_type_id.create_calendar_meeting)
+        # Create home work locations for holidays that are marked as home working
+        holidays.filtered(lambda l: l._is_home_working())._create_home_work_locations()
+        meeting_holidays = holidays.filtered(lambda l: l.work_entry_type_id.create_calendar_meeting and not l._is_home_working())
         meetings = self.env['calendar.event']
         if meeting_holidays:
             Meeting = self.env['calendar.event']
@@ -1436,6 +1481,7 @@ class HrLeave(models.Model):
         (self - validated_holidays).write({'state': 'refuse', 'second_approver_id': current_employee.id})
         # Delete the meeting
         self.mapped('meeting_id').write({'active': False})
+        self._remove_home_work_locations()
         # Post a second message, more verbose than the tracking message
         for holiday in self:
             if holiday.employee_id.user_id:
@@ -1529,6 +1575,7 @@ class HrLeave(models.Model):
     def _post_leave_cancel(self):
         self.meeting_id.active = False
         self._remove_resource_leave()
+        self._remove_home_work_locations()
 
     def action_documents(self):
         domain = [('id', 'in', self.attachment_ids.ids)]
