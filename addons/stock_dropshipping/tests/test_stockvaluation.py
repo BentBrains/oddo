@@ -63,7 +63,8 @@ class TestStockValuation(ValuationReconciliationTestCommon):
 
         # validate the dropshipping picking
         self.assertEqual(len(self.sale_order1.picking_ids), 1)
-        self.sale_order1.picking_ids.button_validate()
+        with self.with_user(self.res_users_stock_user.login):
+            self.sale_order1.picking_ids.button_validate()
         self.assertEqual(self.sale_order1.picking_ids.state, 'done')
 
         # create the vendor bill
