@@ -189,9 +189,10 @@ const EXCEPTION_RECORD_ACTIONS = {
 const STUDIO_SYSTRAY_ICON_SELECTOR = ".o_web_studio_navbar_item:not(.o_disabled) i";
 
 export class Clickbot {
-    constructor(env, { xmlId, logger, light, offline, currentState } = {}) {
+    constructor(env, { xmlId, logger, light, offline, currentState, withOverlay } = {}) {
         this.env = env;
         this.xmlId = xmlId;
+        this.withOverlay = withOverlay;
         this.state = proxy(
             currentState || {
                 light,
@@ -200,6 +201,12 @@ export class Clickbot {
                 testingOffline: false,
                 appIndex: 0,
                 menuIndex: 0,
+                currentApp: "",
+                totalApps: 0,
+                totalMenus: 0,
+                phase: "running",
+                error: null,
+                timeTaken: 0,
                 onlineStats: {
                     testedApps: [],
                     testedMenus: [],
@@ -246,6 +253,10 @@ export class Clickbot {
             console.log("Starting ClickEverywhere test");
         }
         this.state.startTime = this.state.startTime || performance.now();
+        this.state.phase = "running";
+        if (!this.xmlId) {
+            this.state.totalApps = this.env.services.menu.getApps().length;
+        }
         try {
             if (!this.state.testingOffline) {
                 await this._start();
@@ -270,11 +281,14 @@ export class Clickbot {
                 console.log("Clickbot stopped by user");
                 console.log(SUCCESS_SIGNAL);
             } else {
+                this.state.error = err.message || String(err);
                 this._originalError(err);
                 this._originalError(FAILURE_SIGNAL);
             }
         } finally {
             this._cleanup();
+            this.state.timeTaken = (performance.now() - this.state.startTime) / 1000;
+            this.state.phase = "done";
         }
     }
 
@@ -343,7 +357,9 @@ export class Clickbot {
     }
 
     _setup() {
-        this._createStopButton();
+        if (!this.withOverlay) {
+            this._createStopButton();
+        }
         this.env.bus.addEventListener("ACTION_MANAGER:UI-UPDATED", this._uiUpdate);
         rpcBus.addEventListener("RPC:REQUEST", this._onRPCRequest);
         rpcBus.addEventListener("RPC:RESPONSE", this._onRPCResponse);
@@ -383,7 +399,9 @@ export class Clickbot {
         this.env.bus.removeEventListener("ACTION_MANAGER:UI-UPDATED", this._uiUpdate);
         rpcBus.removeEventListener("RPC:REQUEST", this._onRPCRequest);
         rpcBus.removeEventListener("RPC:RESPONSE", this._onRPCResponse);
-        document.getElementById("stop-clickbot")?.remove();
+        if (!this.withOverlay) {
+            document.getElementById("stop-clickbot")?.remove();
+        }
     }
 
     _logStatistics() {
@@ -939,6 +957,7 @@ export class Clickbot {
     }
 
     async _testApp(app) {
+        this.state.currentApp = app.name;
         if (this.state.logger) {
             console.log(`Testing app: ${app.name} (${app.xmlid})`);
         }
@@ -959,6 +978,7 @@ export class Clickbot {
         };
         const menus = this.env.services.menu.getMenuAsTree(app.id).childrenTree.flatMap(flatten);
 
+        this.state.totalMenus = menus.length;
         while (this.state.menuIndex < menus.length) {
             await this._testMenuItem(menus[this.state.menuIndex]);
             this.state.menuIndex++;
