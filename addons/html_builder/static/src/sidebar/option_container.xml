@@ -2,8 +2,13 @@
 <templates xml:space="preserve">
 
 <t t-name="html_builder.OptionsContainer">
+<<<<<<< HEAD
     <div t-if="this.options().length"
         class="options-container mb-1" t-custom-ref="root" t-att-data-container-title="this.title">
+=======
+    <div t-if="this.options.length"
+        class="options-container mb-1" t-ref="this.rootRef" t-att-data-container-title="this.title">
+>>>>>>> 5433a9d0937c ([REF] html_editor, html_builder: migrate t-ref to Owl 3 signals)
         <div class="options-container-header d-flex align-items-center justify-content-between">
             <t
                 t-tag="this.props.toggleFold ? 'button' : 'div'"
@@ -59,8 +64,13 @@
                 </t>
             </div>
         </div>
+<<<<<<< HEAD
         <div t-att-id="this.containerId" t-if="!this.props.folded" class="we-bg-options-container pb-3" t-custom-ref="content">
             <t t-foreach="this.options()" t-as="OptionClass" t-key="OptionClass.name + '-' + OptionClass.template + '-' + OptionClass_index">
+=======
+        <div t-att-id="this.containerId" t-if="!this.props.folded" class="we-bg-options-container pb-3" t-ref="this.contentRef">
+            <t t-foreach="this.options" t-as="OptionClass" t-key="OptionClass.name + '-' + OptionClass.template + '-' + OptionClass_index">
+>>>>>>> 5433a9d0937c ([REF] html_editor, html_builder: migrate t-ref to Owl 3 signals)
                 <BuilderContext applyTo="OptionClass.applyTo">
                     <t t-component="OptionClass" t-props="OptionClass.propsValue || {}"></t>
                 </BuilderContext>
