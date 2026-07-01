@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "@web/owl2/utils";
+import { useLayoutEffect } from "@web/owl2/utils";
 import { getLocalYearAndWeek } from "@web/core/l10n/dates";
 import { localization } from "@web/core/l10n/localization";
 import { convertRecordToEvent, getColor } from "@web/views/calendar/utils";
@@ -8,7 +8,7 @@ import { makeWeekColumn } from "@web/views/calendar/calendar_common/calendar_com
 import { CalendarYearPopover } from "@web/views/calendar/calendar_year/calendar_year_popover";
 import { TOUCH_SELECTION_THRESHOLD } from "@web/views/utils";
 
-import { Component } from "@odoo/owl";
+import { Component, signal } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
 
 const { DateTime } = luxon;
@@ -28,17 +28,17 @@ export class CalendarYearRenderer extends Component {
         isWeekendVisible: { type: Boolean, optional: true },
     };
 
+    rootRef = signal(null);
+    fcRefs = {};
+
     setup() {
         this.months = luxon.Info.months();
         this.fcs = {};
         for (const month of this.months) {
-            this.fcs[month] = useFullCalendar(
-                `fullCalendar-${month}`,
-                this.getOptionsForMonth(month)
-            );
+            this.fcRefs[month] = signal(null);
+            this.fcs[month] = useFullCalendar(this.fcRefs[month], this.getOptionsForMonth(month));
         }
         this.popover = useCalendarPopover(this.constructor.components.Popover);
-        this.rootRef = useRef("root");
         this.uiService = useService("ui");
 
         useLayoutEffect(() => {
@@ -165,8 +165,12 @@ export class CalendarYearRenderer extends Component {
         }
     }
     updateSize() {
-        const height = window.innerHeight - this.rootRef.el.getBoundingClientRect().top;
-        this.rootRef.el.style.height = `${height}px`;
+        const root = this.rootRef();
+        if (!root) {
+            return;
+        }
+        const height = window.innerHeight - root.getBoundingClientRect().top;
+        root.style.height = `${height}px`;
     }
 
     onDateClick(info) {

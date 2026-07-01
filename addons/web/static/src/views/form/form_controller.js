@@ -1,4 +1,4 @@
-import { useComponent, useLayoutEffect, useRef, useSubEnv } from "@web/owl2/utils";
+import { useComponent, useLayoutEffect, useSubEnv } from "@web/owl2/utils";
 import { _t } from "@web/core/l10n/translation";
 import { hasTouch } from "@web/core/browser/feature_detection";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
@@ -45,6 +45,7 @@ import {
     plugin,
     props,
     proxy,
+    signal,
     t,
 } from "@odoo/owl";
 import { OfflinePlugin } from "@web/core/offline/offline_plugin";
@@ -159,6 +160,8 @@ export class FormController extends Component {
 
     props = props(formControllerProps);
 
+    rootRef = signal(null);
+
     setup() {
         this.evaluateBooleanExpr = evaluateBooleanExpr;
         this.actionService = useService("action");
@@ -265,7 +268,6 @@ export class FormController extends Component {
             this.buttonBoxTemplate = buttonBoxTemplates.ButtonBox;
         }
 
-        this.rootRef = useRef("root");
         useViewButtons(this.rootRef, {
             beforeExecuteAction: this.beforeExecuteActionButton.bind(this),
             afterExecuteAction: this.afterExecuteActionButton.bind(this),
@@ -317,13 +319,12 @@ export class FormController extends Component {
         if (!disableAutofocus) {
             useLayoutEffect(
                 (isInEdition) => {
+                    const rootEl = this.rootRef();
                     if (
                         !isInEdition &&
-                        !this.rootRef.el
-                            .querySelector(".o_content")
-                            .contains(document.activeElement)
+                        !rootEl.querySelector(".o_content").contains(document.activeElement)
                     ) {
-                        const elementToFocus = this.rootRef.el.querySelector(
+                        const elementToFocus = rootEl.querySelector(
                             ".o_content button.btn-primary"
                         );
                         if (elementToFocus) {

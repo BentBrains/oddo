@@ -1,7 +1,8 @@
-import { useComponent, useLayoutEffect, useRef } from "@web/owl2/utils";
+import { useComponent, useLayoutEffect } from "@web/owl2/utils";
 import { makeDraggableHook } from "@web/core/utils/draggable_hook_builder_owl";
 import { shallowEqual } from "@web/core/utils/objects";
 import { closest } from "@web/core/utils/ui";
+import { resolveRefEl } from "@web/core/utils/ref_utils";
 import { useCallbackRecorder } from "@web/search/action_hook";
 import { useListener } from "@odoo/owl";
 
@@ -99,15 +100,24 @@ const useBlockSelection = makeDraggableHook({
     },
 });
 
-export function useSquareSelection() {
+export function useSquareSelection(ref) {
     const component = useComponent();
-    const ref = useRef("fullCalendar");
+    // The draggable hook and the helpers below read the element through a
+    // `ctx.ref.el` adapter; build one around the native signal so they keep
+    // working unchanged.
+    const refAdapter = {
+        get el() {
+            return ref();
+        },
+    };
     const highlightClass = "o-highlight";
 
     const removeHighlight = () => {
-        ref.el.querySelectorAll(`.${highlightClass}`).forEach((node) => {
-            node.classList.remove(highlightClass);
-        });
+        ref()
+            ?.querySelectorAll(`.${highlightClass}`)
+            .forEach((node) => {
+                node.classList.remove(highlightClass);
+            });
     };
 
     let allSelectedCells = new Set();
@@ -153,7 +163,7 @@ export function useSquareSelection() {
             prevSelectedCell = null;
             action = ctrlPressed ? "add" : "replace";
             update({ selectedCells });
-            ref.el.classList.add("o_interacting", "o_selecting");
+            ref()?.classList.add("o_interacting", "o_selecting");
         },
         onDrag: update,
         onDrop: ({ selectedCells }) => {
@@ -163,7 +173,7 @@ export function useSquareSelection() {
             component.props.onSquareSelection([...allSelectedCells]);
         },
         onDragEnd() {
-            ref.el.classList.remove("o_interacting", "o_selecting");
+            ref()?.classList.remove("o_interacting", "o_selecting");
         },
     });
 
@@ -185,7 +195,7 @@ export function useSquareSelection() {
         }
         const coord = getCoordinates(cell);
         const current = { initCoord: coord, coord };
-        const pseudoCtx = { current, ref };
+        const pseudoCtx = { current, ref: refAdapter };
         const { selectedCells } = getSelectedCellsInBlock(pseudoCtx);
         const selectedCell = selectedCells[0];
         if (prevSelectedCell && shiftPressed) {
@@ -215,7 +225,7 @@ export function useSquareSelection() {
                 el && el.removeEventListener("click", onClick);
             };
         },
-        () => [ref.el, component.props.model.hasMultiCreate]
+        () => [resolveRefEl(ref), component.props.model.hasMultiCreate]
     );
 
     let ctrlPressed = false;
