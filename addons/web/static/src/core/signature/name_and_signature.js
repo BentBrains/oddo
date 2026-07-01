@@ -9,6 +9,7 @@ import { rpc } from "@web/core/network/rpc";
 import { useAutofocus } from "@web/core/utils/hooks";
 import { renderToString } from "@web/core/utils/render";
 import { getDataURLFromFile } from "@web/core/utils/urls";
+import { resolveRefEl } from "@web/core/utils/ref_utils";
 
 import { Component, onWillStart, props, proxy, signal, t } from "@odoo/owl";
 
@@ -51,7 +52,7 @@ export class NameAndSignature extends Component {
                     el.click();
                 }
             },
-            () => [this.signInputLoad()]
+            () => [resolveRefEl(this.signInputLoad)]
         );
 
         onWillStart(async () => {
@@ -87,7 +88,7 @@ export class NameAndSignature extends Component {
                     }
                 }
             },
-            () => [this.signatureRef()]
+            () => [resolveRefEl(this.signatureRef)]
         );
     }
 

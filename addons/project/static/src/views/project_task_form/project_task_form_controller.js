@@ -35,8 +35,9 @@ export class ProjectTaskFormController extends FormControllerWithHTMLExpander {
         if (this.props.focusTitle) {
             useLayoutEffect(
                 () => {
-                    if (this.rootRef) {
-                        const title = this.rootRef.el.querySelector("#name_0");
+                    const rootEl = this.rootRef();
+                    if (rootEl) {
+                        const title = rootEl.querySelector("#name_0");
                         if (title) {
                             title.focus();
                         }

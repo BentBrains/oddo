@@ -1,10 +1,6 @@
 import { useExternalListener, useRef } from "@web/owl2/utils";
 import { getSnippetName, useOptionsSubEnv } from "@html_builder/utils/utils";
-<<<<<<< HEAD
-import { asyncComputed, onWillStart, props, t, useListener } from "@odoo/owl";
-=======
-import { onWillStart, onWillUpdateProps, props, signal, t, useListener } from "@odoo/owl";
->>>>>>> 5433a9d0937c ([REF] html_editor, html_builder: migrate t-ref to Owl 3 signals)
+import { asyncComputed, onWillStart, props, signal, t, useListener } from "@odoo/owl";
 import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 import { useOperation } from "../core/operation_plugin";
