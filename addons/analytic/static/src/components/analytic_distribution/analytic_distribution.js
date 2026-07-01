@@ -382,15 +382,21 @@ export class AnalyticDistribution extends Component {
         return args;
     }
 
-    async fetchAllPlans(props) {
+    fetchAllPlans(props) {
         const argsPlan = this.fetchPlansArgs(props);
-        this.allPlans = await this.orm.call("account.analytic.plan", "get_relevant_plans", [], argsPlan);
-        this.planIdToColumn = Object.fromEntries(this.allPlans.map((plan) => [plan.id, plan.column_name]));
-        if (!this.props.multi_edit) {
-            this.allPlans.forEach(plan => {
-                this.state.update_plan[plan.column_name] = true;
-            });
-        }
+        const update = (plans) => {
+            this.allPlans = plans;
+            this.planIdToColumn = Object.fromEntries(plans.map((plan) => [plan.id, plan.column_name]));
+            if (!this.props.multi_edit) {
+                plans.forEach((plan) => {
+                    this.state.update_plan[plan.column_name] = true;
+                });
+            }
+        };
+        return this.orm
+            .cache({ type: "disk", update: "always", callback: update })
+            .call("account.analytic.plan", "get_relevant_plans", [], argsPlan)
+            .then(update);
     }
 
     async fetchAnalyticAccounts(domain) {
@@ -400,7 +406,25 @@ export class AnalyticDistribution extends Component {
             context: [],
         }
         // batched call
-        const records = await this.batchedOrm.read("account.analytic.account", domain[0][2], args.fields, {});
+        const records = await this.batchedOrm
+            .cache({
+                type: "disk",
+                update: "always",
+                callback: (freshRecords, hasChanged) => {
+                    if (!hasChanged) return;
+                    const freshDict = Object.assign({}, ...freshRecords.map(({ id, ...rest }) => ({ [id]: rest })));
+                    for (const line of this.state.formattedData) {
+                        for (const account of line.analyticAccounts) {
+                            const fresh = freshDict[account.accountId];
+                            if (!fresh) continue;
+                            account.accountDisplayName = fresh.display_name;
+                            account.accountColor = fresh.color;
+                            account.accountRootPlanId = fresh.root_plan_id[0];
+                        }
+                    }
+                },
+            })
+            .read("account.analytic.account", domain[0][2], args.fields, {});
         return Object.assign({}, ...records.map((r) => {
             const {id, ...rest} = r;
             return {[id]: rest};
