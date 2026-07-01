@@ -35,6 +35,7 @@
                                     class="'text-truncate'"
                                     description="item.description"
                                     selected="item.isActive"
+                                    open="this.hasActiveOption(item, relativeItem)"
                                     onWillToggle="() => this.onToggle({ itemId: item.id, optionsParams: item.optionsParams })"
                                 >
                                     <t t-if="relativeItem" t-call="web.SearchBarMenu.RelativeFilterOptions"/>
