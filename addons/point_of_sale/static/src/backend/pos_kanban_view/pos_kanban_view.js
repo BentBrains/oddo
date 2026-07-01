@@ -11,7 +11,9 @@ import { _t } from "@web/core/l10n/translation";
 import { KanbanController } from "@web/views/kanban/kanban_controller";
 
 async function updatePosKanbanViewState(orm, stateObj) {
-    const result = await orm.call("pos.config", "get_pos_kanban_view_state");
+    const result = await orm
+        .cache({ type: "disk" })
+        .call("pos.config", "get_pos_kanban_view_state");
     Object.assign(stateObj, result);
 }
 
@@ -21,13 +23,13 @@ export class PosKanbanController extends KanbanController {
         super.setup();
         this.orm = useService("orm");
         this.action = useService("action");
-        this.initialPosState = {
+        this.initialPosState = proxy({
             has_pos_config: true,
             has_chart_template: true,
             is_restaurant_installed: true,
             show_predefined_scenarios: true,
             is_main_company: true,
-        };
+        });
         onWillStart(() => updatePosKanbanViewState(this.orm, this.initialPosState));
     }
 }
