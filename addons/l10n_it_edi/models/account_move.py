@@ -1291,6 +1291,22 @@ class AccountMove(models.Model):
                     } if len(self) > 1 else {})
                 }
             }
+        if self.filtered(lambda move: move._l10n_it_edi_is_simplified()
+                and move.invoice_line_ids.filtered(
+                    lambda line: line.display_type == 'product'
+                    and len(line.tax_ids.filtered('l10n_it_exempt_reason')) > 1
+            )):
+            return {
+                'move_multiple_exonerations_per_line': {
+                    'message': _(
+                        "Cannot send a simplified invoice with more than one tax with exoneration on the same invoice line."
+                    ),
+                    **({
+                        'action_text': _("View invoice(s)"),
+                        'action': self._get_records_action(name=_("Check taxes on invoice lines")),
+                    } if len(self) > 1 else {})
+                }
+            }
         return {}
 
     def _l10n_it_edi_get_formatters(self):
