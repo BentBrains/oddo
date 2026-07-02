@@ -4,7 +4,6 @@ import { useNestedSortable } from "@web/core/utils/nested_sortable";
 import wUtils from "@website/js/utils";
 import { WebsiteDialog } from "./dialog";
 import { Component, onWillStart, useEffect, proxy, useApp } from "@odoo/owl";
-import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { isEmail } from "@web/core/utils/strings";
 import { AddPageDialog } from "@website/components/dialog/add_page_dialog";
@@ -72,7 +71,6 @@ export class MenuDialog extends Component {
 
     setup() {
         this.website = useService("website");
-        this.title = this.props.isMegaMenu ? _t("Mega menu item") : _t("Menu item");
         useAutofocus();
 
         this.urlInputRef = useRef("url-input");
