@@ -35,7 +35,11 @@
     <li class="mb-1" t-att-data-menu-id="this.props.menu.fields['id']" t-att-data-is-mega-menu="this.props.menu.fields['is_mega_menu'] ? 'true' : undefined">
         <div class="input-group mb-1">
             <span class="input-group-text bg-view oi oi-draggable align-content-center p-2 border-end-0 text-muted"
-                role="img" aria-label="Dropdown menu" title="Dropdown menu"/>
+                role="button" tabindex="0"
+                aria-label="Move menu item (use arrow keys)"
+                aria-keyshortcuts="ArrowUp ArrowDown"
+                title="Drag or use arrow keys to reorder"
+                t-on-keydown="this.onDragHandleKeyDown"/>
             <span class="form-control d-flex align-items-center bg-view ms-0 border-start-0 border-end-0">
                 <span t-on-dblclick="this.edit" class="js_menu_label o_text_overflow flex-grow-1">
                     <t t-out="this.props.menu.fields['name']"/>
@@ -56,7 +60,7 @@
         </div>
         <ul t-if="this.props.menu.children.length">
             <t t-foreach="this.props.menu.children" t-as="submenu" t-key="submenu.fields['id']">
-                <MenuRow menu="submenu" edit="this.props.edit" delete="this.props.delete" createPage="this.props.createPage"/>
+                <MenuRow menu="submenu" edit="this.props.edit" delete="this.props.delete" createPage="this.props.createPage" move="this.props.move" nest="this.props.nest"/>
             </t>
         </ul>
     </li>
@@ -66,7 +70,7 @@
     <WebsiteDialog close="this.props.close" title.translate="Edit Menu" primaryTitle.translate="Save" primaryClick="() => this.onClickSave()">
         <ul t-custom-ref="menu-editor" class="oe_menu_editor list-unstyled">
             <t t-foreach="this.state.rootMenu.children" t-as="menu" t-key="menu.fields['id']">
-                <MenuRow menu="menu" edit="(id) => this.editMenu(id)" delete="(id) => this.deleteMenu(id)" createPage="(id) => this.createPage(id)"/>
+                <MenuRow menu="menu" edit="(id) => this.editMenu(id)" delete="(id) => this.deleteMenu(id)" createPage="(id) => this.createPage(id)" move="(id, dir) => this.keyboardMoveMenu(id, dir)" nest="(id, dir) => this.keyboardNestMenu(id, dir)"/>
             </t>
         </ul>
         <div class="d-flex mt-4 justify-content-between align-items-end">

@@ -4,6 +4,7 @@ import { useDomState } from "@html_builder/core/utils";
 import { onWillStart, proxy } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useSortable } from "@web/core/utils/sortable_owl";
+import { dispatchReorderKey, useReorderFocusRestore } from "@html_builder/utils/keyboard_reorder";
 
 export class SocialMediaLinks extends BaseOptionComponent {
     static id = "social_media_links";
@@ -38,6 +39,13 @@ export class SocialMediaLinks extends BaseOptionComponent {
 
         // hack to trigger the rebuild
         this.reorderTriggered = proxy({ trigger: 0 });
+
+        // Re-focus the moved link's handle after the rebuild re-creates the
+        // <tr>. The instance survives the reorder, so no persist key is needed;
+        // the link's stable id is used to locate the handle.
+        this.reorderFocus = useReorderFocusRestore({
+            getHandle: (id) => this.rootRef.el?.querySelector(`tr[data-id="${id}"] .o_drag_handle`),
+        });
 
         useSortable({
             ref: this.rootRef,
@@ -123,6 +131,56 @@ export class SocialMediaLinks extends BaseOptionComponent {
         }
 
         return items;
+    }
+
+    /**
+     * Reorders a social media link with the keyboard when its drag handle is
+     * focused, mirroring the drag-and-drop `onDrop` path.
+     *
+     * ↑ (ArrowUp):   move the link above its previous sibling.
+     * ↓ (ArrowDown): move the link below its next sibling.
+     *
+     * @param {KeyboardEvent} ev
+     * @param {SocialMediaLinkItem} item The item whose handle is focused.
+     */
+    onHandleKeyDown(ev, item) {
+        dispatchReorderKey(ev, {
+            onMove: (direction) => this.moveLinkByKeyboard(item, direction),
+        });
+    }
+
+    /**
+     * Moves the link up (-1) or down (+1) via reorderSocialMediaLink — the same
+     * path as drag-and-drop's onDrop — then triggers the rebuild.
+     *
+     * @param {SocialMediaLinkItem} item
+     * @param {-1|1} direction
+     */
+    moveLinkByKeyboard(item, direction) {
+        const editingElement = this.env.getEditingElement();
+        const links = [...editingElement.querySelectorAll(":scope > a[href]")];
+        const element = this.idsElMap.get(item.id);
+        const index = element ? links.indexOf(element) : -1;
+        const newIndex = index + direction;
+        if (index === -1 || newIndex < 0 || newIndex >= links.length) {
+            return;
+        }
+        // reorderSocialMediaLink inserts `element` before `elementAfter`
+        // (undefined => appended, i.e. becomes the last link).
+        const elementAfter = direction === -1 ? links[index - 1] : links[index + 2];
+
+        this.dependencies.socialMediaOptionPlugin.reorderSocialMediaLink({
+            editingElement,
+            element,
+            elementAfter,
+        });
+        this.dependencies.history.commit();
+
+        // The moved link keeps its stable id, so its handle can be re-focused.
+        this.reorderFocus.setPendingFocus(item.id);
+
+        // hack to trigger the rebuild
+        this.reorderTriggered.trigger++;
     }
 }
 
