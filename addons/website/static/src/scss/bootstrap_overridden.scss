@@ -420,9 +420,7 @@ $--enable-no-overflow-of-text-columns: false !default;
 
 // A side-specific "form field border width" is only applied if it differs
 // from the global border width that applies to all sides.
-.form-control,
-.form-control[name="search"],
-.input-group:not(.css_quantity) > .btn {
+.form-control {
     @if $input-border-top-width != $input-border-width {
         border-top-width: $input-border-top-width !important;
     }
@@ -436,3 +434,4 @@ $--enable-no-overflow-of-text-columns: false !default;
         border-left-width: $input-border-left-width !important;
     }
 }
+

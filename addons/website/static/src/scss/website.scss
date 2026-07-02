@@ -3523,9 +3523,14 @@ input[value*="data-oe-translation-source-sha"] {
 // Apply the input focus shadow only on the bottom side when "Bottom Shadow"
 // theme option is enabled.
 @if o-website-value('input-focus-shadow') == 'bottom' {
-    .form-control:focus:not(.quantity):not(.o_wevent_input_nb_tickets),
-    .form-select:focus {
+    .form-control:focus, .form-select:focus,
+    .input-group:has(.form-control:focus) {
         box-shadow: 0 $input-btn-focus-width 0 0 $input-btn-focus-color;
+
+        .form-control:focus,
+        .form-select:focus {
+            box-shadow: none;
+        }
     }
 }
 
@@ -3637,4 +3642,8 @@ in a huge font size since it isn’t redefined for the frontend.
     outline: auto;
     outline-color: black;
     outline-offset: 2px;
+}
+
+.input-group {
+      @include border-radius($input-border-radius);
 }
