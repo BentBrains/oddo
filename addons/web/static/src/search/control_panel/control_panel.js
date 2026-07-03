@@ -13,7 +13,6 @@ import { Breadcrumbs } from "../breadcrumbs/breadcrumbs";
 import { Component, onMounted, props, proxy, t } from "@odoo/owl";
 import { EmbeddedActionsPanel, useEmbeddedActions } from "./embedded_actions";
 
-const STICKY_CLASS = "o_mobile_sticky";
 const DEFAULT_DISPLAY = {
     actions: true,
     buttons: true,
@@ -42,6 +41,9 @@ export class ControlPanel extends Component {
         this.breadcrumbs = proxy(this.env.config.breadcrumbs);
 
         this.root = useRef("root");
+        this.state = proxy({
+            isSticky: false,
+        });
         this.onScrollThrottledBound = this.onScrollThrottled.bind(this);
 
         const { viewSwitcherEntries, viewType } = this.env.config;
@@ -128,7 +130,7 @@ export class ControlPanel extends Component {
         const delta = Math.round(scrollTop - this.oldScrollTop);
 
         if (scrollTop > this.initialScrollTop) {
-            this.root.el.classList.add(STICKY_CLASS);
+            this.state.isSticky = true;
             if (delta <= 0) {
                 this.lastScrollTop = Math.min(0, this.lastScrollTop - delta);
             } else {
@@ -139,7 +141,7 @@ export class ControlPanel extends Component {
             }
             this.root.el.style.top = `${this.lastScrollTop}px`;
         } else {
-            this.root.el.classList.remove(STICKY_CLASS);
+            this.state.isSticky = false;
             this.lastScrollTop = 0;
         }
         this.oldScrollTop = scrollTop;
