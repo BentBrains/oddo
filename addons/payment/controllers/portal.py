@@ -242,6 +242,7 @@ class PaymentPortal(portal.CustomerPortal):
         # Find available payment methods
         payment_methods_sudo = providers_sudo._find_available_payment_methods(
             partner_id,
+            amount,
             currency_id=currency_id,
             force_tokenization=force_tokenization,
             is_express_checkout=is_express_checkout,
