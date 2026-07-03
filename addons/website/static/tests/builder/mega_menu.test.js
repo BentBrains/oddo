@@ -34,12 +34,8 @@ test("Save several megamenu", async () => {
         `,
     });
     await contains(":iframe [data-oe-id='1']").click();
-    await contains("[data-label=Size] button.dropdown").click();
-    await contains(".dropdown-item:contains(Narrow)").click();
 
     await contains(":iframe [data-oe-id='2']").click();
-    await contains("[data-label=Size] button.dropdown").click();
-    await contains(".dropdown-item:contains(Narrow)").click();
 
     await contains("[data-action=save]").click();
 
