@@ -7,10 +7,9 @@ import { AttributeSelection } from "@pos_self_order/app/components/attribute_sel
 import { ProductCard } from "@pos_self_order/app/components/product_card/product_card";
 import { Stepper } from "@pos_self_order/app/components/combo_stepper/combo_stepper";
 import { computeTotalComboPrice } from "../../services/card_utils";
-import { useScrollShadow } from "../../utils/scroll_shadow_hook";
-import { useStickyTitleObserver } from "@pos_self_order/app/utils/sticky_title_observer";
 import { formatProductName, shouldShowMissingDetails } from "../../utils";
 import { ProductTemplate } from "@point_of_sale/app/models/product_template";
+import { ProductInterface } from "@pos_self_order/app/components/product_interface/product_interface";
 
 export class ComboPage extends Component {
     static template = "pos_self_order.ComboPage";
@@ -19,6 +18,7 @@ export class ComboPage extends Component {
         AttributeSelection,
         Stepper,
         ProductCard,
+        ProductInterface,
     };
 
     setup() {
@@ -35,17 +35,10 @@ export class ComboPage extends Component {
             showResume: false,
             qty: 1,
             selectedValues: this.env.selectedValues,
-            comboPrice: 0,
-            topShadowOpacity: 0,
-            bottomShadowOpacity: 1,
         });
         this.onAttributeSelection = this.onAttributeSelection.bind(this);
 
         this.scrollContainerRef = useRef("scrollContainer");
-        this.scrollShadow = useScrollShadow(this.scrollContainerRef);
-        this.productNameRef = useStickyTitleObserver(
-            (isSticky) => (this.state.showStickyTitle = isSticky)
-        );
 
         if (history.state?.selectedCombos?.length) {
             this.applyPreselectedCombos(history.state.selectedCombos);
@@ -175,11 +168,7 @@ export class ComboPage extends Component {
 
     shouldShowMissingDetails() {
         const product = this.currentChoiceState.displayAttributesOfItem?.product_id;
-        return shouldShowMissingDetails(
-            product,
-            this.state.selectedValues,
-            this.scrollContainerRef
-        );
+        return shouldShowMissingDetails(product, this.state.selectedValues);
     }
 
     selectItem(item) {
@@ -520,8 +509,9 @@ export class ComboPage extends Component {
         // Ensure the section below the large image is visible to minimize excessive scrolling for the user
         setTimeout(() => {
             const el = window.document.getElementById("k-combo-scroll-target");
+            const scrollContainerEl = document.getElementById("o-self-scroll-container");
             if (el) {
-                this.scrollContainerRef.el?.scrollTo({ top: el.offsetTop - 20 });
+                scrollContainerEl?.scrollTo({ top: el.offsetTop - 20 });
             }
         }, 1);
     }

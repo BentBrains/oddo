@@ -1,10 +1,9 @@
-import { useRef, useSubEnv } from "@web/owl2/utils";
+import { useSubEnv } from "@web/owl2/utils";
 import { Component, proxy, props, t } from "@odoo/owl";
 import { useSelfOrder } from "@pos_self_order/app/services/self_order_service";
 import { useService } from "@web/core/utils/hooks";
 import { AttributeSelection } from "@pos_self_order/app/components/attribute_selection/attribute_selection";
-import { useScrollShadow } from "../../utils/scroll_shadow_hook";
-import { useStickyTitleObserver } from "@pos_self_order/app/utils/sticky_title_observer";
+import { ProductInterface } from "@pos_self_order/app/components/product_interface/product_interface";
 import {
     getProductVariantByAttributes,
     getAttributeValues,
@@ -15,7 +14,7 @@ import { ProductTemplate } from "@point_of_sale/app/models/product_template";
 
 export class ProductPage extends Component {
     static template = "pos_self_order.ProductPage";
-    static components = { AttributeSelection };
+    static components = { AttributeSelection, ProductInterface };
     props = props({ productTemplate: t.instanceOf(ProductTemplate) });
 
     setup() {
@@ -34,15 +33,7 @@ export class ProductPage extends Component {
         this.state = proxy({
             qty: editedLine ? editedLine.qty : 1,
             selectedValues: this.env.selectedValues,
-            topShadowOpacity: 0,
-            bottomShadowOpacity: 0,
-            showStickyTitle: false,
         });
-        this.scrollContainerRef = useRef("scrollContainer");
-        this.scrollShadow = useScrollShadow(this.scrollContainerRef);
-        this.productNameRef = useStickyTitleObserver(
-            (isSticky) => (this.state.showStickyTitle = isSticky)
-        );
     }
 
     get productTemplate() {
@@ -50,11 +41,7 @@ export class ProductPage extends Component {
     }
 
     shouldShowMissingDetails() {
-        return shouldShowMissingDetails(
-            this.productTemplate,
-            this.state.selectedValues,
-            this.scrollContainerRef
-        );
+        return shouldShowMissingDetails(this.productTemplate, this.state.selectedValues);
     }
 
     changeQuantity(increase) {
@@ -190,15 +177,4 @@ export class ProductPage extends Component {
             .getElementById(missingAttribute?.attribute_id?.id)
             ?.scrollIntoView({ behavior: "smooth" });
     }
-
-    /*
-    // TODO
-    get editableProductLine() {
-        const order = this.selfOrder.currentOrder;
-        return !(
-            this.selfOrder.editedLine &&
-            this.selfOrder.editedLine.uuid &&
-            order.lastChangesSent[this.selfOrder.editedLine.uuid]
-        );
-    }*/
 }
