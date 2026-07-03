@@ -62,6 +62,14 @@ class PaymentTransaction(models.Model):
 
         if self.payment_method_code == "card":
             invoice_address_vals["billing_address"] = invoice_address_vals.pop("address")
+            # For the card source, `name` is the cardholder's name as a plain string.
+            name = self.partner_name
+        else:
+            # For wallet sources (e.g. PayPal, Venmo), `name` must be a structured object.
+            partner_first_name, partner_last_name = payment_utils.split_partner_name(
+                self.partner_name
+            )
+            name = {"given_name": partner_first_name, "surname": partner_last_name}
 
         # See https://developer.paypal.com/docs/api/orders/v2/#orders_create!ct=application/json
         payload = {
@@ -81,7 +89,7 @@ class PaymentTransaction(models.Model):
             "payment_source": {
                 self.payment_method_code: {
                     "experience_context": {"shipping_preference": shipping_preference},
-                    "name": self.partner_name,
+                    "name": name,
                     **invoice_address_vals,
                     **(
                         {"attributes": {"verification": {"method": "SCA_WHEN_REQUIRED"}}}
