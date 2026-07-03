@@ -1071,3 +1071,72 @@ class TestSaleOrderDownPayment(TestSaleCommon):
         reversal_move.action_post()
         self.assertEqual(reversal_move.move_type, 'out_refund')
         self.assertIn('ref', so_dp_line.name)
+
+    def test_downpayment_discount_no_negative_vat(self):
+        """ Test that swapping the regular downpayment line with a "manually"
+            created one won't cause negative VAT/total on the final invoice.
+        """
+        tax_21 = self.create_tax(21)
+        downpayment_product = self.env['product.product'].create({
+            'name': 'Down Payment',
+            'type': 'service',
+            'invoice_policy': 'order',
+            'taxes_id': [Command.clear()],
+        })
+
+        # 1. Create and confirm SO
+        main_product = self.company_data['product_service_delivery']
+        so = self.env['sale.order'].create({
+            'partner_id': self.partner_a.id,
+            'order_line': [Command.create({
+                'product_id': main_product.id,
+                'product_uom_qty': 50,
+                'price_unit': 2,
+                'tax_id': [Command.set(tax_21.ids)],
+            })],
+        })
+        so.action_confirm()
+
+        # 2. Create a 75% down payment invoice and post it
+        self.env['sale.advance.payment.inv'].create({
+            'advance_payment_method': 'percentage',
+            'amount': 75,
+            'sale_order_ids': [Command.link(so.id)],
+        }).create_invoices()
+        so.invoice_ids.action_post()
+
+        # 3. Deliver first half
+        delivery_sol = so.order_line.filtered(lambda l: l.product_id == main_product)
+        delivery_sol.qty_delivered = 25
+
+        # 4. Add a manual down payment line: qty=-1, price=50, tax=21%
+        self.env['sale.order.line'].create({
+            'order_id': so.id,
+            'product_id': downpayment_product.id,
+            'product_uom_qty': -1,
+            'price_unit': 50,
+            'tax_id': [Command.set(tax_21.ids)],
+        })
+
+        # 5. Set 66.67% discount on the regular downpayment line
+        downpayment_sol = so.order_line.filtered(
+            lambda l: l.is_downpayment and not l.display_type
+        )
+        downpayment_sol.discount = 66.67
+
+        # 6. On the regular invoice remove the regular down payment deduction then confirm
+        invoice = so._create_invoices(final=True)
+        downpayment_lines = invoice.line_ids.filtered(
+            lambda l: l.sale_line_ids.filtered('is_downpayment')
+        )
+        self.assertTrue(downpayment_lines)
+        downpayment_lines.unlink()
+        invoice.action_post()
+
+        # 7. Deliver remaining half
+        delivery_sol.qty_delivered = 50
+
+        # 8. Create the final invoice
+        invoice_2 = so._create_invoices(final=True)
+        self.assertEqual(invoice_2.amount_tax, 5.25, "VAT amount should not be negative")
+        self.assertEqual(invoice_2.amount_total, 30.25, "invoice total should not be negative")
