@@ -14,7 +14,7 @@ function updateCartNavBar(data) {
     browser.sessionStorage.setItem('website_sale_cart_quantity', data.cart_quantity);
     // Mobile and Desktop elements have to be updated.
     const cartQuantityElements = document.querySelectorAll('.my_cart_quantity');
-    for(const cartQuantityElement of cartQuantityElements) {
+    for (const cartQuantityElement of cartQuantityElements) {
         if (data.cart_quantity === 0) {
             cartQuantityElement.classList.add('d-none');
         } else {
@@ -70,7 +70,7 @@ function updateCartSummary(data) {
  * @return {void}
  */
 function updateQuickReorderSidebar(data) {
-    const quickReorderButton  = document.getElementById('quick_reorder_button');
+    const quickReorderButton = document.getElementById('quick_reorder_button');
     document.querySelectorAll('.o_wsale_quick_reorder_line_group').forEach(el => el.remove());
     if (data['website_sale.quick_reorder_history'].trim()) {
         document.querySelector('#quick_reorder_sidebar .offcanvas-body').insertAdjacentHTML(
@@ -97,36 +97,44 @@ async function updateShopContent(interaction, {
     try {
         const paramsObject = Object.fromEntries(searchParams.entries());
         const headerEl = document.querySelector("#o_wsale_products_header");
-        if (headerEl){
+        if (headerEl) {
             paramsObject.category = headerEl.dataset.categoryId;
         }
         const data = await interaction.waitFor(rpc('/shop/reload', paramsObject));
         const updatedShopPage = document.createElement('div');
-        setElementContent(updatedShopPage, markup(data.html))
+        setElementContent(updatedShopPage, markup(data.html));
         const shopPageEl = document.querySelector('.o_wsale_products_page');
         interaction.services['public.interactions'].stopInteractions(shopPageEl);
 
         const newSidebar = updatedShopPage.querySelector('#products_grid_before');
         const currentSidebar = document.querySelector('#products_grid_before');
         if (newSidebar && currentSidebar) {
-            setElementContent(currentSidebar, markup(newSidebar.innerHTML))
+            const newSidebarDiv = createElementWithContent("div", markup(newSidebar.innerHTML));
+            setElementContent(currentSidebar, markup(newSidebarDiv.innerHTML));
         }
 
-        const newGrid = updatedShopPage.querySelector('.o_wsale_products_grid_table');
-        const currentGrid = document.querySelector('.o_wsale_products_grid_table');
-        setElementContent(currentGrid, markup(newGrid.innerHTML))
+        let newGrid = updatedShopPage.querySelector('.o_wsale_products_grid_table_wrapper');
+        const gridClassList = [];
+        if (!newGrid) {
+            newGrid = updatedShopPage.querySelector('#o_wsale_empty_products_grid');
+            gridClassList.concat(["text-center", "mt128", "mb256"]);
+        }
+        const newGridDiv = createElementWithContent("div", markup(newGrid.innerHTML));
+        newGridDiv.classList.add(gridClassList);
+        const currentGrid = document.querySelector('.o_wsale_products_grid_table_wrapper');
+        setElementContent(currentGrid, markup(newGridDiv.innerHTML));
 
         const newPager = updatedShopPage.querySelector('.products_pager');
         const currentPager = document.querySelector('.products_pager');
-        setElementContent(currentPager, markup(newPager.innerHTML))
+        setElementContent(currentPager, markup(newPager.innerHTML));
 
         const newOffcanvas = updatedShopPage.querySelector('.o_website_offcanvas');
         const currentOffcanvas = document.querySelector('.o_website_offcanvas');
-        setElementContent(currentOffcanvas, markup(newOffcanvas.innerHTML))
+        setElementContent(currentOffcanvas, markup(newOffcanvas.innerHTML));
 
         const applyBtn = document.querySelector('#o_wsale_offcanvas_product_count');
         if (applyBtn) {
-            setElementContent(applyBtn, data.product_count)
+            setElementContent(applyBtn, data.product_count);
         }
         history.pushState({}, '', targetUrl);
         interaction.services['public.interactions'].startInteractions(shopPageEl);
