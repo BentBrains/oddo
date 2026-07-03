@@ -207,7 +207,12 @@ class StockPicking(models.Model):
     def _set_sale_id(self):
         if self.reference_ids:
             if self.sale_id:
-                self.reference_ids.sale_ids = [Command.link(self.sale_id.id)]
+                commands = []
+                old_sale_id = self.env.context.get('old_sale_ids', {}).get(self.id)
+                if old_sale_id:
+                    commands.append(Command.unlink(old_sale_id))
+                commands.append(Command.link(self.sale_id.id))
+                self.reference_ids.sale_ids = commands
             else:
                 sale_order = self.move_ids.sale_line_id.order_id
                 if len(sale_order) == 1:
@@ -220,6 +225,10 @@ class StockPicking(models.Model):
                 })
                 self._add_reference(reference)
         self.move_ids._reassign_sale_lines(self.sale_id)
+
+    def write(self, vals):
+        old_sale_ids = {picking.id: picking.sale_id.id for picking in self if picking.sale_id}
+        return super(StockPicking, self.with_context(old_sale_ids=old_sale_ids)).write(vals)
 
     def _auto_init(self):
         """
