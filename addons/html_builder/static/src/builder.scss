@@ -6,6 +6,12 @@
     width: $o-we-sidebar-width;
 }
 
+[data-text-truncate-tooltip] {
+    @include text-truncate();
+    // Prevent Chrome from revealing truncated text on click.
+    user-select: none;
+}
+
 .o-snippets-top-actions {
     border-bottom: $o-we-border-width solid $o-we-bg-lighter;
     height: 46px;
