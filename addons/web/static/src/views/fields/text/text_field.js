@@ -1,4 +1,4 @@
-import { useRef } from "@web/owl2/utils";
+import { useComponent } from "@web/owl2/utils";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useAutoresize } from "@web/core/utils/autoresize";
@@ -9,7 +9,7 @@ import { parseInteger } from "../parsers";
 import { standardFieldProps } from "../standard_field_props";
 import { TranslationButton } from "../translation_button";
 
-import { Component, onMounted, onPatched, props, t, useListener } from "@odoo/owl";
+import { Component, onMounted, onPatched, props, signal, t, useListener } from "@odoo/owl";
 
 export const textFieldProps = {
     ...standardFieldProps,
@@ -28,7 +28,18 @@ export class TextField extends Component {
     props = props(textFieldProps);
 
     setup() {
-        this.textareaRef = useRef("textarea");
+        // Reactive ref: unlike the owl2-compat `useRef` (which untracks the read
+        // to mimic owl2), reading `.el` here subscribes to the underlying ref
+        // signal, so dependents (e.g. useAutoresize) re-run when the textarea
+        // (un)mounts. The signal is shared with the `t-custom-ref="textarea"`
+        // directive and the refName-based hooks (useInputField/useSpellCheck).
+        const node = useComponent().__owl__;
+        (node.__refs__ ||= {}).textarea ||= signal(null);
+        this.textareaRef = {
+            get el() {
+                return node.__refs__.textarea();
+            },
+        };
         if (this.props.dynamicPlaceholder) {
             this.dynamicPlaceholder = useDynamicPlaceholder(this.textareaRef);
             useListener(document, "keydown", this.dynamicPlaceholder.onKeydown);
