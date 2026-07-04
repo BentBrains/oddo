@@ -9,7 +9,7 @@ import { parseInteger } from "../parsers";
 import { standardFieldProps } from "../standard_field_props";
 import { TranslationButton } from "../translation_button";
 
-import { Component, props, t, useListener } from "@odoo/owl";
+import { Component, onMounted, onPatched, props, t, useListener } from "@odoo/owl";
 
 export const textFieldProps = {
     ...standardFieldProps,
@@ -32,11 +32,16 @@ export class TextField extends Component {
         if (this.props.dynamicPlaceholder) {
             this.dynamicPlaceholder = useDynamicPlaceholder(this.textareaRef);
             useListener(document, "keydown", this.dynamicPlaceholder.onKeydown);
-            // useLayoutEffect(() =>
-            //     this.dynamicPlaceholder.updateModel(
-            //         this.props.dynamicPlaceholderModelReferenceField
-            //     )
-            // );
+            onMounted(() =>
+                this.dynamicPlaceholder.updateModel(
+                    this.props.dynamicPlaceholderModelReferenceField
+                )
+            );
+            onPatched(() =>
+                this.dynamicPlaceholder.updateModel(
+                    this.props.dynamicPlaceholderModelReferenceField
+                )
+            );
         }
         useInputField({
             getValue: () => this.props.record.data[this.props.name] || "",
