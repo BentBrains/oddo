@@ -9,6 +9,7 @@ patch(GeneratePrinterData.prototype, {
         const data = super.generateReceiptData(...arguments);
         data.conditions.code_sa = this.order.isInvoiceMandatoryForSA();
         data.conditions.l10n_sa_not_legal = this.order.notLegal;
+        data.conditions.l10n_sa_is_on_phase_2 = this.order.config._l10n_sa_is_on_phase_2;
         return data;
     },
 });
