@@ -887,6 +887,7 @@ class ProductTemplate(models.Model):
                     product_taxes=product_taxes,
                     taxes=taxes,
                     website=website,
+                    fiscal_position=fiscal_position,
                 )
         is_zero_price = currency.is_zero(combination_info["price"])
         prevent_sale = website._prevent_product_sale(product_or_template, is_zero_price)
@@ -1018,7 +1019,14 @@ class ProductTemplate(models.Model):
         return attr_images
 
     def _apply_taxes_of_cheapest_combo_choices(
-        self, price, currency, *, product_or_template=None, product_taxes=None, taxes=None
+        self,
+        price,
+        currency,
+        *,
+        product_or_template=None,
+        product_taxes=None,
+        taxes=None,
+        fiscal_position=None,
     ):
         base_price = self.env["product.product"]._get_tax_included_unit_price_from_price(
             price, product_taxes, product_taxes_after_fp=taxes
@@ -1054,12 +1062,7 @@ class ProductTemplate(models.Model):
                 continue
             prorated_base = combo_prices[item.combo_id] + item.extra_price
             item_taxes = item.product_id.sudo().taxes_id._filter_taxes_by_company()
-            mapped_taxes = (
-                self
-                .env["account.fiscal.position"]
-                ._get_fiscal_position(self.env.user.partner_id)
-                .map_tax(item_taxes)
-            )
+            mapped_taxes = fiscal_position.map_tax(item_taxes)
             bases_by_tax[mapped_taxes] = bases_by_tax.get(mapped_taxes, 0.0) + prorated_base
 
         approx_price = 0.0
@@ -1082,11 +1085,14 @@ class ProductTemplate(models.Model):
         taxes=None,
         tax_display=None,
         website=None,
+        fiscal_position=None,
     ):
         product = product or self.env["product.product"]
         if not tax_display:
             show_tax = (website or self.env.website).show_line_subtotals_tax_selection
             tax_display = "total_excluded" if show_tax == "tax_excluded" else "total_included"
+        if fiscal_position is None:
+            fiscal_position = request.fiscal_position
 
         if self.type == "combo" and tax_display == "total_included":
             return self._apply_taxes_of_cheapest_combo_choices(
@@ -1095,6 +1101,7 @@ class ProductTemplate(models.Model):
                 product_or_template=product or self,
                 product_taxes=product_taxes,
                 taxes=taxes,
+                fiscal_position=fiscal_position,
             )
 
         if product_taxes is None:
@@ -1105,7 +1112,7 @@ class ProductTemplate(models.Model):
             return price
 
         if taxes is None:
-            taxes = request.fiscal_position.map_tax(product_taxes)
+            taxes = fiscal_position.map_tax(product_taxes)
 
         price = product._get_tax_included_unit_price_from_price(
             price, product_taxes, product_taxes_after_fp=taxes
