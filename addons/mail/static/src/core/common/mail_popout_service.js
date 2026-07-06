@@ -1,9 +1,9 @@
-import { Component, props, types, useApp, xml } from "@odoo/owl";
+import { OverlayPlugin } from "@web/core/overlay/overlay_plugin";
+import { Component, plugin, props, types, useApp, xml } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
 import { useOwnDebugContext } from "@web/core/debug/debug_context";
 import { OverlayContainer } from "@web/core/overlay/overlay_container";
 import { registry } from "@web/core/registry";
-import { useService } from "@web/core/utils/hooks";
 
 const DEFAULT_ID = Symbol("default");
 
@@ -18,7 +18,7 @@ class OverlayWrapper extends Component {
         componentProps: types.object(),
     });
     setup() {
-        this.overlayService = useService("overlay");
+        this.overlayService = plugin(OverlayPlugin);
         useOwnDebugContext();
     }
 }
