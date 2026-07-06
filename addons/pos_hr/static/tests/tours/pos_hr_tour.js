@@ -56,6 +56,7 @@ registry.category("web_tour.tours").add("PosHrTour", {
             NumberPopup.isShown("••••"),
             Dialog.confirm(),
             ProductScreen.isShown(),
+            Chrome.notExistMenuOption("Create Product"),
 
             // Create orders and check if the ticket list has the right employee for each order
             // order for employee 2
@@ -105,8 +106,22 @@ registry.category("web_tour.tours").add("CashierStayLogged", {
             SelectionPopup.has("Mitchell Admin"),
             SelectionPopup.has("Mitchell Admin", { run: "click" }),
             Dialog.confirm("Open Register"),
+<<<<<<< 2ea1fd5178f900312492454b834bd05b8f5b9529
+||||||| dc921528f426884bde0b92e21d26795ff44b5831
+            PosHr.cashierNameIs("Mitchell Admin"),
+=======
+            PosHr.cashierNameIs("Mitchell Admin"),
+            Chrome.existMenuOption("Create Product"),
+>>>>>>> 842f6e2eaf4bc23ad46348153323e261e7cd3547
             PosHr.refreshPage(),
             ProductScreen.isShown(),
+<<<<<<< 2ea1fd5178f900312492454b834bd05b8f5b9529
+||||||| dc921528f426884bde0b92e21d26795ff44b5831
+            PosHr.cashierNameIs("Mitchell Admin"),
+=======
+            PosHr.cashierNameIs("Mitchell Admin"),
+            Chrome.existMenuOption("Create Product"),
+>>>>>>> 842f6e2eaf4bc23ad46348153323e261e7cd3547
             Chrome.clickMenuButton(),
             PosHr.clickLockButton(),
             PosHr.refreshPage(),

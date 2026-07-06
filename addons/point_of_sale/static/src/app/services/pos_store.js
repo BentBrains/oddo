@@ -166,6 +166,7 @@ export class PosStore extends WithLazyGetterTrap {
         });
 
         initLNA(this.notification);
+        this.canUserCreateProduct = await user.checkAccessRight("product.product", "create");
     }
 
     get firstScreen() {
@@ -2291,6 +2292,7 @@ export class PosStore extends WithLazyGetterTrap {
             }
         );
     }
+<<<<<<< 2ea1fd5178f900312492454b834bd05b8f5b9529:addons/point_of_sale/static/src/app/services/pos_store.js
     async loadSampleData() {
         const [isPosManager, isAdmin] = await Promise.all([
             user.hasGroup("point_of_sale.group_pos_manager"),
@@ -2307,8 +2309,16 @@ export class PosStore extends WithLazyGetterTrap {
         await this.data.call("pos.config", "load_demo_data", [[this.config.id]]);
         await this.reloadData(true);
     }
+||||||| dc921528f426884bde0b92e21d26795ff44b5831:addons/point_of_sale/static/src/app/store/pos_store.js
+=======
+    get hasProductCreationAccess() {
+        return this.canUserCreateProduct;
+    }
+
+    // TODO: Remove in master. Use `hasProductCreationAccess` instead.
+>>>>>>> 842f6e2eaf4bc23ad46348153323e261e7cd3547:addons/point_of_sale/static/src/app/store/pos_store.js
     async allowProductCreation() {
-        return await user.checkAccessRight("product.product", "create");
+        return this.hasProductCreationAccess;
     }
     orderDetailsProps(order) {
         return {
