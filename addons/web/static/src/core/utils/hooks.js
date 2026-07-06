@@ -1,4 +1,4 @@
-import { useComponent, useLayoutEffect, useRef } from "@web/owl2/utils";
+import { getRefEl, useComponent, useLayoutEffect, useRef } from "@web/owl2/utils";
 import { hasTouch, isMobileOS } from "@web/core/browser/feature_detection";
 
 import { status, onWillUnmount, t, toRaw, onMounted, onPatched, proxy } from "@odoo/owl";
@@ -50,7 +50,7 @@ export const autofocusParamsType = t.object({
  */
 export function useAutofocus({ refName, ref, selectAll, mobile } = {}) {
     ref ||= useRef(refName || "autofocus");
-    const getEl = () => ("el" in ref ? ref.el : ref());
+    const getEl = () => getRefEl(ref);
     const uiService = useService("ui");
 
     // Prevent autofocus on touch devices to avoid the virtual keyboard from popping up unexpectedly
@@ -186,10 +186,16 @@ export function useService(serviceName) {
  * To avoid elements to keep their spellcheck appearance when they are no
  * longer in focus. We only add this attribute when needed. To disable this
  * behavior, use the spellcheck attribute on the element.
+ *
+ * @param {Object} [params]
+ * @param {string} [params.refName="spellcheck"] the ref name of the element
+ * @param {Ref<HTMLElement>} [params.ref] a ref containing the element (takes
+ *   precedence over refName)
  */
-export function useSpellCheck({ refName } = {}) {
+export function useSpellCheck({ refName, ref } = {}) {
     const elements = [];
-    const ref = useRef(refName || "spellcheck");
+    ref ||= useRef(refName || "spellcheck");
+    const getEl = () => getRefEl(ref);
     function toggleSpellcheck(ev) {
         ev.target.spellcheck = document.activeElement === ev.target;
     }
@@ -215,7 +221,7 @@ export function useSpellCheck({ refName } = {}) {
                 });
             };
         },
-        () => [ref.el]
+        () => [getEl()]
     );
 }
 

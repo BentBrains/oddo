@@ -1,4 +1,4 @@
-import { onWillRender, useComponent, useLayoutEffect, useRef } from "@web/owl2/utils";
+import { getRefEl, onWillRender, useComponent, useLayoutEffect, useRef } from "@web/owl2/utils";
 import { getActiveHotkey } from "@web/core/hotkeys/hotkey_service";
 import { useBus } from "@web/core/utils/hooks";
 
@@ -20,6 +20,7 @@ import { useBus } from "@web/core/utils/hooks";
  */
 export function useInputField(params) {
     const inputRef = params.ref || useRef(params.refName || "input");
+    const getEl = () => getRefEl(inputRef);
     const component = useComponent();
     const fieldName = params.fieldName || component.props.name;
     const shouldSave = params.shouldSave ?? (() => false);
@@ -79,7 +80,7 @@ export function useInputField(params) {
 
             if (!isInvalid) {
                 if (val !== component.props.record.data[fieldName]) {
-                    lastSetValue = inputRef.el.value;
+                    lastSetValue = getEl().value;
                     pendingUpdate = true;
                     await component.props.record.update(
                         { [fieldName]: val },
@@ -88,7 +89,7 @@ export function useInputField(params) {
                     pendingUpdate = false;
                     component.props.record.model.bus.trigger("FIELD_IS_DIRTY", isDirty);
                 } else {
-                    inputRef.el.value = params.getValue();
+                    getEl().value = params.getValue();
                 }
             }
         }
@@ -120,7 +121,7 @@ export function useInputField(params) {
                 };
             }
         },
-        () => [inputRef.el]
+        () => [getEl()]
     );
 
     // We need to call getValue to always observe
@@ -136,15 +137,15 @@ export function useInputField(params) {
      */
     useLayoutEffect(() => {
         const value = params.getValue();
-        if (!inputRef.el) {
+        if (!getEl()) {
             return;
         }
-        if (inputRef.el.value === value) {
+        if (getEl().value === value) {
             isDirty = false;
         }
         if (!isDirty && !component.props.record.isFieldInvalid(fieldName)) {
-            inputRef.el.value = value;
-            lastSetValue = inputRef.el.value;
+            getEl().value = value;
+            lastSetValue = getEl().value;
         }
     });
 
@@ -156,15 +157,15 @@ export function useInputField(params) {
      * Roughly the same as onChange, but called at more specific / critical times. (See bus events)
      */
     async function commitChanges(urgent) {
-        if (!inputRef.el) {
+        if (!getEl()) {
             return;
         }
 
-        isDirty = inputRef.el.value !== lastSetValue;
+        isDirty = getEl().value !== lastSetValue;
         if (isDirty || (urgent && pendingUpdate)) {
             let isInvalid = false;
             isDirty = false;
-            let val = inputRef.el.value;
+            let val = getEl().value;
             if (params.parse) {
                 try {
                     val = params.parse(val);
@@ -183,11 +184,11 @@ export function useInputField(params) {
             }
 
             if ((val || false) !== (component.props.record.data[fieldName] || false)) {
-                lastSetValue = inputRef.el.value;
+                lastSetValue = getEl().value;
                 await component.props.record.update({ [fieldName]: val }, { save: shouldSave() });
                 component.props.record.model.bus.trigger("FIELD_IS_DIRTY", false);
             } else {
-                inputRef.el.value = params.getValue();
+                getEl().value = params.getValue();
             }
         }
     }
