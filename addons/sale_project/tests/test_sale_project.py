@@ -2096,3 +2096,48 @@ class TestSaleProject(TestSaleProjectCommon):
         })
         sale_order.with_context(default_task_id=default_task.id)._onchange_sale_order_template_id()
         self.assertFalse(sale_order.order_line.mapped('task_id'), "SOL should have no related tasks, because it is a section")
+
+    def test_archived_user_not_assigned_from_template_via_so(self):
+        """ Test that archived users in project roles are not assigned to tasks
+            when creating a project from a template on SO confirmation.
+        """
+        # Create a user and add them to a project role
+        project_user = new_test_user(
+            self.env,
+            name='Project user',
+            login='Project user',
+            groups='project.group_project_user',
+        )
+        role = self.env['project.role'].create({
+            'name': 'Template Role',
+            'user_ids': [Command.set([project_user.id])],
+        })
+        self.project_template.write({
+            'is_template': True,
+            'user_id': False,
+        })
+        self.project_template.task_ids.write({
+            'role_ids': [Command.set([role.id])],
+            'user_ids': [Command.clear()],
+        })
+
+        # Archive the user
+        project_user.action_archive()
+        self.assertFalse(project_user.active)
+        self.product_order_service4.project_template_id = self.project_template
+
+        # Create and confirm sale order
+        sale_order = self.env['sale.order'].create({
+            'partner_id': self.partner.id,
+            'order_line': [
+                Command.create({
+                    'product_id': self.product_order_service4.id,
+                    'product_uom_qty': 1,
+                }),
+            ],
+        })
+        sale_order.action_confirm()
+
+        created_project = sale_order.project_id
+        self.assertTrue(created_project)
+        self.assertFalse(created_project.task_ids.user_ids, "Archived user should not be assigned to the task.")

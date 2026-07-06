@@ -1,7 +1,14 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
+from typing import NamedTuple
+
 from odoo import api, Command, fields, models, _
 from odoo.exceptions import AccessError, UserError
+
+
+class RoleUserMapping(NamedTuple):
+    role_id: any
+    user_ids: any
 
 
 class SaleOrderLine(models.Model):
@@ -206,7 +213,11 @@ class SaleOrderLine(models.Model):
         if project_template:
             values['name'] = "%s - %s" % (values['name'], project_template.name)
             if project_template.is_template:
-                project = project_template.action_create_from_template(values)
+                role_to_users_mapping = [
+                    RoleUserMapping(role, role.user_ids)
+                    for role in project_template.task_ids.role_ids
+                ]
+                project = project_template.action_create_from_template(values, role_to_users_mapping=role_to_users_mapping)
             else:
                 project = project_template.copy(values)
             project.tasks.write({
