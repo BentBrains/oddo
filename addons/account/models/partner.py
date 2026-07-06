@@ -5,6 +5,7 @@ from collections import defaultdict
 import time
 import re
 import logging
+import itertools
 
 from psycopg2 import errors as pgerrors
 
@@ -923,6 +924,9 @@ class ResPartner(models.Model):
         country_prefix = re.match('^[a-zA-Z]{2}|^', vat).group()
 
         criteria = [{'domain': [('vat', 'in', (normalized_vat, vat))]}]
+        extra_vat_values = self._get_country_specific_vat_variants(normalized_vat, country_prefix)
+        if extra_vat_values:
+            criteria.append({'domain': [('vat', 'in', extra_vat_values)]})
         if country_prefix:
             criteria.append({
                 'domain': [
@@ -970,6 +974,31 @@ class ResPartner(models.Model):
         return {
             'criteria': criteria,
         }
+
+    def _get_country_specific_vat_variants(self, normalized_vat, country_prefix):
+        """
+        Return additional formatted VAT values to consider during EDI partner matching.
+        Should stay consistent with `_check_customer_vat_match` to ensure
+        correct partner matching when importing EDI documents.
+        """
+        vat_variants = []
+        if country_prefix.upper() == 'CH':
+            normalized_vat = normalized_vat.replace('-', '')
+            if len(normalized_vat) >= 12:
+                normalized_vat = re.sub(r"\s*(TVA|IVA|MWST)?$", "", normalized_vat.upper())
+                variants = set()
+                for formatted, suffix in itertools.product(
+                    (True, False),
+                    ('', 'TVA', 'IVA', 'MWST'),
+                ):
+                    dash, dot = ('-', '.') if formatted else ('', '')
+                    spaces = (' ', '') if (suffix and formatted) else ('',)
+                    for space in spaces:
+                        variant = f'CHE{dash}{normalized_vat[3:6]}{dot}{normalized_vat[6:9]}{dot}{normalized_vat[9:12]}{space}{suffix}'
+                        variants.add(variant)
+                        variants.add(variant.lower())
+                vat_variants.extend(list(variants))
+        return vat_variants
 
     @api.model
     def _import_retrieve_customer_from_bank_account_number(self, customer_values):

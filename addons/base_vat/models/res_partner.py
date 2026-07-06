@@ -156,6 +156,21 @@ class ResPartner(models.Model):
                 country_code.lower() in _region_specific_vat_codes
             ) and self._fix_vat_number(vat_prefix + number, partner.country_id.id) or ''
 
+    @api.model
+    def _get_country_specific_vat_variants(self, normalized_vat, country_prefix):
+        """
+        Format the vat before getting the variants.
+        We don't want the user to be blocked in matching for invalid vat created before
+        base_vat installation.
+        """
+        vat_formatted = normalized_vat
+        if (
+            (country := self.env['res.country'].search([('code', '=', country_prefix.upper())]))
+            and (fixed_vat := self._fix_vat_number(normalized_vat, country.id))
+        ):
+            vat_formatted = fixed_vat.replace(' ', '').replace('.', '')
+        return super()._get_country_specific_vat_variants(vat_formatted, country_prefix)
+
     @api.depends_context('company')
     @api.depends('vies_vat_to_check')
     def _compute_perform_vies_validation(self):
