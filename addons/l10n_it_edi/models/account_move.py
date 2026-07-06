@@ -741,17 +741,43 @@ class AccountMove(models.Model):
             issue simplified invoices without the amount limit.
         """
         self.ensure_one()
+        return not self._l10n_it_edi_is_simplified_checks()
+
+    def _l10n_it_edi_is_simplified_checks(self):
+        """ Warnings can be ignored by setting `l10n_it_document_type == 'TD07'`
+            in the optional `l10n_it_edi_ndd` module
+        """
+        self.ensure_one()
+        errors = {}
+        build_error = self._l10n_it_edi_build_move_error
+
         template_reference = self.env.ref('l10n_it_edi.account_invoice_it_simplified_FatturaPA_export', raise_if_not_found=False)
-        buyer = self.commercial_partner_id
-        checks = ['partner_address_missing', 'partner_vat_codice_fiscale_missing']
-        return bool(
-            template_reference
-            and not self.l10n_it_edi_is_self_invoice
-            and list(buyer._l10n_it_edi_export_check(checks).keys()) == ['l10n_it_edi_partner_address_missing']
-            and (not buyer.country_id or buyer.country_id.code == 'IT')
-            and (buyer.l10n_it_codice_fiscale or (buyer.vat and (buyer.vat[:2].upper() == 'IT' or buyer.vat[:2].isdecimal())))
-            and (self.company_id.l10n_it_tax_system == 'RF19' or self.amount_total <= 400)
-        )
+        if not template_reference:
+            errors['l10n_it_edi_move_simplified_template_missing'] = build_error(
+                _("Template for Simplified Invoices (TD07) is missing, ensure the Italian EDI module is properly installed."),
+            )
+        if non_domestic_moves := self.filtered(lambda move: not move.commercial_partner_id._l10n_it_edi_is_italian()):
+            errors['l10n_it_edi_move_simplified_partner'] = build_error(
+                _("Simplified Invoices (TD07) can only be used with domestic partners. Please issue a normal invoice instead."),
+                records=non_domestic_moves,
+            )
+        if wrong_amount_moves := self.filtered(lambda move: move.company_id.l10n_it_tax_system != 'RF19' and move.amount_total > 400):
+            errors['l10n_it_edi_move_simplified_amount'] = build_error(
+                _("Simplified Invoices (TD07) can only be issued for a total amount of up to 400€."),
+                records=wrong_amount_moves,
+            )
+        if reverse_charge_moves := self.filtered(lambda move: move.l10n_it_edi_is_self_invoice):
+            errors['l10n_it_edi_move_simplified_self_invoice'] = build_error(
+                _("Simplified Invoices (TD07) cannot be used for self-invoices."),
+                records=reverse_charge_moves,
+            )
+        if incomplete_address_moves := self.filtered(lambda move: 'l10n_it_edi_partner_address_missing' not in move.commercial_partner_id._l10n_it_edi_export_check()):
+            errors['l10n_it_edi_move_simplified_address_complete'] = build_error(
+                _("Simplified Invoices (TD07) are preferred when partner address is incomplete, you might want to issue a standard invoice (TD01) instead."),
+                records=incomplete_address_moves,
+                level='warning',
+            )
+        return errors
 
     def _l10n_it_edi_is_professional_fees(self):
         """
@@ -1579,7 +1605,6 @@ class AccountMove(models.Model):
         companies_partners = companies.mapped("partner_id")
         moves_full = self.filtered(lambda m: not m._l10n_it_edi_is_simplified())
         moves_simplified = self.filtered(lambda m: m._l10n_it_edi_is_simplified())
-
         full = moves_full.mapped("commercial_partner_id").filtered(lambda p: p not in companies_partners)
         simplified = moves_simplified.mapped("commercial_partner_id").filtered(lambda p: p not in companies_partners | full)
         representatives = companies.mapped("l10n_it_tax_representative_partner_id").filtered(lambda p: p not in companies_partners | simplified | full)
@@ -1594,17 +1619,21 @@ class AccountMove(models.Model):
             **self._l10n_it_edi_export_taxes_check(),
         }
 
-    def _l10n_it_edi_base_export_check(self):
-        def build_error(message, records):
-            return {
-                'message': message,
-                **({
-                    'action_text': _("View invoice(s)"),
-                    'action': records._get_records_action(name=_("Invoice(s) to check")),
-                } if len(self) > 1 else {})
-            }
+    def _l10n_it_edi_build_move_error(self, message, records=None, level='error'):
+        return {
+            'message': message,
+            **({
+                'action_text': _("View invoice(s)"),
+                'action': (records or self)._get_records_action(name=_("Invoice(s) to check")),
+                'level': level,
+            } if len(self) > 1 else {})
+        }
 
+    def _l10n_it_edi_base_export_check(self):
         errors = {}
+
+        build_error = self._l10n_it_edi_build_move_error
+
         if pdf_moves := self.filtered(lambda move: move.invoice_pdf_report_id and not move.l10n_it_edi_attachment_id):
             message = _("Please delete the PDF attachment before sending to the SDI. Odoo will regenerate the PDF, making sure everything is consistent with the XML.")
             errors['l10n_it_edi_pdf_already_generated'] = build_error(message=message, records=pdf_moves)
