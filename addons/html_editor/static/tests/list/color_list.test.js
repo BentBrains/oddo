@@ -77,7 +77,7 @@ test("should not color list item when selection excludes trailing empty line", a
         contentBefore: "<ul><li>[abc</li><li>abcd]<br><br></li></ul>",
         stepFunction: setColor("rgb(255, 0, 0)", "color"),
         contentAfter:
-            '<ul><li style="color: rgb(255, 0, 0);">[abc</li><li><font style="color: rgb(255, 0, 0);">abcd]</font><br><br></li></ul>',
+            '<ul><li style="color: rgb(255, 0, 0);">[abc</li><li><span style="color: rgb(255, 0, 0);">abcd]</span><br><br></li></ul>',
     });
 });
 
@@ -114,7 +114,7 @@ test("should apply color to completely selected and partially selected list item
         contentBefore: "<ol><li>[abc</li><li>def</li><li>gh]i</li></ol>",
         stepFunction: setColor("rgb(255, 0, 0)", "color"),
         contentAfter:
-            '<ol><li style="color: rgb(255, 0, 0);">[abc</li><li style="color: rgb(255, 0, 0);">def</li><li><font style="color: rgb(255, 0, 0);">gh]</font>i</li></ol>',
+            '<ol><li style="color: rgb(255, 0, 0);">[abc</li><li style="color: rgb(255, 0, 0);">def</li><li><span style="color: rgb(255, 0, 0);">gh]</span>i</li></ol>',
     });
 });
 
@@ -123,7 +123,7 @@ test("should apply text color class to completely selected and partially selecte
         contentBefore: "<ol><li>[abc</li><li>def</li><li>gh]i</li></ol>",
         stepFunction: setColor("text-o-color-1", "color"),
         contentAfter:
-            '<ol><li class="text-o-color-1">[abc</li><li class="text-o-color-1">def</li><li><font class="text-o-color-1">gh]</font>i</li></ol>',
+            '<ol><li class="text-o-color-1">[abc</li><li class="text-o-color-1">def</li><li><span class="text-o-color-1">gh]</span>i</li></ol>',
     });
 });
 
@@ -132,7 +132,7 @@ test("should apply color to completely selected list items and paragraph tag", a
         contentBefore: "<ul><li>[abc</li><li>def</li></ul><p>ghi]</p>",
         stepFunction: setColor("rgb(255, 0, 0", "color"),
         contentAfter:
-            '<ul><li style="color: rgb(255, 0, 0);">[abc</li><li style="color: rgb(255, 0, 0);">def</li></ul><p><font style="color: rgb(255, 0, 0);">ghi]</font></p>',
+            '<ul><li style="color: rgb(255, 0, 0);">[abc</li><li style="color: rgb(255, 0, 0);">def</li></ul><p><span style="color: rgb(255, 0, 0);">ghi]</span></p>',
     });
 });
 

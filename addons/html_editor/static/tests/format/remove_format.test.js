@@ -479,10 +479,10 @@ test("should remove background color (6)", async () => {
 });
 test("should remove background color (7)", async () => {
     await testEditor({
-        contentBefore: '<div>a<font style="background: red">b[cd]e</font>f</div>',
+        contentBefore: '<div>a<span style="background: red">b[cd]e</span>f</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<div>a<font style="background: red">b</font>[cd]<font style="background: red">e</font>f</div>',
+            '<div>a<span style="background: red">b</span>[cd]<span style="background: red">e</span>f</div>',
     });
 });
 test("should remove background color (8)", async () => {

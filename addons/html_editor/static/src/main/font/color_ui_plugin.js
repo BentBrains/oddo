@@ -47,7 +47,7 @@ export class ColorUIPlugin extends Plugin {
         on_selectionchange_handlers: withSequence(100, this.updateSelectedColor.bind(this)),
         on_color_requested_handlers: this.updateSelectedColor.bind(this),
         background_color_processors: this.getBackgroundColorProcessor.bind(this),
-        apply_background_color_processors: this.applyBackgroundColorProcessor.bind(this),
+        format_props_processors: this.processBackgroundColorFormatProps.bind(this),
         /** Providers */
         selected_background_color_providers: withSequence(
             10,
@@ -58,8 +58,7 @@ export class ColorUIPlugin extends Plugin {
     setup() {
         this.selectedColors = proxy({ color: "", backgroundColor: "" });
         this.previewableApplyColor = this.dependencies.history.makePreviewableOperation(
-            (color, mode, previewMode) =>
-                this.dependencies.color.requestColor(color, mode, previewMode)
+            (color, mode) => this.dependencies.color.requestColor(color, mode)
         );
     }
 
@@ -110,8 +109,11 @@ export class ColorUIPlugin extends Plugin {
      * @param {string} param.mode 'color' or 'backgroundColor'
      */
     applyColorPreview({ color, mode }) {
-        // Preview the color before applying it.
-        this.previewableApplyColor.preview(color, mode, true);
+        // Preview the color before applying it. `preview` records a savepoint
+        // and flags `history.getIsPreviewing()`, which drives preview-only
+        // rendering (e.g. the table cell selection box-shadow); reverting the
+        // savepoint undoes both the color and that rendering.
+        this.previewableApplyColor.preview(color, mode);
         this.updateSelectedColor();
     }
     /**
@@ -191,6 +193,22 @@ export class ColorUIPlugin extends Plugin {
             }
         }
         return backgroundColor;
+    }
+
+    /**
+     * Normalize the color carried by a `backgroundColor` format before it is
+     * applied to the DOM, so the rule holds at the format-pipeline boundary
+     * regardless of the caller.
+     *
+     * @param {object} formatProps
+     * @param {string} formatName
+     * @returns {object}
+     */
+    processBackgroundColorFormatProps(formatProps, formatName) {
+        if (formatName !== "backgroundColor" || !formatProps?.color) {
+            return formatProps;
+        }
+        return { ...formatProps, color: this.applyBackgroundColorProcessor(formatProps.color) };
     }
 
     applyBackgroundColorProcessor(brackgroundColor) {

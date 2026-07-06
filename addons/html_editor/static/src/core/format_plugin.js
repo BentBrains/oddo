@@ -76,6 +76,8 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @typedef {((className: string) => boolean | undefined)[]} is_format_class_predicates
  * @typedef {((node: Node) => boolean | undefined)[]} is_formattable_node_predicates
  * @typedef {((node: Node) => boolean | undefined)[]} can_remove_format_predicates
+ * @typedef {((ancestor: Node, formatName: string, formatProps: object) => boolean | undefined)[]} is_format_split_boundary_predicates
+ * @typedef {((formatProps: object, formatName: string) => object)[]} format_props_processors
  *
  * @typedef {(({
  *      node: Node,
@@ -487,6 +489,10 @@ export class FormatPlugin extends Plugin {
         if (typeof applyStyle === "undefined") {
             applyStyle = !this.isFormatActive(formatName);
         }
+        // Let a format's owner normalize its props before they are applied
+        // (e.g. color adds the solid-tab background opacity). Enforced here so
+        // it holds for every entry point into the format, not just one caller.
+        formatProps = this.processThrough("format_props_processors", formatProps, formatName);
         this.trigger("before_format_handlers");
         const cursor = this.dependencies.selection.preserveSelection();
         let targetedNodes = this.dependencies.selection.getTargetedNodes();
@@ -503,7 +509,10 @@ export class FormatPlugin extends Plugin {
             ...new Set(
                 this.getFormattableNodes(targetedNodes).flatMap((node) => {
                     let target;
-                    for (const provider of this.getResource("formattable_node_providers")) {
+                    for (const provider of this.getResource(
+                        "formattable_node_providers",
+                        formatName
+                    )) {
                         target = provider(node, formatName, { applyStyle, formatProps });
                         if (target) {
                             break;
@@ -512,9 +521,16 @@ export class FormatPlugin extends Plugin {
                     if (
                         target &&
                         (this.checkPredicates("is_formattable_node_predicates", target) ?? true) &&
-                        // Format can only be applied to block if it can
-                        // be neutralized.
-                        (!isBlock(target) || formatSpec.addNeutralStyle)
+                        // A format may target a block only if it can be undone on
+                        // that block: either it exposes a neutral style to
+                        // override the inherited value, or it fully owns
+                        // setting/clearing itself on any element
+                        // (`applicableToBlocks`) and so needs no neutral value -
+                        // e.g. color, which `colorElement` applies and clears
+                        // cleanly on a block such as a whole table cell.
+                        (!isBlock(target) ||
+                            formatSpec.addNeutralStyle ||
+                            formatSpec.applicableToBlocks)
                     ) {
                         return [target];
                     }
@@ -539,6 +555,8 @@ export class FormatPlugin extends Plugin {
             if (isTextNode(node) || node.nodeName === "BR") {
                 const { inlineAncestor, parentNode } = this.splitInlineAncestors(node, {
                     formatName,
+                    formatProps,
+                    applyStyle,
                     cursor,
                 });
                 const firstBlockOrClassHasFormat = formatSpec.isFormatted(parentNode, formatProps);
@@ -618,7 +636,7 @@ export class FormatPlugin extends Plugin {
         }
     }
 
-    splitInlineAncestors(node, { formatName, cursor }) {
+    splitInlineAncestors(node, { formatName, formatProps, applyStyle, cursor }) {
         let inlineAncestor;
         /** @type { Node } */
         let currentNode = node;
@@ -637,7 +655,22 @@ export class FormatPlugin extends Plugin {
             const splittable =
                 (!this.dependencies.split.isUnsplittable(parentNode) ||
                     parentNode.dataset.textEffect) &&
-                (parentNode.classList.length === 0 || isClassListSplittable(parentNode.classList));
+                (parentNode.classList.length === 0 ||
+                    isClassListSplittable(parentNode.classList)) &&
+                // Some ancestors must not be split when applying a format, because
+                // splitting them changes the rendering of their content (e.g. a
+                // gradient background restarts on each fragment). A format owner
+                // can declare such an ancestor a boundary, so the format nests
+                // inside it rather than being lifted out of it.
+                !(
+                    applyStyle &&
+                    this.checkPredicates(
+                        "is_format_split_boundary_predicates",
+                        parentNode,
+                        formatName,
+                        formatProps
+                    ) === true
+                );
 
             if (splittable) {
                 const newLastAncestorInlineFormat = this.dependencies.split.splitAroundUntil(

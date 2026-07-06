@@ -232,8 +232,8 @@ describe("Selection collapsed", () => {
                     deleteBackward(editor);
                     await insertText(editor, "i");
                 },
-                contentAfterEdit: '<p>uv<font style="color: red;"><em>i[]</em></font>xy</p>',
-                contentAfter: '<p>uv<font style="color: red;"><em>i[]</em></font>xy</p>',
+                contentAfterEdit: '<p>uv<span style="color: red;"><em>i[]</em></span>xy</p>',
+                contentAfter: '<p>uv<span style="color: red;"><em>i[]</em></span>xy</p>',
             });
         });
 

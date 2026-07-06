@@ -7,26 +7,18 @@ import {
     hasColor,
     TEXT_CLASSES_REGEX,
 } from "@html_editor/utils/color";
-import { fillEmpty, removeStyle, unwrapContents } from "@html_editor/utils/dom";
+import { removeClass, removeStyle, unwrapContents } from "@html_editor/utils/dom";
 import {
-    isEmptyBlock,
     isPhrasingContent,
     isRedundantElement,
     isTextNode,
-    isVisibleTextNode,
-    isWhitespace,
     isZWS,
 } from "@html_editor/utils/dom_info";
-import {
-    closestElement,
-    descendants,
-    findUpTo,
-    selectElements,
-} from "@html_editor/utils/dom_traversal";
+import { closestElement, findUpTo, selectElements } from "@html_editor/utils/dom_traversal";
 import { isColorGradient, normalizeCSSColor } from "@web/core/utils/colors";
 import { backgroundImageCssToParts, backgroundImagePartsToCss } from "@html_editor/utils/image";
 import { isHtmlContentSupported } from "@html_editor/core/selection_plugin";
-import { closestBlock, isBlock } from "@html_editor/utils/blocks";
+import { closestBlock } from "@html_editor/utils/blocks";
 import { callbacksForCursorUpdate } from "@html_editor/utils/selection";
 
 const COLOR_COMBINATION_CLASSES = [1, 2, 3, 4, 5].map((i) => `o_cc${i}`);
@@ -44,8 +36,6 @@ const COLOR_COMBINATION_SELECTOR = COLOR_COMBINATION_CLASSES.map((c) => `.${c}`)
 
 /**
  * @typedef {((element: HTMLElement, cssProp: string, color: string, params: Object) => boolean)[]} apply_color_style_overrides
- * @typedef {((color: string, mode: "color" | "backgroundColor") => void)[]} apply_color_overrides
- * @typedef {((color: string, mode: "color" | "backgroundColor") => string)[]} apply_background_color_processors
  * @typedef {((color: string) => string)[]} background_color_processors
  * @typedef {((element: HTMLElement) => void)[]} before_color_element_processors
  * @typedef {(() => void)[]} on_color_requested_handlers
@@ -79,6 +69,11 @@ export class ColorPlugin extends Plugin {
         ],
         format_specs: ["color", "backgroundColor"].map((mode) => ({
             id: mode,
+            // Color has no neutral value (there is no "un-colored" color to
+            // set), but `colorElement` sets and clears it cleanly on any
+            // element, so it may be applied directly to block targets such as
+            // a whole <td> (background color) or <li> (foreground color).
+            applicableToBlocks: true,
             isFormatted: (node) => {
                 const el = closestElement(node);
                 return hasColor(el, mode);
@@ -89,7 +84,13 @@ export class ColorPlugin extends Plugin {
             },
             hasStyle: (node) => {
                 const el = closestElement(node);
-                return hasColor(el, mode);
+                // Detect removable colors even when a color class does not
+                // resolve to a visibly different computed color (e.g. a
+                // `text-900` with no matching stylesheet rule). `hasColor`
+                // ignores such classes, but `colorElement` strips them
+                // unconditionally, so removal must still be triggered here.
+                const classRegex = mode === "color" ? TEXT_CLASSES_REGEX : BG_CLASSES_REGEX;
+                return hasColor(el, mode) || classRegex.test(el?.className || "");
             },
             addStyle: (node, props) => {
                 this.colorElement(node, props.color, mode);
@@ -119,6 +120,33 @@ export class ColorPlugin extends Plugin {
             if (TEXT_CLASSES_REGEX.test(className) || BG_CLASSES_REGEX.test(className)) {
                 return true;
             }
+        },
+        // A gradient element must not be split when applying a (non-gradient)
+        // color: splitting restarts the gradient on each fragment and lifts the
+        // text out of it. Treat it as a boundary so the color nests inside the
+        // gradient. Exception: a gradient that is fully selected and carries the
+        // same mode being applied is simply replaced on that element (handled by
+        // the normal remove/add path), so it is not a boundary.
+        is_format_split_boundary_predicates: (ancestor, formatName, formatProps) => {
+            if (formatName !== "color" && formatName !== "backgroundColor") {
+                return;
+            }
+            if (isColorGradient(formatProps?.color)) {
+                return;
+            }
+            if (!isColorGradient(ancestor.style["background-image"])) {
+                return;
+            }
+            const gradientMode = ancestor.classList.contains("text-gradient")
+                ? "color"
+                : "backgroundColor";
+            if (
+                gradientMode === formatName &&
+                this.dependencies.selection.areNodeContentsFullySelected(ancestor)
+            ) {
+                return;
+            }
+            return true;
         },
 
         /** Processors */
@@ -251,7 +279,7 @@ export class ColorPlugin extends Plugin {
         }
     }
 
-    requestColor(color, mode, previewMode = false) {
+    requestColor(color, mode) {
         const sel = this.dependencies.selection.getEditableSelection();
         if (sel.isCollapsed) {
             const block = closestBlock(sel.anchorNode);
@@ -268,221 +296,20 @@ export class ColorPlugin extends Plugin {
             this.trigger("on_color_requested_handlers");
             return;
         }
-        this.applyColor(color, mode, previewMode);
+        this.applyColor(color, mode);
     }
     /**
-     * Apply a css or class color on the current selection (wrapped in <font>).
+     * Apply a css or class color on the current selection by requesting the
+     * `color`/`backgroundColor` format through the format pipeline.
      *
-     * @param {string} color hexadecimal or bg-name/text-name class
+     * @param {string} color hexadecimal or bg-name/text-name class ("" clears)
      * @param {string} mode 'color' or 'backgroundColor'
-     * @param {boolean} [previewMode=false] true - apply color in preview mode
      */
-    applyColor(color, mode, previewMode = false) {
-        this.dependencies.selection.selectAroundNonEditable();
-        if (mode === "backgroundColor") {
-            color = this.processThrough("apply_background_color_processors", color, mode);
-        }
-        const coloredNodes = new Set();
-        if (this.delegateTo("apply_color_overrides", color, mode, coloredNodes, previewMode)) {
-            return;
-        }
-        const selection = this.dependencies.selection.getEditableSelection();
-        let targetedNodes;
-        // Get the <font> nodes to color
-        if (selection.isCollapsed) {
-            const zws = this.dependencies.format.getOrCreateZws();
-            this.dependencies.selection.setSelection(
-                {
-                    anchorNode: zws,
-                    anchorOffset: 1,
-                },
-                { normalize: false }
-            );
-            targetedNodes = [zws];
-        } else {
-            this.dependencies.split.splitSelection();
-            targetedNodes = this.dependencies.selection
-                .getTargetedNodes()
-                .filter(
-                    (node) =>
-                        this.dependencies.selection.isNodeEditable(node) && node.nodeName !== "T"
-                );
-            if (isEmptyBlock(selection.endContainer)) {
-                targetedNodes.push(selection.endContainer, ...descendants(selection.endContainer));
-            }
-        }
-        const cursors = this.dependencies.selection.preserveSelection();
-
-        const findTopMostDecoration = (current) => {
-            const decoration = closestElement(current.parentNode, "s, u");
-            return decoration?.textContent === current.textContent
-                ? findTopMostDecoration(decoration)
-                : current;
-        };
-
-        const systemNodesSelector = this.getResource("system_node_selectors").join(", ");
-        const selectedNodes = targetedNodes
-            .filter(
-                (node) =>
-                    !coloredNodes.has(node) &&
-                    !(systemNodesSelector && closestElement(node, systemNodesSelector)) &&
-                    (this.checkPredicates("is_formattable_node_predicates", node) ?? true)
-            )
-            .map((node) => findTopMostDecoration(node));
-
-        const alreadyWithinFont = new Set();
-        const getFonts = (selectedNodes) =>
-            selectedNodes.flatMap((node) => {
-                // The node is already within a newly created font so we filter
-                // it out.
-                if (alreadyWithinFont.has(node)) {
-                    return [];
-                }
-                // Background gradient cannot be applied within text gradient.
-                const shouldBreakGradient = (node) =>
-                    mode === "backgroundColor" &&
-                    isColorGradient(color) &&
-                    node.classList.contains("text-gradient");
-                let font = closestElement(
-                    node,
-                    (node) =>
-                        (hasColor(node, mode) || shouldBreakGradient(node)) &&
-                        node.nodeName !== "LI"
-                );
-                if (
-                    color &&
-                    font &&
-                    !shouldBreakGradient(font) &&
-                    // Partially selected gradient font
-                    ((isColorGradient(font.style["background-image"]) &&
-                        !this.dependencies.selection.areNodeContentsFullySelected(font)) ||
-                        // Gradient found between node uptil font
-                        findUpTo(node, font, (ancestor) =>
-                            isColorGradient(ancestor.style?.["background-image"])
-                        ))
-                ) {
-                    font = null;
-                }
-                const children = font && descendants(font);
-                if (font && !this.dependencies.split.isUnsplittable(font)) {
-                    // Partially selected <font>: split it.
-                    const selectedChildren = children.filter(
-                        (child) => child.isConnected && selectedNodes.includes(child)
-                    );
-                    if (selectedChildren.length) {
-                        if (isBlock(font)) {
-                            const colorStyles = ["color", "background-color", "background-image"];
-                            const newFont = this.document.createElement("font");
-                            for (const style of colorStyles) {
-                                const styleValue = font.style[style];
-                                if (styleValue) {
-                                    this.colorElement(newFont, styleValue, style);
-                                    font.style.removeProperty(style);
-                                }
-                            }
-                            font.classList.forEach((className) => {
-                                if (TEXT_CLASSES_REGEX.test(className)) {
-                                    font.classList.remove(className);
-                                    newFont.classList.add(className);
-                                }
-                            });
-                            for (const child of [...font.childNodes]) {
-                                cursors.update(callbacksForCursorUpdate.append(newFont, child));
-                                newFont.append(child);
-                            }
-                            cursors.update(callbacksForCursorUpdate.append(font, newFont));
-                            font.append(newFont);
-                            font = newFont;
-                        }
-                        font = this.dependencies.split.splitAroundUntil(selectedChildren, font);
-                    } else {
-                        font = [];
-                    }
-                } else if (
-                    (node.nodeType === Node.TEXT_NODE &&
-                        (isVisibleTextNode(node) || isZWS(node))) ||
-                    (node.nodeName === "BR" && isEmptyBlock(node.parentNode)) ||
-                    (node.nodeType === Node.ELEMENT_NODE &&
-                        ["inline", "inline-block"].includes(getComputedStyle(node).display) &&
-                        !isWhitespace(node.textContent) &&
-                        !node.classList.contains("btn") &&
-                        !node.querySelector("font") &&
-                        node.nodeName !== "A" &&
-                        !(node.nodeName === "SPAN" && node.style["fontSize"]))
-                ) {
-                    // Node is a visible text or inline node without font nor a button:
-                    // wrap it in a <font>.
-                    const previous = node.previousSibling;
-                    const classRegex = mode === "color" ? BG_CLASSES_REGEX : TEXT_CLASSES_REGEX;
-                    if (
-                        previous &&
-                        previous.nodeName === "FONT" &&
-                        !previous.style[mode === "color" ? "backgroundColor" : "color"] &&
-                        !classRegex.test(previous.className) &&
-                        selectedNodes.includes(previous.firstChild) &&
-                        selectedNodes.includes(previous.lastChild)
-                    ) {
-                        // Directly follows a fully selected <font> that isn't
-                        // colored in the other mode: append to that.
-                        font = previous;
-                    } else {
-                        // No <font> found: insert a new one.
-                        font = this.document.createElement("font");
-                        cursors.update(callbacksForCursorUpdate.after(node, font));
-                        node.after(font);
-                    }
-                    if (node.textContent) {
-                        cursors.update(callbacksForCursorUpdate.append(font, node));
-                        font.appendChild(node);
-                        if (isTextNode(node) && isZWS(node)) {
-                            font.setAttribute("data-oe-zws-empty-inline", "");
-                        }
-                        descendants(node).forEach((n) => alreadyWithinFont.add(n));
-                    } else {
-                        fillEmpty(font);
-                    }
-                } else {
-                    font = []; // Ignore non-text or invisible text nodes.
-                }
-                return font;
-            });
-
-        let fonts = getFonts(selectedNodes);
-        // Dirty fix as the previous call could have unconnected elements
-        // because of the `splitAroundUntil`. Another call should provide he
-        // correct list of fonts.
-        if (!fonts.every((font) => font.isConnected)) {
-            fonts = getFonts(selectedNodes);
-        }
-
-        // Color the selected <font>s and remove uncolored fonts.
-        const fontsSet = new Set(fonts);
-        delete this.activeColorInfo[mode];
-        for (const font of fontsSet) {
-            this.colorElement(font, color, mode);
-            if (
-                !hasColor(font, "color") &&
-                !hasColor(font, "backgroundColor") &&
-                ["FONT", "SPAN"].includes(font.nodeName) &&
-                (!font.hasAttribute("style") || !color)
-            ) {
-                const parent = font.parentNode;
-                if (
-                    font.childNodes.length === 1 &&
-                    isTextNode(font.firstChild) &&
-                    isZWS(font.firstChild)
-                ) {
-                    cursors.update(callbacksForCursorUpdate.remove(font));
-                    font.remove();
-                } else {
-                    cursors.update(callbacksForCursorUpdate.unwrap(font));
-                    unwrapContents(font);
-                }
-                fillEmpty(parent);
-                fontsSet.delete(font);
-            }
-        }
-        cursors.restore();
+    applyColor(color, mode) {
+        this.dependencies.format.requestFormat(mode, {
+            applyStyle: color !== "",
+            formatProps: { color },
+        });
     }
 
     convertEmptyColorToPendingIntent() {
@@ -570,7 +397,11 @@ export class ColorPlugin extends Plugin {
             .replace(/\btext-gradient\b/g, "") // cannot be combined with setting a background
             .replace(/\s+/, " ");
         if (oldClassName !== newClassName) {
-            element.setAttribute("class", newClassName);
+            if (newClassName) {
+                element.setAttribute("class", newClassName);
+            } else {
+                removeClass(element, oldClassName);
+            }
         }
         const isTextGradient = closestElement(element, ".text-gradient");
         // If the nearest <font> has a text gradient, its
