@@ -77,6 +77,24 @@ export class ColorPlugin extends Plugin {
                 isAvailable: isHtmlContentSupported,
             },
         ],
+        format_specs: ["color", "backgroundColor"].map((mode) => ({
+            id: mode,
+            isFormatted: (node) => {
+                const el = closestElement(node);
+                return hasColor(el, mode);
+            },
+            removeStyle: (node) => {
+                const el = closestElement(node);
+                this.colorElement(el, "", mode);
+            },
+            hasStyle: (node) => {
+                const el = closestElement(node);
+                return hasColor(el, mode);
+            },
+            addStyle: (node, props) => {
+                this.colorElement(node, props.color, mode);
+            },
+        })),
         /** Handlers */
         on_all_formats_removed_handlers: this.removeAllColor.bind(this),
         on_collapsed_formats_removed_handlers: this.removeAllColor.bind(this),
