@@ -23,6 +23,7 @@ import { BlockTab } from "@html_builder/sidebar/block_tab";
 import { CustomizeTab } from "@html_builder/sidebar/customize_tab";
 import { useSnippets } from "@html_builder/snippets/snippet_service";
 import { setBuilderCSSVariables } from "@html_builder/utils/utils_css";
+import { useTextTruncateTooltip } from "@html_builder/utils/truncated_tooltip";
 import { withSequence } from "@html_editor/utils/resource";
 import { getHtmlStyle } from "@html_editor/utils/formatting";
 import { isVisible } from "@html_builder/utils/utils";
@@ -72,6 +73,7 @@ export class Builder extends Component {
 
     setup() {
         this.ThemeTab = this.props.getThemeTab?.();
+        useTextTruncateTooltip(this.builderSidebarRef);
         this.state = proxy({
             canUndo: false,
             canRedo: false,
