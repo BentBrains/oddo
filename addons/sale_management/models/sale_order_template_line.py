@@ -79,9 +79,6 @@ class SaleOrderTemplateLine(models.Model):
         related="product_template_id.has_configurable_attributes",
         depends=["product_template_id"],
     )
-    currency_id = fields.Many2one(
-        string="Currency", comodel_name="res.currency", compute="_compute_currency_id"
-    )
     name = fields.Text(
         string="Description",
         compute="_compute_name",
@@ -140,10 +137,6 @@ class SaleOrderTemplateLine(models.Model):
 
     def _search_product_template_id(self, operator, value):
         return [("product_id.product_tmpl_id", operator, value)]
-
-    @api.depends_context("company")
-    def _compute_currency_id(self):
-        self.currency_id = self.env.company.currency_id
 
     @api.depends("product_id")
     def _compute_name(self):

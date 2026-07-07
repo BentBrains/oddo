@@ -26,6 +26,12 @@ export class SaleOrderTemplateLineProductField extends SaleOrderLineProductField
         props.options = { ...props.options, showPrice: false };
         return props;
     }
+
+    _getAdditionalRpcParams() {
+        // Prices are hidden in the configurator for templates (see `_getAdditionalDialogProps`),
+        // so skip server-side price computation entirely.
+        return { ...super._getAdditionalRpcParams(), show_price: false };
+    }
 }
 
 export const saleOrderTemplateProductField = {
@@ -37,7 +43,6 @@ export const saleOrderTemplateProductField = {
         { name: "product_uom_qty", type: "float" },
         { name: "is_configurable_product", type: "boolean" },
         { name: "product_template_attribute_value_ids", type: "many2many" },
-        { name: "currency_id", type: "many2one" },
     ],
 };
 
