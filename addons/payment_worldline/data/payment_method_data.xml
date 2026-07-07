@@ -93,7 +93,7 @@
     </record>
 
     <record id="payment_method_cetelem" model="payment.method">
-        <field name="name">Cetelem 3x/4x</field>
+        <field name="name">Cetelem</field>
         <field name="code">cetelem</field>
         <field name="provider_id" ref="payment.payment_provider_worldline"/>
         <field name="sequence">1000</field>
@@ -102,7 +102,7 @@
         <field name="support_tokenization">False</field>
         <field name="support_express_checkout">False</field>
         <field name="support_manual_capture">none</field>
-        <field name="support_refund">none</field>
+        <field name="support_refund">partial</field>
         <field name="supported_country_ids" eval="[Command.set([ref('base.fr')])]"/>
         <field name="supported_currency_ids" eval="[Command.set([ref('base.EUR')])]"/>
     </record>
@@ -253,11 +253,11 @@
         <field name="provider_id" ref="payment.payment_provider_worldline"/>
         <field name="sequence">1000</field>
         <field name="active">False</field>
-        <field name="image" type="bytes" file="payment/static/img/oney_3x-4x.png"/>
+        <field name="image" type="bytes" file="payment/static/img/oney.png"/>
         <field name="support_tokenization">False</field>
         <field name="support_express_checkout">False</field>
-        <field name="support_manual_capture">none</field>
-        <field name="support_refund">none</field>
+        <field name="support_manual_capture">partial</field>
+        <field name="support_refund">partial</field>
         <field
             name="supported_country_ids"
             eval="[Command.set([
@@ -291,8 +291,8 @@
         <field name="image" type="bytes" file="payment/static/img/oney_financement_long.png"/>
         <field name="support_tokenization">False</field>
         <field name="support_express_checkout">False</field>
-        <field name="support_manual_capture">none</field>
-        <field name="support_refund">none</field>
+        <field name="support_manual_capture">partial</field>
+        <field name="support_refund">partial</field>
         <field name="supported_country_ids" eval="[Command.set([ref('base.fr')])]"/>
         <field name="supported_currency_ids" eval="[Command.set([ref('base.EUR')])]"/>
     </record>
