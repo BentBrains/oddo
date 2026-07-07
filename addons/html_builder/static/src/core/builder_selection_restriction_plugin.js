@@ -283,18 +283,17 @@ export class BuilderSelectionRestrictionPlugin extends Plugin {
                         tempFocusNode = node;
                         continue;
                     }
-                    // The node is not the first selected node and it's
-                    // uncrossable, we need to move the focusNode before
-                    // this uncrossable node (or after if we are selecting to
-                    // the left).
+                    // The node is uncrossable, we need to move the focusNode
+                    // before this uncrossable node (or after if we are selecting
+                    // to the left).
                     if (direction === DIRECTIONS.RIGHT) {
-                        tempFocusNode = node.previousElementSibling || tempFocusNode;
+                        tempFocusNode = node.previousSibling || tempFocusNode;
                         [newFocusNode, newFocusOffset] = getDeepestPosition(
                             tempFocusNode,
                             nodeSize(tempFocusNode)
                         );
                     } else {
-                        tempFocusNode = node.nextElementSibling || tempFocusNode;
+                        tempFocusNode = node.nextSibling || tempFocusNode;
                         [newFocusNode, newFocusOffset] = getDeepestPosition(tempFocusNode, 0);
                     }
 
