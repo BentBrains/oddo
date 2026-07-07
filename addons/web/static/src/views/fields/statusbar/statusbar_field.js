@@ -1,5 +1,5 @@
-import { onWillRender, render, useLayoutEffect, useRef } from "@web/owl2/utils";
-import { Component, useListener } from "@odoo/owl";
+import { onWillRender, render, useRef } from "@web/owl2/utils";
+import { Component, onMounted, onPatched, useListener } from "@odoo/owl";
 import { useCommand } from "@web/core/commands/command_hook";
 import { Domain } from "@web/core/domain";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -75,11 +75,13 @@ export class StatusBarField extends Component {
             render(this);
         };
 
-        useLayoutEffect(() => {
+        const adjustIfNeeded = () => {
             if (status === "shouldAdjust") {
                 adjust();
             }
-        });
+        };
+        onMounted(adjustIfNeeded);
+        onPatched(adjustIfNeeded);
 
         let forceRecomputeItems = false;
         onWillRender(() => {
