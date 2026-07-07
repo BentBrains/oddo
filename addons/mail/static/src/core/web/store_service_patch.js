@@ -48,10 +48,12 @@ const StorePatch = {
     computeGlobalCounter() {
         return this.inbox?.counter ?? 0;
     },
-    initialize() {
-        super.initialize(...arguments);
-        this.fetchStoreData("failures");
-        this.fetchStoreData("systray_get_activities");
+    initialPromises() {
+        return [
+            ...super.initialPromises(...arguments),
+            this.fetchStoreData("failures"),
+            this.fetchStoreData("systray_get_activities"),
+        ];
     },
     onStarted() {
         super.onStarted(...arguments);
