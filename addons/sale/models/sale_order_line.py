@@ -142,14 +142,8 @@ class SaleOrderLine(models.Model):
     is_product_archived = fields.Boolean(compute="_compute_is_product_archived")
 
     name = fields.Text(
-        string="Description",
-        compute="_compute_name",
-        store=True,
-        readonly=False,
-        required=True,
-        precompute=True,
+        string="Description", compute="_compute_name", store=True, readonly=False, precompute=True
     )
-    translated_product_name = fields.Text(compute="_compute_translated_product_name")
 
     product_uom_qty = fields.Float(
         string="Quantity",
@@ -211,7 +205,7 @@ class SaleOrderLine(models.Model):
         check_company=True,
         domain="[('type_tax_use', '=', 'sale'), ('country_id', '=', tax_country_id)]",
     )
-    document_tax_mode = fields.Selection(related='order_id.document_tax_mode')
+    document_tax_mode = fields.Selection(related="order_id.document_tax_mode")
 
     # Tech field caching pricelist rule used for price & discount computation
     pricelist_item_id = fields.Many2one(
@@ -501,8 +495,8 @@ class SaleOrderLine(models.Model):
         """
         self.ensure_one()
         description = (
-            self.product_id.get_product_multiline_description_sale()
-            + self._get_sale_order_line_multiline_description_variants()
+            self.product_id.description_sale
+            or "" + self._get_sale_order_line_multiline_description_variants()
         )
         if self.linked_line_id and not self.combo_item_id:
             description += "\n" + self.env._(
@@ -588,13 +582,6 @@ class SaleOrderLine(models.Model):
                 )
 
         return name
-
-    @api.depends("product_id")
-    def _compute_translated_product_name(self):
-        for line in self:
-            line.translated_product_name = line.product_id.with_context(
-                lang=line.order_id._get_lang()
-            ).display_name
 
     @api.depends("display_type", "product_id")
     def _compute_product_uom_qty(self):
@@ -744,7 +731,9 @@ class SaleOrderLine(models.Model):
         price = line._get_display_price()
         product_taxes = line.product_id.taxes_id._filter_taxes_by_company(line.company_id)
         price_unit = line.product_id._get_tax_included_unit_price_from_price(
-            price, product_taxes=product_taxes, fiscal_position=line.order_id.fiscal_position_id,
+            price,
+            product_taxes=product_taxes,
+            fiscal_position=line.order_id.fiscal_position_id,
             document_tax_mode=line.document_tax_mode,
         )
         price_unit = line.product_id._adapt_price_unit_to_document_tax_mode(

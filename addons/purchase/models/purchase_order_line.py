@@ -21,7 +21,6 @@ class PurchaseOrderLine(models.Model):
 
     name = fields.Text(
         string='Description', required=True, compute='_compute_price_unit_and_date_planned_and_name', store=True, readonly=False)
-    translated_product_name = fields.Text(compute='_compute_translated_product_name')
     sequence = fields.Integer(string='Sequence', default=10)
     product_qty = fields.Float(string='Quantity', digits='Product Unit', required=True)
     product_uom_qty = fields.Float(string='Total Quantity', compute='_compute_product_uom_qty', store=True)
@@ -542,13 +541,6 @@ class PurchaseOrderLine(models.Model):
                 )
                 line.discount = line.selected_seller_id.discount or 0.0
 
-    @api.depends('product_id')
-    def _compute_translated_product_name(self):
-        for line in self:
-            line.translated_product_name = line.product_id.with_context(
-                lang=line.partner_id.lang,
-            ).display_name
-
     @api.depends('uom_id', 'product_qty', 'product_id.uom_id')
     def _compute_product_uom_qty(self):
         for line in self:
@@ -666,7 +658,7 @@ class PurchaseOrderLine(models.Model):
 
     def _get_product_purchase_description(self, product_lang):
         self.ensure_one()
-        name = product_lang.display_name
+        name = ""
         if product_lang.description_purchase:
             name += '\n' + product_lang.description_purchase
         product_lang_no_variant_attribute_value_ids = self.with_context(product_lang.env.context).product_no_variant_attribute_value_ids

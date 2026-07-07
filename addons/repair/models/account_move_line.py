@@ -12,7 +12,7 @@ class AccountMoveLine(models.Model):
         super()._compute_name()
         for line in self:
             if line.repair_service_line_id and line.repair_service_line_id.description:
-                line.name = line.translated_product_name + '\n' + line.repair_service_line_id.description
+                line.name = line.name + '\n' + line.repair_service_line_id.description
 
     def _eligible_for_stock_account(self):
         moves = self._get_stock_moves()

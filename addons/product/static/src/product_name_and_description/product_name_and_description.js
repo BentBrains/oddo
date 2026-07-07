@@ -99,11 +99,7 @@ export class ProductNameAndDescriptionField extends Component {
     }
 
     get label() {
-        let label = this.props.record.data[this.descriptionColumn];
-        if (label.includes(this.productName)) {
-            label = label.replace(this.productName, "");
-        }
-        return label.trim();
+        return this.props.record.data[this.descriptionColumn];
     }
 
     get m2oProps() {
@@ -135,7 +131,7 @@ export class ProductNameAndDescriptionField extends Component {
     }
 
     parseLabel(value) {
-        return value || this.productName;
+        return value;
     }
 
     /**

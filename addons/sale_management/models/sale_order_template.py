@@ -208,14 +208,15 @@ class SaleOrderTemplate(models.Model):
         self._update_product_translations()
         return result
 
+    # TODO NIPL check out wtf is this
     def _update_product_translations(self):
         languages = self.env["res.lang"].search([("active", "=", True)])
         for lang in languages:
             for line in self.sale_order_template_line_ids:
-                if line.name == line.product_id.get_product_multiline_description_sale():
+                if line.name == line.product_id.description_sale:
                     line.with_context(lang=lang.code).name = line.product_id.with_context(
                         lang=lang.code
-                    ).get_product_multiline_description_sale()
+                    ).description_sale
 
     @api.model
     def _demo_configure_template(self):
