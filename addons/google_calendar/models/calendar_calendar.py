@@ -79,10 +79,9 @@ class CalendarCalendar(models.Model):
         # Create
         self._create_odoo_calendars(new)
         # Delete
-        deleted_odoo = self.browse(deleted.odoo_ids(self.env)).filtered(lambda c: self.env.user in c.owners and not c.is_primary)
+        deleted_odoo = self.browse(deleted.odoo_ids(self.env)).filtered(lambda c: not c.is_primary)
         if deleted_odoo:
-            deleted_odoo.with_context(dont_notify=True).write({'google_id': False})
-            deleted_odoo.unlink()
+            deleted_odoo.calendar_user.unlink()
         # Update
         for calendar in updated:
             odoo_record = self.browse(calendar.odoo_id(self.env))
@@ -143,17 +142,6 @@ class CalendarCalendar(models.Model):
             try:
                 calendar_service.patch_calendar(self.get_google_path(), self._google_values(), token=token)
                 self.exists().with_context(dont_notify=True).need_sync = False
-            except HTTPError as e:
-                if e.response.status_code in (400, 403):
-                    self._google_error_handling(e)
-
-    @after_commit
-    def _google_calendar_delete(self, calendar_service: GoogleCalendarService):
-        with google_calendar_token(self.env.user.sudo()) as token:
-            if not token:
-                return
-            try:
-                calendar_service.delete_calendar(self.get_google_path(), token=token)
             except HTTPError as e:
                 if e.response.status_code in (400, 403):
                     self._google_error_handling(e)

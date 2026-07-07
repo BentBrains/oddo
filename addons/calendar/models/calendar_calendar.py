@@ -10,19 +10,17 @@ class CalendarCalendar(models.Model):
     def default_get(self, fields):
         defaults = super().default_get(fields)
 
+        user_id = defaults.get('user_id')
         if 'calendar_default_privacy' not in defaults and 'calendar_default_privacy' in fields:
-            user_id = defaults.get('user_id')
-            if not user_id:
-                return defaults
-
-            user = self.env['res.users'].browse(user_id)
-            privacy = user.sudo().res_users_settings_id.calendar_default_privacy
-            privacy_fallback = self.env['ir.config_parameter'].sudo().get_str('calendar.default_privacy', 'public')
-            defaults['calendar_default_privacy'] = privacy or privacy_fallback
+            if user_id:
+                user = self.env['res.users'].browse(user_id)
+                privacy = user.sudo().res_users_settings_id.calendar_default_privacy
+                privacy_fallback = self.env['ir.config_parameter'].sudo().get_str('calendar.default_privacy', 'public')
+                defaults['calendar_default_privacy'] = privacy or privacy_fallback
 
         if 'calendar_users' not in defaults and 'calendar_users' in fields:
             defaults['calendar_users'] = [Command.create({
-                'user_id': self.env.user.id,
+                'user_id': user_id or self.env.user.id,
                 'access_role': 'owner',
                 'is_filter_active': True,
                 'is_filter_checked': True,
@@ -36,9 +34,17 @@ class CalendarCalendar(models.Model):
     event_ids = fields.One2many('calendar.event', 'calendar_id', "Events")
     recurrence_ids = fields.One2many('calendar.recurrence', 'calendar_id', "Recurrences")
     is_primary = fields.Boolean('Primary Calendar', compute="_compute_is_primary")
-    name = fields.Char('Name', compute='_compute_name', inverse='_inverse_name')
+    name = fields.Char('Name', compute='_compute_name', inverse='_inverse_name', search='_search_name')
     calendar_users = fields.One2many('calendar.calendar.user', inverse_name='calendar_id', string='Users')
     owners = fields.Many2many('res.users', compute='_compute_owners')
+    """
+    Access roles based on those of Google Calendar
+                owner - has full access to the calendar, can read/write/delete events and change the calendar settings
+               writer - can read/write/delete events, but cannot edit settings like calendar privacy
+               reader - can read events, but cannot write or delete them
+       freeBusyReader - can only read freeBusy information, without any event details
+                 none - no access to the calendar
+    """
     user_access_role = fields.Selection([
         ('owner', 'owner'),
         ('writer', 'write'),
@@ -57,7 +63,7 @@ class CalendarCalendar(models.Model):
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_primary(self):
-        if any(calendar.calendar_users.is_primary for calendar in self):
+        if any(user.is_primary for calendar in self for user in calendar.calendar_users):
             raise UserError(_("A primary calendar cannot be deleted."))
 
     def write(self, vals):
@@ -70,15 +76,16 @@ class CalendarCalendar(models.Model):
 
     @api.depends_context('uid')
     def _compute_calendar_user(self):
+        user_calendars = self.env['calendar.calendar.user'].search([
+            ('calendar_id', 'in', self.ids),
+            ('user_id', '=', self.env.uid),
+        ])
+        calendar_user_map = {uc.calendar_id.id: uc for uc in user_calendars}
         for calendar in self:
-            user_calendar = self.env['calendar.calendar.user'].search([
-                ('calendar_id', 'in', calendar.ids),
-                ('user_id', '=', self.env.uid),
-            ], limit=1)
-            calendar.calendar_user = user_calendar
+            calendar.calendar_user = calendar_user_map.get(calendar.id, False)
 
     @api.depends_context('uid')
-    @api.depends('calendar_users.filter_color')
+    @api.depends('calendar_users.label')
     def _compute_name(self):
         for calendar in self:
             calendar.name = calendar.calendar_user.label
@@ -87,6 +94,13 @@ class CalendarCalendar(models.Model):
         for calendar in self:
             if calendar.calendar_user:
                 calendar.calendar_user.label = calendar.name
+
+    def _search_name(self, operator, value):
+        calendar_users = self.env['calendar.calendar.user'].search([
+            ('user_id', '=', self.env.uid),
+            ('label', operator, value),
+        ])
+        return [('id', 'in', calendar_users.calendar_id.ids)]
 
     @api.depends('calendar_users.access_role', 'calendar_users.user_id')
     def _compute_owners(self):

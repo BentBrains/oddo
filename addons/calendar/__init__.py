@@ -1,5 +1,5 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
-from odoo import Command
+from odoo import Command, _
 from . import controllers
 from . import models
 from . import wizard
@@ -18,7 +18,7 @@ def post_init_hook(env):
                 'access_role': 'owner',
                 'is_filter_active': True,
                 'is_filter_checked': True,
-                'label': 'Primary Calendar',
+                'label': _('Primary Calendar'),
             })],
         }
         for user in users

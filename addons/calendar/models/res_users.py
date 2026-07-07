@@ -73,7 +73,7 @@ class ResUsers(models.Model):
                         'is_primary': True,
                         'is_filter_active': True,
                         'is_filter_checked': True,
-                        'label': 'Primary Calendar',
+                        'label': _('Primary Calendar'),
                     }),
                 ],
             }

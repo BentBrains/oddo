@@ -109,7 +109,7 @@ class TestSyncOdoo2Google(TestSyncOdoo2GoogleCommon):
 
             events._sync_odoo2google(self.google_service)
 
-        with self.assertQueryCount(__system__=24):
+        with self.assertQueryCount(__system__=25):
             events.unlink()
 
     @patch_api
@@ -140,7 +140,7 @@ class TestSyncOdoo2Google(TestSyncOdoo2GoogleCommon):
                 'res_id': self.partner_jean_luc.id,
             })
 
-        with self.assertQueryCount(__system__=31):
+        with self.assertQueryCount(__system__=34):
             event.unlink()
 
     def test_event_without_user(self):

@@ -29,7 +29,7 @@ class TestSyncCalendarsGoogle2Odoo(TestSyncGoogle):
     def test_o2g_existing_synced_calendar_calls_patch(self):
         """Editing synchronized calendar must call _google_calendar_patch."""
         self.organizer_user.primary_calendar._sync_calendars_odoo2google(self.google_service)
-        self.organizer_user.primary_calendar.name = 'New Name'
+        self.organizer_user.primary_calendar.with_user(self.organizer_user).calendar_default_privacy = 'confidential'
         self.assertGoogleCalendarPatched(
             self.organizer_user.primary_calendar.id,
             self.organizer_user.primary_calendar._google_values()

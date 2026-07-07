@@ -91,12 +91,12 @@ export class AttendeeCalendarModel extends CalendarModel {
     async loadFilterSection(fieldName, filterInfo, previousSection) {
         const result = await super.loadFilterSection(fieldName, filterInfo, previousSection);
         if (result?.fieldName === "calendar_id") {
-            result?.filters?.map(f => {
+            result?.filters?.forEach(f => {
                 if (f.isPrimary) {
                     // reuse existing canRemove field on parent component
-                    f['canRemove'] = false
+                    f.canRemove = false;
                 }
-            })
+            });
         }
         if (result?.fieldName === "partner_ids") {
             if (result?.filters) {
@@ -113,7 +113,7 @@ export class AttendeeCalendarModel extends CalendarModel {
     }
 
     /**
-     * @ override FRBIN TODO
+     * @ override
      */
     computeFiltersDomain(data) {
         const filteredData = {...data, filterSections: Object.fromEntries(

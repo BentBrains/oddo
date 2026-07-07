@@ -41,7 +41,7 @@ class GoogleEventSync(models.AbstractModel):
         result = super().write(vals)
         if self.env.user._get_google_sync_status() != "sync_paused":
             for record in self:
-                if record.need_sync and record.google_id:
+                if record.need_sync and record.google_id and record._should_be_synced():
                     if 'calendar_id' in vals and record.last_google_calendar_sync_id:
                         record.with_user(record._get_event_user())._google_move(
                             google_service,
@@ -362,7 +362,7 @@ class GoogleEventSync(models.AbstractModel):
         :return: events
         """
         if calendar and not calendar.user_has_write_access:
-            return self.env['calendar.event']
+            return self.browse()
 
         domain = self._get_sync_domain()
         if calendar.is_primary:
@@ -424,6 +424,10 @@ class GoogleEventSync(models.AbstractModel):
     def _get_event_owner(self):
         """ _get_event_user fallbacks to env.user if the event owner's sync is not active,
         this method returns the owner regardless of the sync status."""
+        raise NotImplementedError()
+
+    def _should_be_synced(self):
+        """Should be implemented in event and recurrence models."""
         raise NotImplementedError()
 
     def _get_google_calendar_path(self):

@@ -1491,9 +1491,9 @@ class TestSyncGoogle2Odoo(TestSyncGoogle):
             'google_id': google_id,
             'need_sync': False,
             'user_id': other_user.id,  # Not the current user
-            'partner_ids': [(6, 0, [self.env.user.partner_id.id, other_user.partner_id.id], )]  # current user is attendee
+            'partner_ids': [(6, 0, [self.organizer_user.partner_id.id, other_user.partner_id.id])]  # current user is attendee
         })
-        event.write({'start': date(2020, 1, 7), 'stop': date(2020, 1, 8)})
+        event.with_user(self.organizer_user).write({'start': date(2020, 1, 7), 'stop': date(2020, 1, 8)})
         # To avoid 403 errors, we send a limited dictionnary when we don't have write access.
         # guestsCanModify property is not properly handled yet
         self.assertGoogleEventPatched(event.google_id, {
@@ -1506,7 +1506,7 @@ class TestSyncGoogle2Odoo(TestSyncGoogle):
             'guestsCanModify': True,
             'organizer': {'email': 'c.c@example.com', 'self': False},
             'attendees': [{'email': 'c.c@example.com', 'responseStatus': 'needsAction'},
-                          {'email': 'odoobot@example.com', 'responseStatus': 'accepted'},],
+                          {'email': 'o.o@example.com', 'responseStatus': 'needsAction'}],
             'extendedProperties': {'shared': {'%s_odoo_id' % self.env.cr.dbname: event.id,
                                               '%s_owner_id' % self.env.cr.dbname: other_user.id}},
             'reminders': {'overrides': [{'method': 'popup', 'minutes': 20}], 'useDefault': False},

@@ -372,16 +372,19 @@ class CalendarEvent(models.Model):
                 'awaiting_count': attendees_count - accepted_count - declined_count - tentative_count
             })
 
+    @api.depends_context('uid')
     @api.depends('user_id')
     def _compute_show_calendar_in_quickcreate(self):
         for event in self:
             event.show_calendar_in_quickcreate = len(event.user_id.writable_calendar_ids) > 1
 
+    @api.depends_context('uid')
     @api.depends('user_id')
     def _compute_show_calendar_in_form(self):
         for event in self:
             event.show_calendar_in_form = self.env.user in event.calendar_id.owners
 
+    @api.depends_context('uid')
     @api.depends('user_id')
     def _compute_available_calendar_ids(self):
         for event in self:
@@ -1250,7 +1253,7 @@ class CalendarEvent(models.Model):
 
     def _get_default_privacy_domain(self):
         # Sub query user settings from calendars that are not private ('public' and 'confidential').
-        public_calendars = self.env['calendar.calendar'].sudo().search([('calendar_default_privacy', '!=', 'private')])
+        public_calendars = self.env['calendar.calendar'].sudo()._search([('calendar_default_privacy', '!=', 'private')])
         # display public, confidential events and events with default privacy when owner's default privacy is not private
         return ['|', '|',
             ('privacy', 'in', ['public', 'confidential']),
@@ -1259,7 +1262,7 @@ class CalendarEvent(models.Model):
                 ('privacy', '=', False),
                 '|',
                     ('user_id', '=', False),
-                    ('calendar_id', 'in', public_calendars.ids)]
+                    ('calendar_id', 'in', public_calendars)]
 
     def _is_event_over(self):
         """Check if the event is over. This method is used to check if the event

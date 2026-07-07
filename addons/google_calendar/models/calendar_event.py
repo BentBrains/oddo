@@ -400,3 +400,7 @@ class CalendarEvent(models.Model):
     def _get_event_owner(self):
         self.ensure_one()
         return self.user_id
+
+    def _should_be_synced(self):
+        self.ensure_one()
+        return self.user_can_edit

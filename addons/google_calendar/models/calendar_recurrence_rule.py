@@ -256,3 +256,10 @@ class CalendarRecurrence(models.Model):
         if event:
             return event._get_event_owner()
         return False
+
+    def _should_be_synced(self):
+        self.ensure_one()
+        event = self._get_first_event()
+        if event:
+            return event._should_be_synced()
+        return False

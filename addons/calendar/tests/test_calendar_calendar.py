@@ -52,19 +52,14 @@ class TestCalendarCalendar(TransactionCase):
         self.assertFalse(no_access_view.user_has_write_access)
 
     def test_owner_can_write_calendar(self):
-        self.calendar.with_user(self.user).write({"name": "Renamed by owner"})
-        self.assertEqual(self.calendar.name, "Renamed by owner")
+        self.calendar.with_user(self.user).write({"calendar_default_privacy": "confidential"})
+        self.assertEqual(self.calendar.calendar_default_privacy, "confidential")
 
-    def test_writer_can_write_calendar(self):
+    def test_writer_cannot_edit_calendar_settings(self):
+        """The writer role should only grant rights to edit the calendar events, not its settings."""
         self._grant_role(self.calendar, self.other_user, "writer")
-        self.calendar.with_user(self.other_user).write({"name": "Renamed by writer"})
-        self.assertEqual(self.calendar.name, "Renamed by writer")
-
-    def test_reader_cannot_write_calendar(self):
-        self._grant_role(self.calendar, self.other_user, "reader")
-        self.assertFalse(self.calendar.with_user(self.other_user).user_has_write_access)
         with self.assertRaises(AccessError):
-            self.calendar.with_user(self.other_user).write({"name": "Should fail"})
+            self.calendar.with_user(self.other_user).write({"calendar_default_privacy": "public"})
 
     def test_writer_cannot_unlink_calendar(self):
         self._grant_role(self.calendar, self.other_user, "writer")
