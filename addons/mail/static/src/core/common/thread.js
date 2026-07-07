@@ -266,6 +266,13 @@ export class Thread extends Component {
         return this.props.thread.channel;
     }
 
+    get startMessageAvatarAttClass() {
+        return {
+            "o-mail-Thread-avatarChatWindow mt-1": this.env.inChatWindow,
+            "mt-2": !this.env.inChatWindow,
+        };
+    }
+
     computeJumpPresentPosition() {
         if (!this.viewportEl || !this.jumpPresentRef.el) {
             return;
