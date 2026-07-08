@@ -5,6 +5,7 @@ import { contains, mountWithCleanup } from "@web/../tests/web_test_helpers";
 import { setupPosEnv, getFilledOrder } from "@point_of_sale/../tests/unit/utils";
 import { definePosModels } from "@point_of_sale/../tests/unit/data/generate_model_definitions";
 import { ProductScreen } from "@point_of_sale/app/screens/product_screen/product_screen";
+import { OrderSummary } from "@point_of_sale/app/screens/product_screen/order_summary/order_summary";
 
 definePosModels();
 
@@ -155,4 +156,24 @@ test("select existing order when preset requires order name", async () => {
     expect(currentOrder.id).toBe(order.id);
     expect(currentOrder.preset_id.id).toBe(3);
     expect(currentOrder.getName()).toBe("The Other Order");
+});
+
+test("test_reduce_qty: reduce line qty through popup when disallowLineQuantityChange", async () => {
+    const store = await setupPosEnv();
+    store.disallowLineQuantityChange = () => true;
+    const order = await getFilledOrder(store);
+    await store.syncAllOrders();
+    order.updateLastOrderChange();
+
+    // try to update the qty of 2nd line from 2 to 1, a new line with -1 qty should be created
+    const orderSummary = await mountWithCleanup(OrderSummary);
+    orderSummary.updateQuantityNumber(1);
+    expect(order.lines.length).toBe(3);
+    expect(order.lines[1].qty).toBe(2);
+    expect(order.lines[2].qty).toBe(-1);
+
+    // In the changes the new -ve line should be there as a addedQuantity change
+    const changes = order.getChanges();
+    expect(changes.addedQuantity.length).toBe(1);
+    expect(changes.addedQuantity[0].quantity).toBe(-1);
 });
