@@ -7,3 +7,4 @@ class PaymentToken(models.Model):
     _inherit = "payment.token"
 
     paypal_customer_id = fields.Char(string="PayPal Customer ID", readonly=True)
+    paypal_captures_id = fields.Char(string="PayPal Captures ID", readonly=True)

@@ -8,6 +8,7 @@ from odoo.addons.payment import utils as payment_utils
 from odoo.addons.payment.logging import get_payment_logger
 from odoo.addons.payment_paypal import utils as paypal_utils
 from odoo.addons.payment_paypal.const import PAYMENT_STATUS_MAPPING
+from odoo.addons.payment_paypal.controllers.main import PaypalController
 
 _logger = get_payment_logger(__name__)
 
@@ -53,72 +54,90 @@ class PaymentTransaction(models.Model):
         :return: The requested payload to create a Paypal order.
         :rtype: dict
         """
-        if self.partner_id.is_public:
-            invoice_address_vals = {"address": {"country_code": self.company_id.country_code}}
-            shipping_address_vals = {}
-        else:
-            invoice_address_vals = paypal_utils.format_partner_address(self.partner_id)
-            shipping_address_vals = paypal_utils.format_shipping_address(self)
-        shipping_preference = "SET_PROVIDED_ADDRESS" if shipping_address_vals else "NO_SHIPPING"
-
-        if self.payment_method_code == "card":
-            invoice_address_vals["billing_address"] = invoice_address_vals.pop("address")
-            # For the card source, `name` is the cardholder's name as a plain string.
-            name = self.partner_name
-        else:
-            # For wallet sources (e.g. PayPal, Venmo), `name` must be a structured object.
-            partner_first_name, partner_last_name = payment_utils.split_partner_name(
-                self.partner_name
-            )
-            name = {"given_name": partner_first_name, "surname": partner_last_name}
-
-        attributes = {}
-        if self.payment_method_code == "card":
-            attributes["verification"] = {"method": "SCA_WHEN_REQUIRED"}
-        elif self.payment_method_code == "paypal":
-            attributes["vault"] = {
-                "permit_multiple_payment_tokens": "false",
-                "store_in_vault": "ON_SUCCESS",
-                "usage_type": "MERCHANT",
-                "customer_type": "CONSUMER",
-            }
-        base_url = self.provider_id.get_base_url()
-        url = urls.urljoin(base_url, "/payment/status")
-        payment_method_data = {
-            "experience_context": {
-                "return_url": url,
-                "cancel_url": url,
-                "shipping_preference": shipping_preference,
-            },
-            "name": name,
-            **invoice_address_vals,
-        }
-        if attributes:
-            payment_method_data["attributes"] = attributes
+        is_public = self.partner_id.is_public
+        shipping_address_vals = {} if is_public else paypal_utils.format_shipping_address(self)
+        invoice_address_vals = (
+            {"address": {"country_code": self.company_id.country_code}}
+            if is_public
+            else paypal_utils.format_partner_address(self.partner_id)
+        )
 
         # See https://developer.paypal.com/docs/api/orders/v2/#orders_create!ct=application/json
-        payload = {
+        return {
             "intent": "CAPTURE",
-            "purchase_units": [
-                {
-                    "reference_id": self.reference,
-                    "description": f"{self.company_id.name}: {self.reference}",
-                    "amount": {"currency_code": self.currency_id.name, "value": str(self.amount)},
-                    "payee": {
-                        "display_data": {"brand_name": self.provider_id.company_id.name},
-                        "email_address": self.provider_id.paypal_email_account,
-                    },
-                    **shipping_address_vals,
-                }
-            ],
-            "payment_source": {self.payment_method_code: payment_method_data},
+            "purchase_units": [self._paypal_get_purchase_unit(shipping_address_vals)],
+            "payment_source": self._paypal_get_payment_source(
+                invoice_address_vals, has_shipping=bool(shipping_address_vals)
+            ),
         }
-        # PayPal does not accept None set to fields and to avoid users getting errors when email
-        # is not set on company we will add it conditionally since its not a required field.
-        if company_email := self.provider_id.company_id.email:
-            payload["purchase_units"][0]["payee"]["display_data"]["business_email"] = company_email
 
-        return payload
+    def _paypal_get_purchase_unit(self, shipping_address_vals):
+        payee_data = {
+            "display_data": {"brand_name": self.provider_id.company_id.name},
+            "email_address": self.provider_id.paypal_email_account,
+        }
+
+        if company_email := self.provider_id.company_id.email:
+            payee_data["display_data"]["business_email"] = company_email
+
+        return {
+            "reference_id": self.reference,
+            "description": f"{self.company_id.name}: {self.reference}",
+            "amount": {"currency_code": self.currency_id.name, "value": str(self.amount)},
+            "payee": payee_data,
+            **shipping_address_vals,
+        }
+
+    def _paypal_get_payment_source(self, invoice_address_vals, has_shipping):
+        base_url = self.provider_id.get_base_url()
+        return_url = urls.urljoin(base_url, PaypalController._return_url)
+        payment_method_data = {
+            "experience_context": {
+                "return_url": return_url,
+                "cancel_url": return_url,
+                "shipping_preference": "SET_PROVIDED_ADDRESS" if has_shipping else "NO_SHIPPING",
+            }
+        }
+
+        method_name = f"_paypal_add_{self.payment_method_code}_data"
+        if hasattr(self, method_name):
+            payment_method_data = getattr(self, method_name)(
+                payment_method_data, invoice_address_vals
+            )
+
+        return {self.payment_method_code: payment_method_data}
+
+    def _paypal_add_card_data(self, payment_method_data, invoice_address_vals):
+        payment_method_data.update({
+            "name": self.partner_name,
+            "billing_address": invoice_address_vals.get("address", {}),
+            "stored_credential": {
+                "payment_initiator": "CUSTOMER",
+                "payment_type": "ONE_TIME",
+                "usage": "FIRST",
+            },
+            "attributes": {
+                "verification": {"method": "SCA_WHEN_REQUIRED"},
+                "vault": {"store_in_vault": "ON_SUCCESS"},
+            },
+        })
+        return payment_method_data
+
+    def _paypal_add_paypal_data(self, payment_method_data, invoice_address_vals):
+        first_name, last_name = payment_utils.split_partner_name(self.partner_name)
+        payment_method_data.update({
+            **invoice_address_vals,
+            "name": {"given_name": first_name, "surname": last_name},
+            "attributes": {
+                "vault": {
+                    "permit_multiple_payment_tokens": "false",
+                    "store_in_vault": "ON_SUCCESS",
+                    "usage_type": "MERCHANT",
+                    "customer_type": "CONSUMER",
+                }
+            },
+        })
+        return payment_method_data
 
     @api.model
     def _extract_reference(self, provider_code, payment_data):
@@ -209,5 +228,22 @@ class PaymentTransaction(models.Model):
                 vault_id,
             )
             return {}
+
+        if self.payment_method_code == "card":
+            captures_id = (
+                payment_data
+                .get("pruchase_units", {})
+                .get("payments", {})
+                .get("captures", {})
+                .get("id")
+            )
+            if not captures_id:
+                _logger.warning("Tried to tokenize with missing captures_id (%s)", captures_id)
+                return {}
+            return {
+                "provider_ref": vault_id,
+                "paypal_customer_id": customer_id,
+                "paypal_captures_id": captures_id,
+            }
 
         return {"provider_ref": vault_id, "paypal_customer_id": customer_id}

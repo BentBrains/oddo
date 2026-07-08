@@ -18,6 +18,7 @@ _logger = get_payment_logger(__name__)
 class PaypalController(http.Controller):
     _complete_url = "/payment/paypal/complete_order"
     _webhook_url = "/payment/paypal/webhook/"
+    _return_url = "/payment/paypal/return"
 
     @http.route(_complete_url, type="jsonrpc", auth="public", methods=["POST"])
     def paypal_complete_order(self, order_id, reference):
@@ -169,3 +170,11 @@ class PaypalController(http.Controller):
         if verification.get("verification_status") != "SUCCESS":
             _logger.warning("Received payment data that was not verified by PayPal.")
             raise Forbidden
+
+    @http.route(_return_url, type="http", auth="public", methods=["GET"])
+    def paypal_return_from_checkout(self, **_data):
+        """Process the payment data sent by PayPal after redirection.
+
+        :param dict _data: The payment data.
+        """
+        return request.redirect("/payment/status")
