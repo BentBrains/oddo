@@ -77,7 +77,13 @@ WITH
             m.state NOT IN ('draft', 'cancel') AND
             (m.state != 'done' or m.date >= ((now() at time zone 'utc')::date - interval '%(report_period)s month'))
     ),
+<<<<<<< a18b23e7e16296058896aba68930d84bfd950e07
     all_sm (id, product_id, tmpl_id, product_qty, quantity, qty_done_product_uom, date, state, company_id, whs_id, whd_id) AS (
+||||||| b215dbadaa7dbb0d0539adcdf3e5141f27872163
+    all_sm (id, product_id, tmpl_id, product_qty, quantity, date, state, company_id, whs_id, whd_id) AS (
+=======
+    all_sm (id, product_id, tmpl_id, product_qty, quantity, date, state, company_id, whs_id, whd_id) AS NOT MATERIALIZED (
+>>>>>>> 0dd91291723b82d5bff0e46417645cabd3b24052
         SELECT sm.id, sm.product_id, sm.tmpl_id,
             CASE
                 WHEN is_duplicated = 0 OR sm.whs_id != sm.whd_id THEN sm.product_qty
