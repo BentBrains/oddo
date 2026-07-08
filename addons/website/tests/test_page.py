@@ -51,9 +51,9 @@ class TestPage(common.TransactionCase):
 
     def test_copy_page(self):
         website_id = self.ref('base.default_website')
-        View = self.env['ir.ui.view'].with_context(website_id=website_id)
-        Page = self.env['website.page'].with_context(website_id=website_id)
-        Menu = self.env['website.menu'].with_context(website_id=website_id)
+        View = self.env['ir.ui.view'].with_context(host_id=website_id)
+        Page = self.env['website.page'].with_context(host_id=website_id)
+        Menu = self.env['website.menu'].with_context(host_id=website_id)
         # Specific page
         self.specific_view = View.create({
             'name': 'Base',
@@ -95,17 +95,44 @@ class TestPage(common.TransactionCase):
         total_pages = Page.search_count([])
         total_menus = Menu.search_count([])
 
-        # Copying a generic page should create a specific page with same URL
-        Page.clone_page(self.page_1.id, clone_menu=True)
-        cloned_generic_page = Page.search([('url', '=', '/page_1'), ('id', '!=', self.page_1.id), ('website_id', '!=', False)])
-        self.assertEqual(len(cloned_generic_page), 1, "A generic page being cloned should create a specific one for the current website")
-        self.assertEqual(cloned_generic_page.url, self.page_1.url, "The URL of the cloned specific page should be the same as the generic page it has been cloned from")
-        self.assertEqual(Page.search_count([]), total_pages + 1, "Should have cloned the generic page as a specific page for this website")
-        self.assertEqual(Menu.search_count([]), total_menus, "It should not create a new menu as the generic page's menu belong to another website")
-        # Except if the URL already exists for this website (its the case now that we already cloned it once)
-        Page.clone_page(self.page_1.id, clone_menu=True)
-        cloned_generic_page_2 = Page.search([('url', '=', '/page_1-1'), ('id', '!=', self.page_1.id)])
-        self.assertEqual(len(cloned_generic_page_2), 1, "A generic page being cloned should create a specific page with a new URL if there is already a specific page with that URL")
+        # Cloning a generic page keeps the clone generic, with an URL unique
+        # among generic pages (not shadowing the source /page_1)
+        cloned_url = Page.clone_page(self.page_1.id, clone_menu=True)
+        cloned_page = Page.search([('url', '=', '/page_1-1'), ('website_id', '=', False)])
+        self.assertEqual(cloned_url, '/page_1-1', "A generic page clone should get an URL unique among generic pages")
+        self.assertEqual(len(cloned_page), 1, "A generic page being cloned should stay generic")
+        self.assertEqual(Page.search_count([]), total_pages + 1, "Should have cloned the generic page")
+        self.assertEqual(Menu.search_count([]), total_menus + 1, "Should have cloned the generic page menu")
+        # Cloning again should increment the suffix instead of reusing the URL
+        cloned_url = Page.clone_page(self.page_1.id, clone_menu=False)
+        self.assertEqual(cloned_url, '/page_1-2', "A second generic clone should get the next suffixed URL")
+
+    def test_clone_page_url_unique_on_source_website(self):
+        """ A clone keeps the source page's website, so its URL should be unique
+        on that website, not the current one. """
+        Page = self.env['website.page']
+        website_2 = self.env['website'].create({'name': 'Website 2'})
+
+        def create_page(url, key):
+            view = self.env['ir.ui.view'].create({
+                'name': key,
+                'type': 'qweb',
+                'arch': '<div>content</div>',
+                'key': key,
+                'website_id': website_2.id,
+            })
+            return Page.create({'view_id': view.id, 'url': url, 'website_id': website_2.id})
+
+        source = create_page('/source', 'test.w2_source')
+        create_page('/target', 'test.w2_target')  # '/target' already taken on website 2
+
+        # The clone should be suffixed against website 2, not shadow its '/target'
+        cloned_url = Page.clone_page(source.id, page_name='target')
+        cloned_page = Page.search([('url', '=', cloned_url)])
+        self.assertEqual(cloned_url, '/target-1', "A clone URL should be unique within the source page's website")
+        self.assertEqual(cloned_page.website_id, website_2, "A clone should stay on the source page's website")
+        self.assertEqual(Page.search_count([('url', '=', '/target'), ('website_id', '=', website_2.id)]), 1,
+                         "Cloning should not add a second page at the same URL on the website")
 
     def test_clone_page_edited_in_default_language(self):
         self.env['res.lang']._activate_lang('fr_FR')
@@ -284,6 +311,17 @@ class WithContext(HttpCase):
         r = self.url_open(specific_page.url)
         self.assertEqual(r.status_code, 200, "Admin should see the specific unpublished page")
         self.assertEqual('I am a specific page' in r.text, True, "Admin should see the specific unpublished page")
+
+    def test_clone_generic_page(self):
+        cloned_url = self.env['website.page'].clone_page(self.page.id, page_name="Cloned Page")
+        cloned_page = self.env['website.page'].search([('url', '=', cloned_url)])
+        self.assertFalse(cloned_page.website_id, "Clone of a generic page should stay generic")
+        self.assertNotEqual(cloned_page.key, self.page.key, "Cloned view should get its own key")
+
+        self.authenticate('admin', 'admin')
+        r = self.url_open(cloned_url)
+        self.assertEqual(r.status_code, 200, "Cloned generic page should be accessible")
+        self.assertIn('I am a generic page', r.text)
 
     @mute_logger('odoo.addons.rpc.controllers.xmlrpc')
     def test_search(self):
