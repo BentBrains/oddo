@@ -3264,6 +3264,7 @@ class AccountEdiUBL(models.AbstractModel):
     def _import_ubl_retrieve_taxes_search_plan(self, collected_values):
         AccountTax = self.env['account.tax']
         return [
+            AccountTax._import_retrieve_tax_from_account,
             AccountTax._import_retrieve_tax_from_invoice_predictive,
             AccountTax._import_retrieve_tax_from_price_include_exclude,
         ]
@@ -3272,6 +3273,36 @@ class AccountEdiUBL(models.AbstractModel):
         company = collected_values['company']
         logs = collected_values['logs']
         lines_collected_values = collected_values['lines_collected_values']
+
+        for line_collected_values in lines_collected_values:
+            account = line_collected_values['account_values'].get('account')
+            if not account:
+                product = line_collected_values['product_values'].get('product')
+                predictive = line_collected_values['account_values'].get('invoice_predictive', {})
+                invoice = predictive.get('invoice')
+                partner = predictive.get('partner')
+                if product and invoice:
+                    accounts = product.product_tmpl_id.get_product_accounts(fiscal_pos=invoice.fiscal_position_id)
+                    account = accounts['income' if invoice.is_sale_document(include_receipts=True) else 'expense']
+                elif invoice and partner:
+                    account_id = self.env['account.account']._get_most_frequent_account_for_partner(
+                        company_id=invoice.company_id.id,
+                        partner_id=partner.id,
+                        move_type=invoice.move_type,
+                        journal_id=invoice.journal_id.id,
+                    )
+                    if account_id:
+                        account = self.env['account.account'].browse(account_id)
+                if not account and invoice:
+                    account = invoice.journal_id.default_account_id
+
+            if account:
+                for tax_values in line_collected_values['taxes_values']:
+                    tax_values['account'] = account
+                for charge in line_collected_values['charges']:
+                    if tax_values := charge.get('attempt_tax_values'):
+                        tax_values['account'] = account
+
         tax_values_list = list(collected_values['taxes_values'])
         for line_collected_values in lines_collected_values:
             tax_values_list += line_collected_values['taxes_values']
