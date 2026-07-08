@@ -1,19 +1,17 @@
-import { provideEnv, useChildSubEnv, useRef } from "@web/owl2/utils";
-import { Component, onWillDestroy } from "@odoo/owl";
+import { Component, onWillDestroy, props, t, useScope } from "@odoo/owl";
 import { sortBy } from "@web/core/utils/arrays";
 import { ErrorHandler } from "@web/core/utils/components";
+import { useChildSubEnv, useRef } from "@web/owl2/utils";
 
 const OVERLAY_ITEMS = [];
 export const OVERLAY_SYMBOL = Symbol("Overlay");
 
 class OverlayItem extends Component {
     static template = "web.OverlayContainer.Item";
-    static components = {};
-    static props = {
-        component: { type: Function },
-        props: { type: Object },
-        env: { type: Object, optional: true },
-    };
+
+    componentClass = props.static("component", t.component());
+    componentProps = props.static("props", t.object());
+    parentScope = props.static("scope", t.object().optional());
 
     setup() {
         this.rootRef = useRef("rootRef");
@@ -24,8 +22,9 @@ class OverlayItem extends Component {
             OVERLAY_ITEMS.splice(index, 1);
         });
 
-        if (this.props.env) {
-            provideEnv(this.props.env);
+        if (this.parentScope) {
+            const currentScope = useScope();
+            currentScope.pluginManager = this.parentScope.pluginManager;
         }
 
         useChildSubEnv({
@@ -50,14 +49,15 @@ class OverlayItem extends Component {
 export class OverlayContainer extends Component {
     static template = "web.OverlayContainer";
     static components = { ErrorHandler, OverlayItem };
-    static props = { overlays: Object };
+
+    overlays = props.static("overlays", t.object());
 
     setup() {
         this.root = useRef("root");
     }
 
     get sortedOverlays() {
-        return sortBy(Object.values(this.props.overlays), (overlay) => overlay.sequence);
+        return sortBy(Object.values(this.overlays), (overlay) => overlay.sequence);
     }
 
     isVisible(overlay) {

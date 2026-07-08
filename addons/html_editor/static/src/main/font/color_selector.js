@@ -1,4 +1,4 @@
-import { useChildEnv, useRef } from "@web/owl2/utils";
+import { useRef } from "@web/owl2/utils";
 import { isColorGradient } from "@web/core/utils/colors";
 import { Component, props, t, useEffect, proxy } from "@odoo/owl";
 import {
@@ -71,7 +71,6 @@ export class ColorSelector extends Component {
                 onEscape: () => this.colorSelectorBtn.el?.focus(),
             },
             {
-                env: useChildEnv(),
                 onClose: (...args) => {
                     this.props.applyColorResetPreview();
                     this.props.onClose(...args);

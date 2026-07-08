@@ -1,4 +1,4 @@
-import { useChildEnv, useRef } from "@web/owl2/utils";
+import { useRef } from "@web/owl2/utils";
 import { Plugin } from "@html_editor/plugin";
 import { withSequence } from "@html_editor/utils/resource";
 import { Component, xml, proxy } from "@odoo/owl";
@@ -311,7 +311,6 @@ class HighlightToolbarButton extends Component {
             ...this.props.highlightConfiguratorProps,
         });
         this.configuratorPopover = usePopover(StackingComponent, {
-            env: useChildEnv(),
             onClose: () => {
                 while (this.componentStack.stack.length > 1) {
                     this.componentStack.pop();

@@ -85,6 +85,7 @@ export class TourPointer extends Component {
 
         const anchorPositionOptions = {
             margin: -10,
+            newBus: true,
         };
 
         Object.defineProperty(anchorPositionOptions, "position", {

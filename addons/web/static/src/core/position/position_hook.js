@@ -12,6 +12,7 @@ import { EventBus, onWillDestroy } from "@odoo/owl";
  * @property {(popperElement: HTMLElement, solution: PositioningSolution) => void} [onPositioned]
  *  callback called when the positioning is done.
  * @typedef {ComputePositionOptions & UsePositionOptionsExtensionType} UsePositionOptions
+ * @property {boolean} [newBus=false]
  * @property {boolean} [rememberPosition=true]
  *  keep the last position as the preferred one
  *
@@ -77,7 +78,7 @@ export function usePosition(popperRef, getTarget, options = {}) {
     };
 
     const component = useComponent();
-    const bus = component.env[POSITION_BUS] || new EventBus();
+    const bus = (options.newBus && component.env[POSITION_BUS]) || new EventBus();
 
     let executingUpdate = false;
     const batchedUpdate = async () => {
