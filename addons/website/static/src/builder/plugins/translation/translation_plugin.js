@@ -26,10 +26,6 @@ import { closestElement } from "@html_editor/utils/dom_traversal";
  * @property {TranslationPlugin["updateTranslationMap"]} updateTranslationMap
  */
 
-/**
- * @typedef {((editableEls: HTMLElement[]) => void)[]} on_nodes_marked_translatable_handlers
- */
-
 const TRANSLATED_ATTRS = ["placeholder", "title", "alt", "value"];
 const TRANSLATION_ATTRIBUTES_SELECTOR = TRANSLATED_ATTRS.map(
     (att) => `[${att}*="data-oe-translation-source-sha="]`
@@ -350,7 +346,6 @@ export class TranslationPlugin extends Plugin {
                 }
             }
         }
-        this.trigger("on_nodes_marked_translatable_handlers", this.editableEls);
     }
 
     parseTranslationEl(translationHtml) {
