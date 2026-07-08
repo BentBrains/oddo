@@ -20,7 +20,7 @@ export class GeneratePrinterData {
     }
 
     get config() {
-        return this.models["pos.config"].get(odoo.pos_config_id);
+        return this.order.config_id;
     }
 
     get currency() {
@@ -33,9 +33,9 @@ export class GeneratePrinterData {
 
     get commonExtraData() {
         return {
-            company_state_name: this.company.state_id?.name || "",
-            company_country_name: this.company.country_id?.name || "",
-            vat_label: this.company.country_id?.vat_label || "Tax ID",
+            company_state_name: this.company?.state_id?.name || "",
+            company_country_name: this.company?.country_id?.name || "",
+            vat_label: this.company?.country_id?.vat_label || "Tax ID",
         };
     }
 
@@ -258,7 +258,7 @@ export class GeneratePrinterData {
                 ...this.commonExtraData,
                 partner_vat_label: this.order.partner_id?.country_id?.vat_label || "Tax ID",
                 tips_configuration: useTips ? tipsConfiguration : false,
-                preset_datetime: this.order.presetDateTime,
+                preset_datetime: this.presetDateTime(this.order),
                 self_invoicing_url: `${baseUrl}/pos/ticket`,
                 prices: this.generateTaxData(),
                 cashier_name: this.order.getCashierName(),
@@ -287,7 +287,7 @@ export class GeneratePrinterData {
         return changes;
     }
 
-    generatePreparationChanges(orderChange, categoryIdsSet) {
+    generatePreparationChanges(orderChange, categoryIdsSet, opts = {}) {
         const isPartOfCombo = (line) =>
             line.combo_line_ids?.length ||
             line.combo_parent_uuid ||
@@ -304,11 +304,11 @@ export class GeneratePrinterData {
             return sequenceA - sequenceB;
         });
         orderChange.addedQuantity = [...comboChanges, ...normalChanges];
-        return filterChangeByCategories(categoryIdsSet, orderChange, this.models);
+        return filterChangeByCategories(categoryIdsSet, orderChange, this.models, opts);
     }
 
-    generatePreparationReceipts(orderChange, categoryIdsSet) {
-        const changes = this.generatePreparationChanges(orderChange, categoryIdsSet);
+    generatePreparationReceipts(orderChange, categoryIdsSet, opts = {}) {
+        const changes = this.generatePreparationChanges(orderChange, categoryIdsSet, opts);
         const receiptsData = [];
         if (changes.addedQuantity.length) {
             receiptsData.push(
@@ -354,19 +354,21 @@ export class GeneratePrinterData {
         let orderChange = override || order.getChanges({ cancelled: opts.cancelled });
         let reprint = false;
 
-        if (
-            !orderChange.addedQuantity.length &&
-            !orderChange.removedQuantity.length &&
-            !orderChange.noteUpdate.length &&
-            !orderChange.internal_note &&
-            !orderChange.general_customer_note &&
-            order.lastPrints.length
-        ) {
-            orderChange = [order.lastPrints.at(-1)];
-            reprint = true;
-        } else {
-            order.pushLastPrints(orderChange);
-            orderChange = [orderChange];
+        if (!opts.prepBarcode) {
+            if (
+                !orderChange.addedQuantity.length &&
+                !orderChange.removedQuantity.length &&
+                !orderChange.noteUpdate.length &&
+                !orderChange.internal_note &&
+                !orderChange.general_customer_note &&
+                order.lastPrints.length
+            ) {
+                orderChange = [order.lastPrints.at(-1)];
+                reprint = true;
+            } else {
+                order.pushLastPrints(orderChange);
+                orderChange = [orderChange];
+            }
         }
 
         if (reprint && opts.orderDone) {
@@ -376,14 +378,13 @@ export class GeneratePrinterData {
         const receipts = [];
         const changes = orderChange.filter(Boolean);
         for (const change of changes) {
-            const data = this.generatePreparationReceipts(change, categoryIdsSet);
-
+            const data = this.generatePreparationReceipts(change, categoryIdsSet, opts);
             for (const changeData of data) {
                 receipts.push({
                     changes: changeData,
                     order: order.raw,
                     config: this.config.raw,
-                    company: this.company.raw,
+                    company: this.company?.raw,
                     partner: order.partner_id ? order.partner_id.raw : false,
                     preset: order.preset_id ? order.preset_id.raw : false,
                     extra_data: {
@@ -393,7 +394,9 @@ export class GeneratePrinterData {
                         internal_note: getStrNotes(change.internal_note) || false,
                         general_customer_note: change.general_customer_note || false,
                         employee_name: order.employee_id?.name || order.user_id?.name || false,
-                        preset_time: order.presetDateTime || false,
+                        preset_time: this.presetDateTime(order) || false,
+                        // This is only used to generate a barcode on the preparation ticket.
+                        prepTicketBarcode: opts.prepBarcode || false,
                     },
                     conditions: {
                         module_pos_restaurant: this.config.module_pos_restaurant,
@@ -404,5 +407,13 @@ export class GeneratePrinterData {
         }
 
         return receipts;
+    }
+
+    presetDateTime(order) {
+        return order.preset_time?.isValid
+            ? order.preset_time.hasSame(order.date_order, "day")
+                ? order.formatDateOrTime("preset_time", "time")
+                : order.formatDateOrTime("preset_time")
+            : false;
     }
 }

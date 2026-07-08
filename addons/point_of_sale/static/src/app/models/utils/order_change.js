@@ -29,10 +29,32 @@ export const getStrNotes = (note) => {
     return "";
 };
 
-export const filterChangeByCategories = (categoryIdsSet, currentOrderChange, models) => {
+// Copy of the Product JS model method, since it isn't available when a receipt is requested from the kitchen.
+export const parentPosCategIds = (product) => {
+    const current = [];
+    const categories = product.pos_categ_ids;
+
+    const getParent = (categ) => {
+        const parentCat = categ.parent_id;
+
+        if (parentCat) {
+            current.push(parentCat.id);
+            getParent(parentCat);
+        }
+    };
+
+    for (const category of categories) {
+        current.push(category.id);
+        getParent(category);
+    }
+
+    return current;
+};
+
+export const filterChangeByCategories = (categoryIdsSet, currentOrderChange, models, opts = {}) => {
     const matchesCategories = (productId) => {
         const product = models["product.product"].get(productId);
-        const categoryIds = product.parentPosCategIds;
+        const categoryIds = parentPosCategIds(product);
         for (const categoryId of categoryIds) {
             if (categoryIdsSet.has(categoryId)) {
                 return true;
@@ -49,6 +71,14 @@ export const filterChangeByCategories = (categoryIdsSet, currentOrderChange, mod
                 : matchesCategories(change["product_id"])
         );
 
+    // Don't filter when printing from kitchen print all irrespective of categories
+    if (opts.prepBarcode) {
+        return {
+            addedQuantity: currentOrderChange["addedQuantity"],
+            removedQuantity: currentOrderChange["removedQuantity"],
+            noteUpdate: currentOrderChange["noteUpdate"],
+        };
+    }
     return {
         addedQuantity: filterChanges(currentOrderChange["addedQuantity"]),
         removedQuantity: filterChanges(currentOrderChange["removedQuantity"]),
