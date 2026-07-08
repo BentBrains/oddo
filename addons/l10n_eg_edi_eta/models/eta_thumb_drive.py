@@ -25,15 +25,12 @@ class L10n_Eg_EdiThumbDrive(models.Model):
         'You can only have one thumb drive per user per company!',
     )
 
-    def action_sign_invoices(self, invoice_ids):
+    def action_sign_invoices(self, invoice_json):
         self.ensure_one()
         sign_host = self._get_host()
 
-        to_sign_dict = dict()
-        for invoice_id in invoice_ids:
-            eta_invoice = json.loads(invoice_id.l10n_eg_eta_json_doc_file.content)['request']
-            signed_attrs = self._generate_signed_attrs__(eta_invoice, invoice_id.l10n_eg_signing_time)
-            to_sign_dict[invoice_id.id] = base64.b64encode(signed_attrs.dump()).decode()
+        # for invoice_id in invoice_ids:
+        signed_attrs = self._generate_signed_attrs(invoice_json, fields.DateTime.now())
 
         return {
             'type': 'ir.actions.client',
@@ -43,8 +40,8 @@ class L10n_Eg_EdiThumbDrive(models.Model):
                 'access_token': self.access_token,
                 'pin': self.pin,
                 'drive_id': self.id,
-                'invoices': json.dumps(to_sign_dict)
-            }
+                'invoice_json': json.dumps(signed_attrs),
+            },
         }
 
     def action_set_certificate_from_usb(self):
@@ -107,7 +104,7 @@ class L10n_Eg_EdiThumbDrive(models.Model):
                     canonical_str.append(self._serialize_for_signing(elem))
         return ''.join(canonical_str)
 
-    def _generate_signed_attrs__(self, eta_invoice, signing_time):
+    def _generate_signed_attrs(self, eta_invoice, signing_time):
         cert = x509.Certificate.load(self.certificate.content)
         data = hashlib.sha256(self._serialize_for_signing(eta_invoice).encode()).digest()
         return cms.CMSAttributes([
@@ -149,7 +146,7 @@ class L10n_Eg_EdiThumbDrive(models.Model):
             'signature_algorithm': algos.SignedDigestAlgorithm({
                 'algorithm': 'sha256_rsa'
             }),
-            'signed_attrs': self._generate_signed_attrs__(eta_invoice, signing_time)
+            'signed_attrs': self._generate_signed_attrs(eta_invoice, signing_time)
         }
         if signature:
             signer_info['signature'] = signature

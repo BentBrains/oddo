@@ -10,11 +10,10 @@ Integrates with the ETA portal to automatically send and sign the Invoices to th
     'category': 'account',
     'version': '0.2',
     'license': 'LGPL-3',
-    'depends': ['account_edi', 'l10n_eg'],
+    'depends': ['l10n_eg'],
     'icon': '/account/static/description/l10n.png',
     'countries': ['eg'],
     'data': [
-        'data/account_edi_data.xml',
         'data/l10n_eg_edi.activity.type.csv',
         'data/l10n_eg_edi.uom.code.csv',
         'data/uom.uom.csv',
