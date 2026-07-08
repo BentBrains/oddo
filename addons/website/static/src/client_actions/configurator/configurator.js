@@ -833,13 +833,13 @@ export class ApplyConfiguratorScreen extends Component {
         if (themeName !== undefined) {
             const selectedTypeName = WEBSITE_TYPES[this.state.selectedType]?.name;
             const typeModules = {
-                eCommerce: "website_sale",
+                ecommerce: "website_sale",
                 blog: "website_blog",
                 event: "website_event",
                 elearning: "website_slides",
             };
             const installStepDescriptions = {
-                eCommerce: _t("Installing eCommerce..."),
+                ecommerce: _t("Installing eCommerce..."),
                 blog: _t("Installing Blog..."),
                 event: _t("Installing Events..."),
                 elearning: _t("Installing eLearning..."),
