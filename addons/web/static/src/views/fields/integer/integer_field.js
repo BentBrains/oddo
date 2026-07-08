@@ -6,7 +6,7 @@ import { useInputField } from "../input_field_hook";
 import { standardFieldProps } from "../standard_field_props";
 import { useNumpadDecimal } from "../numpad_decimal_hook";
 
-import { Component, props, proxy, t } from "@odoo/owl";
+import { Component, props, proxy, signal, t } from "@odoo/owl";
 
 export const integerFieldProps = {
     ...standardFieldProps,
@@ -27,12 +27,12 @@ export class IntegerField extends Component {
         this.state = proxy({
             hasFocus: false,
         });
-        useInputField({
+        this.inputRef = useInputField({
             getValue: () => this.formattedValue,
-            refName: "numpadDecimal",
+            ref: signal.ref(),
             parse: (v) => parseInteger(v, { allowOperation: true }),
         });
-        useNumpadDecimal();
+        useNumpadDecimal(this.inputRef);
     }
 
     onFocusIn() {
