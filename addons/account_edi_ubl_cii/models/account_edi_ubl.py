@@ -2552,6 +2552,9 @@ class AccountEdiUBL(models.AbstractModel):
             ResPartner._import_retrieve_customer_from_name,
         ]
 
+    def _import_retrieve_customer_search_plan(self, collected_values):
+        return self._import_ubl_retrieve_customer_search_plan(collected_values)
+
     def _import_ubl_retrieve_customer(self, collected_values):
         self._import_retrieve_customer(collected_values)
 
@@ -2889,7 +2892,7 @@ class AccountEdiUBL(models.AbstractModel):
             # discount_amount = 250.0
             if not currency.is_zero(price_subtotal):
                 quantity = subtotal * price_quantity / (price_subtotal - price_discount_amount)
-                if quantity: #TODO check in CII
+                if quantity:  # TODO check in CII
                     price_unit = (subtotal / quantity) + (price_discount_amount / price_quantity)
                 else:
                     price_unit = price_amount

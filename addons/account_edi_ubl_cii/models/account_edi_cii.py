@@ -1,8 +1,17 @@
 from odoo import models, Command
-from odoo.tools import float_repr, formatLang, frozendict, html2plaintext
+from odoo.tools import formatLang, frozendict, html2plaintext
+from odoo.tools.misc import NON_BREAKING_SPACE
 from datetime import datetime
+from odoo.addons.account_edi_ubl_cii.models.account_edi_common import (
+    FloatFmt,
+)
 
 DEFAULT_CII_DATE_FORMAT = '%Y%m%d'
+
+PAYMENT_MEAN_CODES = {
+    'Payment to bank account': 42,
+    'SEPA direct debit': 59
+}
 
 
 class AccountEdiCii(models.AbstractModel):
@@ -10,150 +19,124 @@ class AccountEdiCii(models.AbstractModel):
     _inherit = 'account.edi.common'
     _description = "Base helpers for CII"
 
-    def _cii_format_date(self, dt):
-        """ Format the date in the CII standard. """
-        dt = dt or datetime.now()
-        return dt.strftime(DEFAULT_CII_DATE_FORMAT)
-
-    def _cii_format_monetary(self, number, decimal_places=2):
-        """ CII requires the monetary values to be rounded to 2 decimal values. """
-        return float_repr(number, decimal_places)
-
     # -------------------------------------------------------------------------
     # NEW EXPORT : helpers
     # -------------------------------------------------------------------------
 
-    def _cii_add_values_currency(self, vals, currency_id, company_currency_id):
-        vals['currency_id'] = currency_id
-        vals['company_currency_id'] = company_currency_id
+    def _cii_add_invoice_config_vals(self, vals):
+        invoice = vals['invoice']
+        vals['currency_id'] = invoice.currency_id
+        vals['company_currency'] = invoice.company_id.currency_id
+        vals['supplier'] = invoice.company_id.partner_id.commercial_partner_id
+        vals['customer'] = invoice.partner_id
+        vals['partner_shipping'] = invoice.partner_shipping_id or invoice.partner_id
+        vals['company'] = invoice.company_id
 
-    def _cii_add_values_supplier(self, vals, supplier):
-        vals['supplier'] = supplier
+        if invoice.is_purchase_document():
+            vals['supplier'], vals['customer'] = vals['customer'], vals['supplier']
+            vals['partner_shipping'] = vals['customer']
 
-    def _cii_add_values_customer(self, vals, customer):
-        vals['customer'] = customer
+        self._cii_add_values_delivery_date(vals, invoice.delivery_date or invoice.invoice_date)
 
-    def _cii_add_values_partner_shipping(self, vals, partner_shipping):
-        vals['partner_shipping'] = partner_shipping
+        vals['base_lines'], vals['tax_lines'] = invoice._get_rounded_base_and_tax_lines()
 
-    def _cii_add_values_use_company_currency(self, vals, use_company_currency):
-        vals['use_company_currency'] = use_company_currency
+        self._turn_price_unit_positive(vals)
+        self._cii_extract_cash_rounding_lines(vals)
+        self._cii_extract_early_pay_discount_lines(vals)
 
-    def _cii_add_values_fixed_taxes_as_allowance_charges(self, vals, fixed_taxes_as_allowance_charges):
-        vals['fixed_taxes_as_allowance_charges'] = fixed_taxes_as_allowance_charges
-
-    def _cii_add_values_intracom_delivery(self, vals, intracom_delivery):
-        vals['intracom_delivery'] = intracom_delivery
-
-    def _cii_add_values_buyer_reference(self, vals, buyer_reference):
-        vals['buyer_reference'] = buyer_reference
-
-    def _cii_add_values_seller_and_buyer_siret(self, vals, seller_siret, buyer_siret):
-        vals['seller_specified_legal_organization'] = seller_siret
-        vals['buyer_specified_legal_organization'] = buyer_siret
-
-    def _cii_add_values_seller_and_buyer_vat(self, vals, seller_vat, buyer_vat):
-        vals['seller_tax_registration'] = seller_vat
-        vals['buyer_tax_registration'] = buyer_vat
-
-    def _cii_add_values_purchase_order_reference(self, vals, purchase_order_reference):
-        vals['purchase_order_reference'] = purchase_order_reference
-
-    def _cii_add_values_contract_reference(self, vals, contract_reference):
-        vals['contract_reference'] = contract_reference
+        AccountTax = self.env['account.tax']
+        AccountTax._round_raw_total_excluded(vals['base_lines'], invoice.company_id)
+        AccountTax._add_and_round_raw_gross_total_excluded_and_discount(vals['base_lines'], invoice.company_id)
+        AccountTax._round_raw_gross_total_excluded_and_discount(vals['base_lines'], invoice.company_id)
 
     def _cii_add_values_delivery_date(self, vals, delivery_date):
         vals['delivery_date'] = delivery_date
-
-    def _cii_add_values_gln(self, vals, gln):
-        vals['gln'] = gln
-
-    def _cii_add_values_payment_means_code(self, vals, payment_means_code):
-        vals['payment_means_code'] = payment_means_code
 
     def _cii_add_values_billing_dates(self, vals, start_date, end_date):
         vals['billing_start_date'] = start_date
         vals['billing_end_date'] = end_date
 
-    def _cii_add_values_invoice_base_lines(self, vals):
-        invoice = vals['invoice']
-        vals['base_lines'], _tax_lines = invoice._get_rounded_base_and_tax_lines()
+    def _cii_get_default_tax_grouping_key(self, base_line, tax_data, vals, currency):
+        """ Give the values about the tax category for a given tax.
 
-    def _cii_add_values_invoice_currency(self, vals):
-        vals['currency_suffix'] = '' if vals['use_company_currency'] else '_currency'
-        currency = vals['company_currency_id'] if vals['use_company_currency'] else vals['currency_id']
-        vals['currency_dp'] = self._get_currency_decimal_places(currency)
-        vals['currency_name'] = currency.name
-
-    def _cii_add_values_invoice_tax_grouping_function(self, vals):
-        # Add the grouping function for the tax totals
+        :param base_line:   A base line (see '_prepare_base_line_for_taxes_computation').
+        :param tax_data:    One of the tax data in base_line['tax_details']['taxes_data'].
+        :param vals:        Some custom data.
+        :param currency:    The currency for which the grouping key is expressed.
+        :return:            A dictionary that could be used as a grouping key for the taxes helpers.
+        """
         customer = vals['customer']
         supplier = vals['supplier']
-
-        def tax_grouping_function(base_line, tax_data):
-            tax = tax_data and tax_data['tax']
-            if not tax:
-                return None
-            grouping_key = {
-                **self._get_tax_unece_codes(customer, supplier, tax),
-                # **self._get_tax_exemption_reason(customer, supplier, tax),
-                'amount': tax.amount,
-                'amount_type': tax.amount_type,
-            }
-            # If the tax is fixed, we want to have one group per tax
-            # s.t. when the invoice is imported, we can try to guess the fixed taxes
-            if tax and tax.amount_type == 'fixed':
-                grouping_key['tax_name'] = tax.name
-            return grouping_key
-
-        vals['tax_grouping_function'] = tax_grouping_function
-
-    def _cii_setup_base_lines(self, vals):
-        """
-        Prepares the base_lines:
-            * Ensures the price_unit s always positive
-            * Turns fixed taxes into allowance or charge and updates the totals accordingly
-            * Retrieves the one main tax (in factur-x, only one tax per line, excepted the fixed ones)
-            * Retrieves the cash rounding lines
-            * Retrieves the early payment discount lines
-
-        :param vals: Some custom data
-        """
-        base_lines = vals['base_lines']
-
-        for base_line in base_lines:
-
-            self._cii_turn_price_unit_positive(base_line)
-
-            base_line['allowance_charge_vals_list'] = allowance_charge_vals_list = []
-            base_line['main_tax'] = main_tax = []
-            tax_details = base_line['tax_details']
-            taxes_data = tax_details['taxes_data']
-            for tax_data in taxes_data:
+        if tax_data and (
+            tax_data['tax'].amount_type != 'percent'
+            or self._cii_is_recycling_contribution_tax(tax_data)
+            or self._cii_is_excise_tax(tax_data)
+        ):
+            return
+        else:
+            if tax_data:
                 tax = tax_data['tax']
-                # Fixed taxes as allowance and charges
-                if tax and tax.amount_type == 'fixed':
-                    allowance_charge_vals_list.append({'tax_data': tax_data})
-                    for currency_suffix in ['', '_currency']:
-                        tax_details[f'raw_total_excluded{currency_suffix}'] += tax_data[f'raw_tax_amount{currency_suffix}']
-                        tax_details[f'total_excluded{currency_suffix}'] += tax_data[f'tax_amount{currency_suffix}']
-                elif tax:
-                    main_tax.append(tax_data)
+                tax_category_code = self._get_tax_category_code(customer.commercial_partner_id, supplier, tax)
+                if tax_category_code == 'O':
+                    percent = None
+                else:
+                    percent = tax.amount if not tax.has_negative_factor else 0.0
+                return {
+                    'tax_category_code': tax_category_code,
+                    **self.with_context(tax_exemption_reason_invoice=vals['invoice'])._get_tax_exemption_reason(customer.commercial_partner_id, supplier, tax),
+                    'percent': percent,
+                    'scheme_id': "VAT",
+                    'is_withholding': tax.amount < 0.0,
+                    'currency': currency,
+                }
+            else:
+                return {
+                    'tax_category_code': self._get_tax_category_code(customer.commercial_partner_id, supplier, self.env['account.tax']),
+                    **self._get_tax_exemption_reason(customer.commercial_partner_id, supplier, self.env['account.tax']),
+                    'percent': 0.0,
+                    'scheme_id': "VAT",
+                    'is_withholding': False,
+                    'currency': currency,
+                }
 
-        self._cii_extract_cash_rounding_lines(vals)
-        self._cii_extract_early_pay_discount_lines(vals)
+    def _cii_get_default_applicable_trade_tax_grouping_key(self, base_line, tax_data, vals, currency):
+        """ Give the grouping key when computing taxes for
+        IncludedSupplyChainTradeLineItem -> SpecifiedLineTradeSettlement -> ApplicableTradeTax.
 
-    def _cii_turn_price_unit_positive(self, base_line):
+        :param base_line:   A base line (see '_prepare_base_line_for_taxes_computation').
+        :param tax_data:    One of the tax data in base_line['tax_details']['taxes_data'].
+        :param vals:        Some custom data.
+        :param currency:    The currency for which the grouping key is expressed.
+        :return:            A dictionary that could be used as a grouping key for the taxes helpers.
         """
-        Turn the unit_price positive and the quantity negative of the base_line when negative unit_price.
-        [BR-27]-The Item net price (BT-146) shall NOT be negative.
-        [BR-28]-The Item gross price (BT-148) shall NOT be negative.
+        tax_grouping_key = self._cii_get_default_tax_grouping_key(base_line, tax_data, vals, currency)
+        if not tax_grouping_key or tax_grouping_key['is_withholding']:
+            return
+        return tax_grouping_key
 
-        :param base_line: The base line of the item.
+    def _cii_is_recycling_contribution_tax(self, tax_data):  # TODO check if we can move it to common
+        """ Indicate if the 'tax_data' passed as parameter is a recycling contribution tax.
+
+        :param tax_data:    One of the tax data in base_line['tax_details']['taxes_data'].
+        :return:            True if tax_data['tax'] is a recycling contribution tax, False otherwise.
         """
-        if base_line['price_unit'] < 0.0:
-            base_line['quantity'] *= -1
-            base_line['price_unit'] *= -1
+        if not tax_data:
+            return False
+
+        tax = tax_data['tax']
+        return tax.amount_type == 'fixed' and tax.include_base_amount
+
+    def _cii_is_excise_tax(self, tax_data):  # TODO check if we can move it to common
+        """ Indicate if the 'tax_data' passed as parameter is an excise tax.
+
+        :param tax_data:    One of the tax data in base_line['tax_details']['taxes_data'].
+        :return:            True if tax_data['tax'] is an excise tax, False otherwise.
+        """
+        if not tax_data:
+            return False
+
+        tax = tax_data['tax']
+        return tax.amount_type == 'code' and tax.include_base_amount
 
     def _cii_extract_cash_rounding_lines(self, vals):
         """
@@ -175,845 +158,621 @@ class AccountEdiCii(models.AbstractModel):
         vals['base_lines'] = [base_line for base_line in base_lines if base_line['special_type'] != 'early_payment']
         vals['early_payment_discount_lines'] = [base_line for base_line in base_lines if base_line['special_type'] == 'early_payment']
 
-    def _cii_add_values_invoice_tax_details(self, vals):
-        base_lines_aggregated_tax_details = self.env['account.tax']._aggregate_base_lines_tax_details(vals['base_lines'], vals['tax_grouping_function'])
-        aggregated_tax_details = self.env['account.tax']._aggregate_base_lines_aggregated_values(base_lines_aggregated_tax_details)
-        vals['tax_details'] = {}
-        for grouping_key, values in aggregated_tax_details.items():
-            if grouping_key and grouping_key['amount_type'] != 'fixed':
-                vals['tax_details'][grouping_key] = values
-
-            if grouping_key and grouping_key['tax_category_code'] == 'K':
-                vals['intracom_delivery'] = True
-
-    def _cii_add_values_total_amount(self, vals):
-        for currency_suffix in ['', '_currency']:
-            # Total base amount
-            vals[f'line_total_amount{currency_suffix}'] = sum(
-                tax_data[f'base_amount{currency_suffix}']
-                for _grouping_key, tax_data in vals['tax_details'].items()
-            )
-            # Total tax amount
-            vals[f'tax_total_amount{currency_suffix}'] = sum(
-                tax_data[f'tax_amount{currency_suffix}']
-                for _grouping_key, tax_data in vals['tax_details'].items()
-            )
-            # Cash rounding for 'add_invoice_line' cash rounding strategy
-            vals[f'cash_rounding_base_amount{currency_suffix}'] = sum(
-                base_line['tax_details'][f'total_excluded{currency_suffix}']
-                for base_line in vals.setdefault('cash_rounding_base_lines', [])
-            )
-            # Total grand amount
-            vals[f'grand_total_amount{currency_suffix}'] = (
-                    vals[f'line_total_amount{currency_suffix}'] +
-                    vals[f'tax_total_amount{currency_suffix}'] +
-                    vals[f'cash_rounding_base_amount{currency_suffix}']
-            )
-            # Prepaid amount
-            vals[f'total_prepaid_amount{currency_suffix}'] = (
-                vals[f'grand_total_amount{currency_suffix}'] -
-                vals['invoice'].amount_residual
-            )
-            # Due payable amount
-            vals[f'due_payable_amount{currency_suffix}'] = (
-                vals[f'grand_total_amount{currency_suffix}'] -
-                vals[f'total_prepaid_amount{currency_suffix}']
-            )
-
     # ----------------------------------------------------------------------------
     # EXPORT : build nodes
     # ----------------------------------------------------------------------------
 
-    def _cii_add_exchanged_document_context(self, vals):
+    def _cii_add_exchanged_document_context_node(self, vals):
         vals['document_node']['rsm:ExchangedDocumentContext'] = {
             'ram:GuidelineSpecifiedDocumentContextParameter': {
                 'ram:ID': {'_text': "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended"},
             }
         }
 
-    def _cii_add_date_time_string_node(self, vals):
-        vals['date_time_node']['udt:DateTimeString'] = {
-                '_text': self._cii_format_date(vals['date']),
-                'format': "102",
-        }
-
     def _cii_add_exchanged_document_node(self, vals):
-        node = vals['document_node']['rsm:ExchangedDocument'] = {}
-        sub_vals = {
-            **vals,
-            'exchanged_document_node': node,
-        }
-        self._cii_add_exchanged_document_id_node(sub_vals)
-        self._cii_add_exchanged_document_type_code_node(sub_vals)
-        self._cii_add_exchanged_document_issue_date_time_node(sub_vals)
-        self._cii_add_exchanged_document_included_note_node(sub_vals)
-
-    def _cii_add_exchanged_document_id_node(self, vals):
         invoice = vals['invoice']
-        vals['exchanged_document_node']['ram:ID'] = {
-            '_text': invoice.name,
+        vals['document_node']['rsm:ExchangedDocument'] = {
+            'ram:ID': {'_text': invoice.name},
+            'ram:TypeCode': {'_text': '380' if invoice.move_type == 'out_invoice' else '381'},
+            'ram:IssueDateTime': self._cii_get_date_time_string_node(vals, invoice.invoice_date),
+            'ram:IncludedNote': {
+                'ram:Content': self._cii_get_included_note_content(vals),
+            },
         }
 
-    def _cii_add_exchanged_document_type_code_node(self, vals):
+    def _cii_get_date_time_string_node(self, vals, date):
+        return {
+            'udt:DateTimeString': {
+                '_text': date.strftime(DEFAULT_CII_DATE_FORMAT),
+                'format': "102",
+            }
+        }
+
+    def _cii_get_included_note_content(self, vals):
         invoice = vals['invoice']
-        vals['exchanged_document_node']['ram:TypeCode'] = {
-            '_text': '380' if invoice.move_type == 'out_invoice' else '381',
+        notes = []
+
+        # WithholdingTaxTotal is not allowed.
+        # Instead, withholding tax amounts are reported as a PrepaidAmount.
+        AccountTax = self.env['account.tax']
+        base_lines = vals['base_lines']
+        currency = vals['currency_id']
+
+        def grouping_function(base_line, tax_data):
+            if not tax_data:
+                return
+            tax_grouping_key = self._cii_get_default_tax_grouping_key(base_line, tax_data, vals, currency)
+            if not tax_grouping_key:
+                return
+            return tax_grouping_key['is_withholding']
+
+        base_lines_aggregated_values = AccountTax._aggregate_base_lines_tax_details(base_lines, grouping_function)
+        values_per_grouping_key = AccountTax._aggregate_base_lines_aggregated_values(base_lines_aggregated_values)
+        vals['tax_withholding_amount'] = 0.0
+        for grouping_key, values in values_per_grouping_key.items():
+            if not grouping_key:
+                continue
+
+            tax_amount = values['tax_amount_currency']
+            vals['tax_withholding_amount'] -= tax_amount
+
+        if not currency.is_zero(vals['tax_withholding_amount']):
+            notes.append(self.env._(
+                "The prepaid amount of %s corresponds to the withholding tax applied.",
+                formatLang(self.env, vals['tax_withholding_amount'], currency_obj=currency).replace(NON_BREAKING_SPACE, ''),
+            ))
+
+        terms_and_condition = html2plaintext(invoice.narration) if invoice.narration else None
+        if terms_and_condition:
+            notes.append(terms_and_condition)
+
+        return {'_text': ' '.join(notes) if notes else None}
+
+    def _cii_add_supply_chain_trade_transaction_node(self, vals):
+        vals['document_node']['rsm:SupplyChainTradeTransaction'] = {
+            'ram:IncludedSupplyChainTradeLineItem': self._cii_get_included_supply_chain_trade_line_item_nodes(vals),
+            'ram:ApplicableHeaderTradeAgreement': self._cii_get_applicable_header_trade_agreement_node(vals),
+            'ram:ApplicableHeaderTradeDelivery': self._cii_get_applicable_header_trade_delivery_node(vals),
+            'ram:ApplicableHeaderTradeSettlement': self._cii_get_applicable_header_trade_settlement_node(vals),
         }
 
-    def _cii_add_exchanged_document_issue_date_time_node(self, vals):
-        invoice = vals['invoice']
-        node = vals['exchanged_document_node']['ram:IssueDateTime'] = {}
-        sub_vals = {
-            **vals,
-            'date_time_node': node,
-            'date': invoice.invoice_date,
-        }
-        self._cii_add_date_time_string_node(sub_vals)
-
-    def _cii_add_exchanged_document_included_note_node(self, vals):
-        invoice = vals['invoice']
-        vals['exchanged_document_node']['ram:IncludedNote'] = {
-            'ram:Content': {'_text': html2plaintext(invoice.narration) if invoice.narration else ""},
-        }
-
-    def _cii_add_line_item_nodes(self, vals):
-        node = vals['supply_chain_node']['ram:IncludedSupplyChainTradeLineItem'] = []
+    def _cii_get_included_supply_chain_trade_line_item_nodes(self, vals):
+        nodes = []
         for idx, base_line in enumerate(vals['base_lines']):
-            line_vals = {
-                **vals,
-                'line_idx': idx + 1,
-                'base_line': base_line,
-                'line_node': {},
+            nodes.append(self._cii_get_included_supply_chain_trade_line_item_node(vals, idx + 1, base_line))
+        return nodes
+
+    def _cii_get_included_supply_chain_trade_line_item_node(self, vals, line_idx, base_line):
+        return {
+            'ram:AssociatedDocumentLineDocument': {
+                'ram:LineID': {'_text': line_idx},
+            },
+            'ram:SpecifiedTradeProduct': self._cii_get_line_specified_trade_product_node(vals, base_line),
+            'ram:SpecifiedLineTradeAgreement': {
+                'ram:GrossPriceProductTradePrice': self._cii_get_gross_price_product_trade_price_node(vals, base_line),
+                'ram:NetPriceProductTradePrice': self._cii_get_net_price_product_trade_price_node(vals, base_line),
+            },
+            'ram:SpecifiedLineTradeDelivery': {
+                'ram:BilledQuantity': {
+                    'unitCode': self._get_uom_unece_code(base_line['product_uom_id']),
+                    '_text': base_line['quantity'],
+                },
+            },
+            'ram:SpecifiedLineTradeSettlement': self._cii_get_specified_line_trade_settlement_node(vals, base_line),
+        }
+
+    def _cii_get_line_specified_trade_product_node(self, vals, base_line):
+        product = base_line['product_id']
+        return {
+            'ram:GlobalID': {
+                '_text': product.barcode,
+                'schemeID': "0160",
+            } if product.barcode else None,
+            'ram:SellerAssignedID': {'_text': product.default_code} if product.default_code else None,
+            'ram:Name': {'_text': base_line['name']},
+            'ram:Description': {
+                '_text': html2plaintext(product.description),
+            } if product.description else None,
+        }
+
+    def _cii_get_gross_price_product_trade_price_node(self, vals, base_line):
+        return {
+            'ram:ChargeAmount': {'_text': FloatFmt(base_line['tax_details']['raw_gross_price_unit_currency'], max_dp=2)},
+            'ram:AppliedTradeAllowanceCharge': self._cii_get_applied_trade_allowance_charge_node(vals, base_line) if base_line.get('discount') else None,
+        }
+
+    def _cii_get_applied_trade_allowance_charge_node(self, vals, base_line):
+        discount_percentage = base_line['discount'] / 100.0
+        return {
+            'ram:ChargeIndicator': {
+                'udt:Indicator': {'_text': 'false'},
+            },
+            'ram:ActualAmount': {
+                '_text': FloatFmt(vals['currency_id'].round(base_line['tax_details']['raw_gross_price_unit_currency'] * discount_percentage), max_dp=2),
             }
-            self._cii_add_line_item_node(line_vals)
-            node.append(line_vals['line_node'])
+        }
 
-    def _cii_add_line_item_node(self, vals):
-        self._cii_add_invoice_line_vals(vals)
+    def _cii_get_net_price_product_trade_price_node(self, vals, base_line):
+        return {
+            'ram:ChargeAmount': {
+                '_text': FloatFmt(base_line['tax_details']['raw_total_excluded_currency'] / base_line['quantity'], max_dp=2),
+            }
+        }
 
-        self._cii_add_line_id_node(vals)
-        self._cii_add_line_product_node(vals)
-        self._cii_add_specified_line_trade_agreement_node(vals)
-        self._cii_add_specified_line_trade_delivery_node(vals)
-        self._add_line_trade_settlement_node(vals)
+    def _cii_get_specified_line_trade_settlement_node(self, vals, base_line):
+        return {
+            'ram:ApplicableTradeTax': self._cii_get_line_applicable_trade_tax_nodes(vals, base_line),
+            'ram:BillingSpecifiedPeriod': {
+                'ram:StartDateTime': self._cii_get_date_time_string_node(vals, base_line['deferred_start_date']) if base_line.get('deferred_start_date') else None,
+                'ram:EndDateTime': self._cii_get_date_time_string_node(vals, base_line['deferred_end_date']) if base_line.get('deferred_end_date') else None,
+            },
+            'ram:SpecifiedTradeAllowanceCharge': self._cii_get_specified_line_trade_allowance_charge_nodes(vals, base_line),
+            'ram:SpecifiedTradeSettlementLineMonetarySummation': self._cii_get_specified_trade_settlement_line_monetary_summation_node(vals, base_line),
+        }
 
-    def _cii_add_invoice_line_vals(self, vals):
+    def _cii_get_line_applicable_trade_tax_nodes(self, vals, base_line):
+        tax_nodes = []
+        aggregated_values = self.env['account.tax']._aggregate_base_line_tax_details(
+            base_line=base_line,
+            grouping_function=lambda base_line, tax_data: self._cii_get_default_applicable_trade_tax_grouping_key(
+                base_line=base_line,
+                tax_data=tax_data,
+                vals=vals,
+                currency=vals['currency_id'],
+            ),
+        )
+        for grouping_key, values in aggregated_values.items():
+            if not grouping_key:
+                continue
+            tax_nodes.append(self._cii_get_line_applicable_trade_tax_node(vals, {
+                'tax_category_code': grouping_key['tax_category_code'],
+                'rate_applicable_percent': grouping_key['percent'],
+            }))
+        return tax_nodes
+
+    def _cii_get_line_applicable_trade_tax_node(self, vals, trade_tax_values):
+        return {
+            'ram:TypeCode': {'_text': "VAT"},
+            'ram:CategoryCode': {'_text': trade_tax_values['tax_category_code']},
+            'ram:RateApplicablePercent': {'_text': trade_tax_values['rate_applicable_percent']},
+        }
+
+    def _cii_get_specified_line_trade_allowance_charge_nodes(self, vals, base_line):
+        nodes = vals['line_trade_allowance_charge_nodes'] = []
+        sub_vals = {
+            **vals,
+            'allowance_charge_node': nodes,
+            'base_line': base_line,
+        }
+        # Recycling contribution taxes.
+        self._cii_add_line_allowance_charge_nodes_for_recycling_contribution_taxes(sub_vals)
+        # Excise taxes.
+        self._cii_add_line_allowance_charge_nodes_for_excise_taxes(sub_vals)
+        return nodes
+
+    def _cii_add_line_allowance_charge_nodes_for_recycling_contribution_taxes(self, vals):
         base_line = vals['base_line']
-        move_line = base_line['record']
-        company_currency = vals['company_currency_id']
-        invoice_currency = base_line['currency_id']
-        tax = base_line['main_tax'][0]['tax'] if base_line['main_tax'] else None
+        currency = base_line['currency_id']
 
-        gross_charge_amount_currency = invoice_currency.round(base_line['price_unit'])
-        if tax and tax.price_include:
-            gross_charge_amount_currency = invoice_currency.round(base_line['price_unit'] / (1 + (tax.amount / 100)))
-            for allowance_charge in base_line['allowance_charge_vals_list']:
-                gross_charge_amount_currency -= invoice_currency.round(allowance_charge['tax_data']['tax_amount_currency'] / base_line['quantity'])
-        gross_charge_amount = company_currency.round(gross_charge_amount_currency / base_line['rate'])
+        allowance_charges_nodes = vals['allowance_charge_node']
+        for tax_data in base_line['tax_details']['taxes_data']:
+            if not self._cii_is_recycling_contribution_tax(tax_data):
+                continue
 
-        discount_data = None
-        if base_line.get('discount'):
-            discount_percentage = base_line['discount'] / 100.0
-            discount_data = {
-                'charge_indicator': 'false',
-                'actual_amount_currency': invoice_currency.round(gross_charge_amount_currency * discount_percentage),
-                'actual_amount': company_currency.round(gross_charge_amount * discount_percentage),
-            }
+            allowance_charges_nodes.append(self._cii_get_line_allowance_charge_recycling_contribution_node(vals, {
+                'tax': tax_data['tax'],
+                'is_charge': tax_data['tax_amount'] * tax_data['base_amount'] > 0.0,
+                'amount': tax_data['tax_amount_currency'],
+                'currency': currency,
+            }))
 
-        net_charge_amount_currency = gross_charge_amount_currency - (discount_data or {}).get('actual_amount_currency', 0.0)
-        net_charge_amount = gross_charge_amount - (discount_data or {}).get('actual_amount', 0.0)
+    def _cii_get_line_allowance_charge_recycling_contribution_node(self, vals, recycling_contribution_values):
+        currency = recycling_contribution_values['currency']
+        amount = recycling_contribution_values['amount']
+        tax = recycling_contribution_values['tax']
+        if 'bebat' in tax.name.lower():
+            charge_reason_code = 'CAV'
+        else:
+            charge_reason_code = 'AEO'
+        is_charge = recycling_contribution_values['is_charge']
+        return {
+            'ram:ChargeIndicator': {
+                'udt:Indicator': {'_text': 'true' if is_charge else 'false'},
+            },
+            'ram:ReasonCode': {'_text': charge_reason_code if is_charge else '100'},
+            'ram:Reason': {'_text': tax.name},
+            'ram:ActualAmount': {
+                '_text': FloatFmt(amount, max_dp=currency.decimal_places),
+            },
+        }
 
-        vals.update({
-            'gross_charge_amount_currency': gross_charge_amount_currency,
-            'gross_charge_amount': gross_charge_amount,
-            'discount': discount_data,
-            'net_charge_amount_currency': net_charge_amount_currency,
-            'net_charge_amount': net_charge_amount,
-            'deferred_start_date': move_line.deferred_start_date,
-            'deferred_end_date': move_line.deferred_end_date,
+    def _cii_add_line_allowance_charge_nodes_for_excise_taxes(self, vals):
+        base_line = vals['base_line']
+        currency = base_line['currency_id']
+
+        allowance_charges_nodes = vals['allowance_charge_node']
+        for tax_data in base_line['tax_details']['taxes_data']:
+            if not self._cii_is_excise_tax(tax_data):
+                continue
+
+            allowance_charges_nodes.append(self._cii_get_line_allowance_charge_excise_node(vals, {
+                'tax': tax_data['tax'],
+                'is_charge': tax_data['tax_amount'] > 0.0,
+                'amount': tax_data['tax_amount_currency'],
+                'currency': currency,
+            }))
+
+    def _cii_get_line_allowance_charge_excise_node(self, vals, excise_values):
+        currency = excise_values['currency']
+        amount = excise_values['amount']
+        tax = excise_values['tax']
+        is_charge = excise_values['is_charge']
+        return {
+            'ram:ChargeIndicator': {
+                'udt:Indicator': {'_text': 'true' if is_charge else 'false'},
+            },
+            'ram:Reason': {'_text': tax.name},
+            'ram:ActualAmount': {
+                '_text': FloatFmt(abs(amount), max_dp=currency.decimal_places),
+            },
+        }
+
+    def _cii_get_specified_trade_settlement_line_monetary_summation_node(self, vals, base_line):
+        currency = vals['currency_id']
+        tax_details = base_line['tax_details']
+
+        total_excluded = currency.round(tax_details['raw_total_excluded_currency'])
+        for allowance_charge_node in vals['line_trade_allowance_charge_nodes']:
+            sign = 1 if allowance_charge_node['ram:ChargeIndicator']['udt:Indicator']['_text'] == 'true' else -1
+            total_excluded += sign * allowance_charge_node['ram:ActualAmount']['_text']
+        return {
+            'ram:LineTotalAmount': {'_text': FloatFmt(total_excluded, max_dp=2)},
+        }
+
+    def _cii_get_applicable_header_trade_agreement_node(self, vals):
+        invoice = vals['invoice']
+        return {
+            'ram:BuyerReference': {'_text': invoice.buyer_reference
+                if 'buyer_reference' in invoice._fields and invoice.buyer_reference
+                else invoice.commercial_partner_id.ref,
+            },
+            'ram:SellerTradeParty': self._cii_get_seller_trade_party_node(vals),
+            'ram:BuyerTradeParty': self._cii_get_buyer_trade_party_node(vals),
+            'ram:BuyerOrderReferencedDocument': {
+                'ram:IssuerAssignedID': {'_text': invoice.purchase_order_reference
+                    if 'purchase_order_reference' in invoice._fields and invoice.purchase_order_reference
+                    else invoice.ref or invoice.name
+                },
+            },
+            'ram:ContractReferencedDocument': {
+                'ram:IssuerAssignedID': {'_text': invoice.contract_reference
+                    if 'contract_reference' in invoice._fields and invoice.contract_reference
+                    else ''
+                },
+            },
+        }
+
+    def _cii_get_seller_trade_party_node(self, vals):
+        invoice = vals['invoice']
+        supplier = vals['supplier']
+        siret = invoice.company_id.siret \
+            if 'siret' in invoice.company_id._fields and invoice.company_id.siret \
+            else invoice.company_id.company_registry
+        supplier_vat = invoice.fiscal_position_id.foreign_vat or invoice.company_id.vat
+        return self._cii_get_partner_trade_party_node(vals, {
+            'gln': False,
+            'name': supplier.name,
+            'partner_specified_legal_organization': siret,
+            'contact_values': {
+                'name': supplier.name,
+                'phone': supplier.phone or supplier.mobile,
+                'email': supplier.email,
+            },
+            'address_values': {
+                'postcode': supplier.zip,
+                'line_one': supplier.street,
+                'line_two': supplier.street2,
+                'city': supplier.city,
+                'country_code': supplier.country_id.code,
+            },
+            'peppol_eas': supplier.peppol_eas,
+            'peppol_endpoint': supplier.peppol_endpoint,
+            'partner_tax_registration': supplier_vat,
         })
 
-    def _cii_add_line_id_node(self, vals):
-        vals['line_node']['ram:AssociatedDocumentLineDocument'] = {
-            'ram:LineID': {'_text': vals['line_idx']},
-        }
-
-    def _cii_add_line_product_node(self, vals):
-        node = vals['line_node']['ram:SpecifiedTradeProduct'] = {}
-        sub_vals = {
-            **vals,
-            'product': vals['base_line']['product_id'],
-            'product_name': vals['base_line']['name'],
-            'product_node': node,
-        }
-        self._cii_add_line_product_global_id_node(sub_vals)
-        self._cii_add_line_product_seller_assigned_id_node(sub_vals)
-        self._cii_add_line_product_name_node(sub_vals)
-        self._cii_add_line_product_description_node(sub_vals)
-
-    def _cii_add_line_product_global_id_node(self, vals):
-        if vals['product'].barcode:
-            vals['product_node']['ram:GlobalID'] = {
-                '_text': vals['product'].barcode,
-                'schemeID': "0160",
-            }
-
-    def _cii_add_line_product_seller_assigned_id_node(self, vals):
-        if vals['product'].default_code:
-            vals['product_node']['ram:SellerAssignedID'] = {
-                '_text': vals['product'].default_code,
-            }
-
-    def _cii_add_line_product_name_node(self, vals):
-        vals['product_node']['ram:Name'] = {
-            '_text': vals['product_name'],
-        }
-
-    def _cii_add_line_product_description_node(self, vals):
-        if vals['product'].description:
-            vals['product_node']['ram:Description'] = {
-                '_text': html2plaintext(vals['product'].description),
-            }
-
-    def _cii_add_specified_line_trade_agreement_node(self, vals):
-        node = vals['line_node']['ram:SpecifiedLineTradeAgreement'] = {}
-        sub_vals = {
-            **vals,
-            'line_trade_agreement_node': node,
-        }
-        self._cii_add_gross_price_product_node(sub_vals)
-        self._cii_add_net_price_product_node(sub_vals)
-
-    def _cii_add_gross_price_product_node(self, vals):
-        node = vals['line_trade_agreement_node']['ram:GrossPriceProductTradePrice'] = {}
-        currency_suffix = vals['currency_suffix']
-        sub_vals = {
-            **vals,
-            'trade_price_node': node,
-            'charge_amount': vals[f'gross_charge_amount{currency_suffix}'],
-        }
-        self._cii_add_charge_amount_node(sub_vals)
-        self._cii_add_applied_trade_allowance_charge_node(sub_vals)
-
-    def _cii_add_charge_amount_node(self, vals):
-        vals['trade_price_node']['ram:ChargeAmount'] = {
-            '_text': self._cii_format_monetary(vals['charge_amount'], 2),
-        }
-
-    def _cii_add_applied_trade_allowance_charge_node(self, vals):
-        if vals['discount']:
-            node = vals['trade_price_node']['ram:AppliedTradeAllowanceCharge'] = {}
-            currency_suffix = vals['currency_suffix']
-            sub_vals = {
-                **vals,
-                'indicator': vals['discount']['charge_indicator'],
-                'actual_amount': vals['discount'][f'actual_amount{currency_suffix}'],
-                'allowance_charge_node': node,
-            }
-            self._cii_add_allowance_charge_charge_indicator_node(sub_vals)
-            self._cii_add_allowance_charge_actual_amount_node(sub_vals)
-
-    def _cii_add_allowance_charge_charge_indicator_node(self, vals):
-        vals['allowance_charge_node']['ram:ChargeIndicator'] = {
-            'udt:Indicator': {
-                '_text': vals['indicator'],
-            },
-        }
-
-    def _cii_add_allowance_charge_actual_amount_node(self, vals):
-        vals['allowance_charge_node']['ram:ActualAmount'] = {
-            '_text': self._cii_format_monetary(vals['actual_amount'], 2),
-        }
-
-    def _cii_add_net_price_product_node(self, vals):
-        node = vals['line_trade_agreement_node']['ram:NetPriceProductTradePrice'] = {}
-        currency_suffix = vals['currency_suffix']
-        sub_vals = {
-            **vals,
-            'trade_price_node': node,
-            'charge_amount': vals[f'net_charge_amount{currency_suffix}'],
-        }
-        self._cii_add_charge_amount_node(sub_vals)
-
-    def _cii_add_specified_line_trade_delivery_node(self, vals):
-        vals['line_node']['ram:SpecifiedLineTradeDelivery'] = {
-            'ram:BilledQuantity': {
-                'unitCode': self._get_uom_unece_code(vals['base_line']['product_uom_id']),
-                '_text': vals['base_line']['quantity'],
-            },
-        }
-
-    def _add_line_trade_settlement_node(self, vals):
-        node = vals['line_node']['ram:SpecifiedLineTradeSettlement'] = {}
-        sub_vals = {
-            **vals,
-            'line_trade_settlement_node': node,
-        }
-        self._cii_add_line_applicable_trade_tax_node(sub_vals)
-        self._cii_add_line_billing_specified_period_node(sub_vals)
-        self._cii_add_line_specified_trade_allowance_charge_node(sub_vals)
-        self._cii_add_line_monetary_summation_node(sub_vals)
-
-    def _cii_add_line_applicable_trade_tax_node(self, vals):
-        tax_data = vals['base_line']['main_tax'][0] if vals['base_line']['main_tax'] else None
-        if tax_data:
-            node = vals['line_trade_settlement_node']['ram:ApplicableTradeTax'] = {}
-            sub_vals = {
-                **vals,
-                'trade_tax_node': node,
-                'tax': tax_data['tax'],
-            }
-            self._cii_add_tax_type_code(sub_vals)
-            self._cii_add_tax_category_code(sub_vals)
-            self._cii_add_tax_rate_applicable_percent(sub_vals)
-
-    def _cii_add_tax_type_code(self, vals):
-        vals['trade_tax_node']['ram:TypeCode'] = {
-            '_text': "VAT",
-        }
-
-    def _cii_add_tax_category_code(self, vals):
-        vals['trade_tax_node']['ram:CategoryCode'] = {
-            '_text': self._get_tax_category_code(vals['customer'].commercial_partner_id, vals['supplier'], vals['tax']),
-        }
-
-    def _cii_add_tax_rate_applicable_percent(self, vals):
-        vals['trade_tax_node']['ram:RateApplicablePercent'] = {
-            '_text': vals['tax'].amount,
-        }
-
-    def _cii_add_line_billing_specified_period_node(self, vals):
-        node = vals['line_trade_settlement_node']['ram:BillingSpecifiedPeriod'] = {}
-        sub_vals = {
-            **vals,
-            'billing_node': node,
-            'billing_start_date': vals['deferred_start_date'],
-            'billing_end_date': vals['deferred_end_date'],
-        }
-        self._cii_add_billing_specified_start_date_time(sub_vals)
-        self._cii_add_billing_specified_end_date_time(sub_vals)
-
-    def _cii_add_billing_specified_start_date_time(self, vals):
-        if vals['billing_start_date']:
-            node = vals['billing_node']['ram:StartDateTime'] = {}
-            sub_vals = {
-                **vals,
-                'date_time_node': node,
-                'date': vals['billing_start_date'],
-            }
-            self._cii_add_date_time_string_node(sub_vals)
-
-    def _cii_add_billing_specified_end_date_time(self, vals):
-        if vals['billing_end_date']:
-            node = vals['billing_node']['ram:EndDateTime'] = {}
-            sub_vals = {
-                **vals,
-                'date_time_node': node,
-                'date': vals['billing_end_date'],
-            }
-            self._cii_add_date_time_string_node(sub_vals)
-
-    def _cii_add_line_specified_trade_allowance_charge_node(self, vals):
-        node = vals['line_trade_settlement_node']['ram:SpecifiedTradeAllowanceCharge'] = []
-        base_line = vals['base_line']
-        currency_suffix = vals['currency_suffix']
-        for allowance_charge in base_line['allowance_charge_vals_list']:
-            tax_data = allowance_charge['tax_data']
-            sub_vals = {
-                **vals,
-                'allowance_charge_node': {},
-                'tax': tax_data['tax'],
-                'actual_amount': tax_data[f'tax_amount{currency_suffix}'],
-                'indicator': 'true',
-            }
-            self._cii_add_allowance_charge_charge_indicator_node(sub_vals)
-            self._cii_add_allowance_charge_actual_amount_node(sub_vals)
-            self._cii_add_allowance_charge_reason_code_node(sub_vals)
-            self._cii_add_allowance_charge_reason_node(sub_vals)
-            node.append(sub_vals['allowance_charge_node'])
-
-    def _cii_add_allowance_charge_reason_code_node(self, vals):
-        vals['allowance_charge_node']['ram:ReasonCode'] = {
-            '_text': "AEO",
-        }
-
-    def _cii_add_allowance_charge_reason_node(self, vals):
-        vals['allowance_charge_node']['ram:Reason'] = {
-            '_text': vals['tax'].name,
-        }
-
-    def _cii_add_line_monetary_summation_node(self, vals):
-        node = vals['line_trade_settlement_node']['ram:SpecifiedTradeSettlementLineMonetarySummation'] = {}
-        currency_suffix = vals['currency_suffix']
-        sub_vals = {
-            **vals,
-            'monetary_summation_node': node,
-            'line_total_amount': vals['base_line']['tax_details'][f'total_excluded{currency_suffix}'],
-        }
-        self._cii_add_line_monetary_summation_total_amount_node(sub_vals)
-
-    def _cii_add_line_monetary_summation_total_amount_node(self, vals):
-        vals['monetary_summation_node']['ram:LineTotalAmount'] = {
-            '_text': self._cii_format_monetary(vals['line_total_amount'], 2),
-        }
-
-    def _cii_add_applicable_header_trade_agreement_node(self, vals):
-        node = vals['supply_chain_node']['ram:ApplicableHeaderTradeAgreement'] = {}
-        sub_vals = {
-            **vals,
-            'trade_agreement_node': node,
-        }
-        self._cii_add_buyer_reference_node(sub_vals)
-        self._cii_add_seller_trade_party_node(sub_vals)
-        self._cii_add_buyer_trade_party_node(sub_vals)
-        self._cii_add_order_reference_node(sub_vals)
-        self._cii_add_contract_reference_node(sub_vals)
-
-    def _cii_add_buyer_reference_node(self, vals):
-        vals['trade_agreement_node']['ram:BuyerReference'] = {
-            '_text': vals['buyer_reference'],
-        }
-
-    def _cii_add_seller_trade_party_node(self, vals):
-        node = vals['trade_agreement_node']['ram:SellerTradeParty'] = {}
-        sub_vals = {
-            **vals,
-            'trade_party_node': node,
-            'partner': vals['supplier'],
-            'partner_specified_legal_organization': vals['seller_specified_legal_organization'],
-            'partner_tax_registration': vals['seller_tax_registration'],
-            'peppol_eas': vals['supplier'].peppol_eas,
-            'peppol_endpoint': vals['supplier'].peppol_endpoint,
-            'gln': False,
-        }
-        self._cii_add_trade_party_node(sub_vals)
-        self._cii_add_peppol_endpoint_node(sub_vals)
-        self._cii_add_tax_registration_node(sub_vals)
-
-    def _cii_add_buyer_trade_party_node(self, vals):
-        node = vals['trade_agreement_node']['ram:BuyerTradeParty'] = {}
-        sub_vals = {
-            **vals,
-            'trade_party_node': node,
-            'partner': vals['customer'],
-            'partner_specified_legal_organization': vals['buyer_specified_legal_organization'],
-            'partner_tax_registration': vals['buyer_tax_registration'],
-            'peppol_eas': vals['customer'].peppol_eas,
-            'peppol_endpoint': vals['customer'].peppol_endpoint,
-            'gln': False,
-        }
-        self._cii_add_trade_party_node(sub_vals)
-        self._cii_add_peppol_endpoint_node(sub_vals)
-        self._cii_add_tax_registration_node(sub_vals)
-
-    def _cii_add_trade_party_node(self, vals):
-        if vals['gln']:
-            self._cii_add_gln_node(vals)
-        self._cii_add_partner_name_node(vals)
-        self._cii_add_partner_specified_legal_organisation_node(vals)
-        self._cii_add_partner_defined_trade_contact_node(vals)
-        self._cii_add_partner_postal_trade_address_node(vals)
-
-    def _cii_add_gln_node(self, vals):
-        vals['trade_party_node']['ram:ID'] = {
-            'schemeID': '0088',
-            '_text': vals['gln'],
-        }
-
-    def _cii_add_partner_name_node(self, vals):
-        vals['trade_party_node']['ram:Name'] = {
-            '_text': vals['partner'].name,
-        }
-
-    def _cii_add_partner_specified_legal_organisation_node(self, vals):
-        if vals['partner_specified_legal_organization']:
-            vals['trade_party_node']['ram:SpecifiedLegalOrganization'] = {
+    def _cii_get_partner_trade_party_node(self, vals, partner_values):
+        return {
+            'ram:ID': {
+                'schemeID': '0088',
+                '_text': partner_values['gln'],
+            } if partner_values['gln'] else None,
+            'ram:Name': {'_text': partner_values['name']},
+            'ram:SpecifiedLegalOrganization': {
                 'ram:ID': {
-                    '_text': vals['partner_specified_legal_organization'],
+                    '_text': partner_values['partner_specified_legal_organization'],
                     'schemeID': '0002',
-                }
-            }
-
-    def _cii_add_partner_defined_trade_contact_node(self, vals):
-        node = vals['trade_party_node']['ram:DefinedTradeContact'] = {}
-        sub_vals = {
-            **vals,
-            'trade_contact_node': node,
-            'phone': vals['partner'].phone or vals['partner'].mobile,
-            'email': vals['partner'].email,
-        }
-        self._cii_add_person_name_node(sub_vals)
-        self._cii_add_telephone_universal_communication_node(sub_vals)
-        self._cii_add_email_uri_universal_communication_node(sub_vals)
-
-    def _cii_add_person_name_node(self, vals):
-        vals['trade_contact_node']['ram:PersonName'] = {
-            '_text': vals['partner'].name,
-        }
-
-    def _cii_add_telephone_universal_communication_node(self, vals):
-        if vals['phone']:
-            vals['trade_contact_node']['ram:TelephoneUniversalCommunication'] = {
-                'ram:CompleteNumber': {'_text': vals['phone']},
-            }
-
-    def _cii_add_email_uri_universal_communication_node(self, vals):
-        if vals['email']:
-            vals['trade_contact_node']['ram:EmailURIUniversalCommunication'] = {
-                'ram:URIID': {'_text': vals['email']},
-            }
-
-    def _cii_add_partner_postal_trade_address_node(self, vals):
-        node = vals['trade_party_node']['ram:PostalTradeAddress'] = {}
-        sub_vals = {
-            **vals,
-            'postal_address_node': node,
-        }
-        self._cii_add_address_post_code_node(sub_vals)
-        self._cii_add_address_line_one_node(sub_vals)
-        self._cii_add_address_line_two(sub_vals)
-        self._cii_add_address_city_name(sub_vals)
-        self._cii_add_address_country_id(sub_vals)
-
-    def _cii_add_address_post_code_node(self, vals):
-        vals['postal_address_node']['ram:PostcodeCode'] = {
-            '_text': vals['partner'].zip,
-        }
-
-    def _cii_add_address_line_one_node(self, vals):
-        vals['postal_address_node']['ram:LineOne'] = {
-            '_text': vals['partner'].street,
-        }
-
-    def _cii_add_address_line_two(self, vals):
-        if vals['partner'].street2:
-            vals['postal_address_node']['ram:LineTwo'] = {
-                '_text': vals['partner'].street2,
-            }
-
-    def _cii_add_address_city_name(self, vals):
-        vals['postal_address_node']['ram:CityName'] = {
-            '_text': vals['partner'].city,
-        }
-
-    def _cii_add_address_country_id(self, vals):
-        vals['postal_address_node']['ram:CountryID'] = {
-            '_text': vals['partner'].country_id.code,
-        }
-
-    def _cii_add_peppol_endpoint_node(self, vals):
-        if vals['peppol_eas'] and vals['peppol_endpoint']:
-            vals['trade_party_node']['ram:URIUniversalCommunication'] = {
-                'ram:URIID': {
-                    'schemeID': vals['peppol_eas'],
-                    '_text': vals['peppol_endpoint'],
                 },
-            }
-
-    def _cii_add_tax_registration_node(self, vals):
-        if vals['partner_tax_registration']:
-            vals['trade_party_node']['ram:SpecifiedTaxRegistration'] = {
+            } if partner_values['partner_specified_legal_organization'] else None,
+            'ram:DefinedTradeContact': self._cii_get_defined_trade_contact_node(vals, partner_values['contact_values']),
+            'ram:PostalTradeAddress': self._cii_get_postal_trade_address_node(vals, partner_values['address_values']),
+            'ram:URIUniversalCommunication': {
+                'ram:URIID': {
+                    'schemeID': partner_values['peppol_eas'],
+                    '_text': partner_values['peppol_endpoint'],
+                },
+            } if partner_values['peppol_eas'] and partner_values['peppol_endpoint'] else None,
+            'ram:SpecifiedTaxRegistration': {
                 'ram:ID': {
-                    '_text': vals['partner_tax_registration'],
+                    '_text': partner_values['partner_tax_registration'],
                     'schemeID': 'VA',
                 },
-            }
-
-    def _cii_add_order_reference_node(self, vals):
-        vals['trade_agreement_node']['ram:BuyerOrderReferencedDocument'] = {
-            'ram:IssuerAssignedID': {'_text': vals['purchase_order_reference']},
+            } if partner_values['partner_tax_registration'] else None,
         }
 
-    def _cii_add_contract_reference_node(self, vals):
-        vals['trade_agreement_node']['ram:ContractReferencedDocument'] = {
-            'ram:IssuerAssignedID': {'_text': vals['contract_reference']},
+    def _cii_get_defined_trade_contact_node(self, vals, contact_values):
+        return {
+            'ram:PersonName': {'_text': contact_values['name']},
+            'ram:TelephoneUniversalCommunication': {
+                'ram:CompleteNumber': {'_text': contact_values['phone']},
+            } if contact_values['phone'] else None,
+            'ram:EmailURIUniversalCommunication': {
+                'ram:URIID': {'_text': contact_values['email']},
+            } if contact_values['email'] else None,
         }
 
-    def _cii_add_trade_delivery_node(self, vals):
-        node = vals['supply_chain_node']['ram:ApplicableHeaderTradeDelivery'] = {}
-        sub_vals = {
-            **vals,
-            'trade_delivery_node': node,
-        }
-        self._cii_add_shipping_trade_party_node(sub_vals)
-        self._cii_add_delivery_date_node(sub_vals)
-
-    def _cii_add_shipping_trade_party_node(self, vals):
-        node = vals['trade_delivery_node']['ram:ShipToTradeParty'] = {}
-        sub_vals = {
-            **vals,
-            'trade_party_node': node,
-            'partner': vals['partner_shipping'],
-            'partner_specified_legal_organization': None,
-            'gln': vals['gln'],
-        }
-        self._cii_add_trade_party_node(sub_vals)
-
-    def _cii_add_delivery_date_node(self, vals):
-        if vals['delivery_date']:
-            node = vals['trade_delivery_node']\
-                .setdefault('ram:ActualDeliverySupplyChainEvent', {})\
-                .setdefault('ram:OccurrenceDateTime', {})
-            sub_vals = {
-                **vals,
-                'date_time_node': node,
-                'date': vals['delivery_date'],
-            }
-            self._cii_add_date_time_string_node(sub_vals)
-
-    def _cii_add_applicable_header_trade_settlement_node(self, vals):
-        node = vals['supply_chain_node']['ram:ApplicableHeaderTradeSettlement'] = {}
-        sub_vals = {
-            **vals,
-            'trade_settlement_node': node,
-        }
-        self._cii_add_payment_reference_node(sub_vals)
-        self._cii_add_invoice_currency_code_node(sub_vals)
-        self._cii_add_specified_trade_settlement_payment_means_node(sub_vals)
-        self._cii_add_tax_details_node(sub_vals)
-        self._cii_add_billing_period_node(sub_vals)
-        self._cii_add_specified_trade_payment_terms_node(sub_vals)
-        self._cii_add_specified_trade_monetary_summation_node(sub_vals)
-
-    def _cii_add_payment_reference_node(self, vals):
-        vals['trade_settlement_node']['ram:PaymentReference'] = {
-            '_text': vals['invoice'].payment_reference,
+    def _cii_get_postal_trade_address_node(self, vals, address_values):
+        return {
+            'ram:PostcodeCode': {'_text': address_values['postcode']},
+            'ram:LineOne': {'_text': address_values['line_one']},
+            'ram:LineTwo': {
+                '_text': address_values['line_two'],
+            } if address_values['line_two'] else None,
+            'ram:CityName': {'_text': address_values['city']},
+            'ram:CountryID': {'_text': address_values['country_code']},
         }
 
-    def _cii_add_invoice_currency_code_node(self, vals):
-        vals['trade_settlement_node']['ram:InvoiceCurrencyCode'] = {
-            '_text': vals['currency_id'].name,
-        }
-
-    def _cii_add_specified_trade_settlement_payment_means_node(self, vals):
-        if vals['invoice'].partner_bank_id.sanitized_acc_number:
-            node = vals['trade_settlement_node']['ram:SpecifiedTradeSettlementPaymentMeans'] = {}
-            sub_vals = {
-                **vals,
-                'payment_means_node': node,
-            }
-            self._cii_add_payment_type_code_node(sub_vals)
-            self._cii_add_payee_party_creditor_financial_account_node(sub_vals)
-
-    def _cii_add_payment_type_code_node(self, vals):
-        vals['payment_means_node']['ram:TypeCode'] = {
-            '_text': vals['payment_means_code'],
-        }
-
-    def _cii_add_payee_party_creditor_financial_account_node(self, vals):
+    def _cii_get_buyer_trade_party_node(self, vals):
         invoice = vals['invoice']
-        node = vals['payment_means_node']['ram:PayeePartyCreditorFinancialAccount'] = {}
-        sub_vals = {
-            **vals,
-            'creditor_account_node': node,
-            'account_number': invoice.partner_bank_id.sanitized_acc_number,
+        customer = vals['customer']
+        siret = invoice.commercial_partner_id.siret \
+            if 'siret' in invoice.commercial_partner_id._fields and invoice.commercial_partner_id.siret \
+            else invoice.commercial_partner_id.company_registry
+        return self._cii_get_partner_trade_party_node(vals, {
+            'gln': False,
+            'name': customer.name,
+            'partner_specified_legal_organization': siret,
+            'contact_values': {
+                'name': customer.name,
+                'phone': customer.phone or customer.mobile,
+                'email': customer.email,
+            },
+            'address_values': {
+                'postcode': customer.zip,
+                'line_one': customer.street,
+                'line_two': customer.street2,
+                'city': customer.city,
+                'country_code': customer.country_id.code,
+            },
+            'peppol_eas': customer.peppol_eas,
+            'peppol_endpoint': customer.peppol_endpoint,
+            'partner_tax_registration': customer.vat,
+        })
+
+    def _cii_get_applicable_header_trade_delivery_node(self, vals):
+        return {
+            'ram:ShipToTradeParty': self._cii_get_ship_to_trade_party_node(vals),
+            'ram:ActualDeliverySupplyChainEvent': {
+                'ram:OccurrenceDateTime': self._cii_get_date_time_string_node(vals, vals['delivery_date'])
+            } if vals['delivery_date'] else None,
         }
+
+    def _cii_get_ship_to_trade_party_node(self, vals):
+        invoice = vals['invoice']
+        partner_shipping = vals['partner_shipping']
+        return self._cii_get_partner_trade_party_node(vals, {
+            'gln': 'global_location_number' in invoice.partner_shipping_id._fields and invoice.partner_shipping_id.global_location_number,
+            'name': partner_shipping.name,
+            'partner_specified_legal_organization': False,
+            'contact_values': {
+                'name': partner_shipping.name,
+                'phone': partner_shipping.phone or partner_shipping.mobile,
+                'email': partner_shipping.email,
+            },
+            'address_values': {
+                'postcode': partner_shipping.zip,
+                'line_one': partner_shipping.street,
+                'line_two': partner_shipping.street2,
+                'city': partner_shipping.city,
+                'country_code': partner_shipping.country_id.code,
+            },
+            'peppol_eas': False,
+            'peppol_endpoint': False,
+            'partner_tax_registration': False,
+        })
+
+    def _cii_get_applicable_header_trade_settlement_node(self, vals):
+        invoice = vals['invoice']
+        return {
+            'ram:PaymentReference': {'_text': invoice.payment_reference},
+            'ram:InvoiceCurrencyCode': {'_text': vals['currency_id'].name},
+            'ram:SpecifiedTradeSettlementPaymentMeans': {
+                'ram:TypeCode': {'_text': PAYMENT_MEAN_CODES['SEPA direct debit']
+                    if self.env['account.payment']._fields.get('sdd_mandate_id') and invoice.reconciled_payment_ids.sdd_mandate_id
+                    else PAYMENT_MEAN_CODES['Payment to bank account'],
+                },
+                'ram:PayeePartyCreditorFinancialAccount': self._cii_get_payee_party_creditor_financial_account_node(vals),
+            },
+            'ram:ApplicableTradeTax': self._cii_get_applicable_trade_tax_nodes(vals),
+            'ram:BillingSpecifiedPeriod': self._cii_get_billing_specified_period_node(vals),
+            'ram:SpecifiedTradePaymentTerms': self._cii_get_specified_trade_payment_terms_node(vals),
+            'ram:SpecifiedTradeSettlementHeaderMonetarySummation': self._cii_get_specified_trade_settlement_header_monetary_summary_node(vals),
+        }
+
+    def _cii_get_payee_party_creditor_financial_account_node(self, vals):
+        invoice = vals['invoice']
         if invoice.partner_bank_id.acc_type == 'iban':
-            self._cii_add_iban_id_node(sub_vals)
+            return {
+                'ram:IBANID': {'_text': invoice.partner_bank_id.sanitized_acc_number}
+            }
         else:
-            self._cii_add_proprietary_id_node(sub_vals)
-
-    def _cii_add_iban_id_node(self, vals):
-        vals['creditor_account_node']['ram:IBANID'] = {
-            '_text': vals['account_number'],
-        }
-
-    def _cii_add_proprietary_id_node(self, vals):
-        vals['creditor_account_node']['ram:ProprietaryID'] = {
-            '_text': vals['account_number'],
-        }
-
-    def _cii_add_tax_details_node(self, vals):
-        node = vals['trade_settlement_node']['ram:ApplicableTradeTax'] = []
-        for grouping_key, tax_details in vals['tax_details'].items():
-            sub_vals = {
-                **vals,
-                **grouping_key,
-                **tax_details,
-                'tax_node': {},
-            }
-            self._cii_add_calculated_amount_node(sub_vals)
-            self._cii_add_type_code_node(sub_vals)
-            self._cii_add_exemption_reason_node(sub_vals)
-            self._cii_add_basis_amount_node(sub_vals)
-            self._cii_add_category_code_node(sub_vals)
-            self._cii_add_exemption_reason_code_node(sub_vals)
-            self._cii_add_due_date_type_code_node(sub_vals)
-            self._cii_add_rate_applicable_percent_node(sub_vals)
-            node.append(sub_vals['tax_node'])
-
-    def _cii_add_calculated_amount_node(self, vals):
-        invoice = vals['invoice']
-        currency_suffix = vals['currency_suffix']
-        amount_currency = vals[f'tax_amount{currency_suffix}']
-        vals['tax_node']['ram:CalculatedAmount'] = {
-            '_text': self._cii_format_monetary(amount_currency if not invoice.currency_id.is_zero(amount_currency) else 0.0, 2),
-        }
-
-    def _cii_add_type_code_node(self, vals):
-        vals['tax_node']['ram:TypeCode'] = {
-            '_text': "VAT",
-        }
-
-    def _cii_add_exemption_reason_node(self, vals):
-        vals['tax_node']['ram:ExemptionReason'] = {
-            '_text': vals['tax_exemption_reason'],
-        }
-
-    def _cii_add_basis_amount_node(self, vals):
-        currency_suffix = vals['currency_suffix']
-        vals['tax_node']['ram:BasisAmount'] = {
-            '_text': self._cii_format_monetary(vals[f'base_amount{currency_suffix}'], 2),
-        }
-
-    def _cii_add_category_code_node(self, vals):
-        vals['tax_node']['ram:CategoryCode'] = {
-            '_text': vals['tax_category_code'],
-        }
-
-    def _cii_add_exemption_reason_code_node(self, vals):
-        vals['tax_node']['ram:ExemptionReasonCode'] = {
-            '_text': vals['tax_exemption_reason_code'],
-        }
-
-    def _cii_add_due_date_type_code_node(self, vals):
-        vals['tax_node']['ram:DueDateTypeCode'] = {
-            '_text': 5,
-        }
-
-    def _cii_add_rate_applicable_percent_node(self, vals):
-        if vals['amount_type'] == 'percent':
-            vals['tax_node']['ram:RateApplicablePercent'] = {
-                '_text': vals['amount'],
+            return {
+                'ram:ProprietaryID': {'_text': invoice.partner_bank_id.sanitized_acc_number}
             }
 
-    def _cii_add_billing_period_node(self, vals):
-        node = vals['trade_settlement_node']['ram:BillingSpecifiedPeriod'] = {}
-        sub_vals = {
-            **vals,
-            'billing_node': node,
-        }
-        self._cii_add_billing_specified_start_date_time(sub_vals)
-        self._cii_add_billing_specified_end_date_time(sub_vals)
+    def _cii_get_applicable_trade_tax_nodes(self, vals):
+        tax_nodes = []
+        currency = vals['currency_id']
+        base_lines_aggregated_tax_details = self.env['account.tax']._aggregate_base_lines_tax_details(
+            base_lines=vals['base_lines'],
+            grouping_function=lambda base_line, tax_data: self._cii_get_default_applicable_trade_tax_grouping_key(
+                base_line=base_line,
+                tax_data=tax_data,
+                vals=vals,
+                currency=currency,
+            )
+        )
+        aggregated_tax_details = self.env['account.tax']._aggregate_base_lines_aggregated_values(base_lines_aggregated_tax_details)
+        vals['tax_details'] = {}
+        for grouping_key, values in aggregated_tax_details.items():
+            if not grouping_key:
+                continue
+            vals['tax_details'][grouping_key] = values
+            amount_currency = values['tax_amount_currency']
+            tax_nodes.append(self._cii_get_applicable_trade_tax_node(vals, {
+                'calculated_amount': amount_currency if not currency.is_zero(amount_currency) else 0.0,
+                'tax_exemption_reason': grouping_key['tax_exemption_reason'],
+                'basis_amount': values['base_amount_currency'],
+                'tax_category_code': grouping_key['tax_category_code'],
+                'tax_exemption_reason_code': grouping_key['tax_exemption_reason_code'],
+                'rate_applicable_percent': grouping_key['percent'],
+            }))
+        return tax_nodes
 
-    def _cii_add_specified_trade_payment_terms_node(self, vals):
-        node = vals['trade_settlement_node']['ram:SpecifiedTradePaymentTerms'] = {}
-        sub_vals = {
-            **vals,
-            'payment_terms_node': node,
-        }
-        self._cii_add_payment_term_description_node(sub_vals)
-        self._cii_add_payment_term_due_date_time_node(sub_vals)
-        self._cii_add_payment_term_discount_terms_node(sub_vals)
-
-    def _cii_add_payment_term_description_node(self, vals):
-        invoice = vals['invoice']
-        if invoice.invoice_payment_term_id:
-            vals['payment_terms_node']['ram:Description'] = {
-                '_text': vals['invoice'].invoice_payment_term_id.name,
-            }
-
-    def _cii_add_payment_term_due_date_time_node(self, vals):
-        invoice = vals['invoice']
-        if invoice.invoice_date_due:
-            node = vals['payment_terms_node']['ram:DueDateDateTime'] = {}
-            sub_vals = {
-                **vals,
-                'date_time_node': node,
-                'date': invoice.invoice_date_due,
-            }
-            self._cii_add_date_time_string_node(sub_vals)
-
-    def _cii_add_payment_term_discount_terms_node(self, vals):
-        invoice = vals['invoice']
-        if invoice.invoice_payment_term_id.early_discount:
-            node = vals['payment_terms_node']['ram:ApplicableTradePaymentDiscountTerms'] = {}
-            sub_vals = {
-                **vals,
-                'discount_terms_node': node,
-            }
-            self._cii_add_basis_period_measure_node(sub_vals)
-            self._cii_add_calculation_percent_node(sub_vals)
-
-    def _cii_add_basis_period_measure_node(self, vals):
-        invoice = vals['invoice']
-        vals['discount_terms_node']['ram:BasisPeriodMeasure'] = {
-            '_text': invoice.invoice_payment_term_id.discount_days,
-            'unitCode': 'DAY',
+    def _cii_get_applicable_trade_tax_node(self, vals, trade_tax_values):
+        return {
+            'ram:CalculatedAmount': {
+                '_text': FloatFmt(trade_tax_values['calculated_amount'], max_dp=2),
+            },
+            'ram:TypeCode': {'_text': "VAT"},
+            'ram:ExemptionReason': {'_text': trade_tax_values['tax_exemption_reason']},
+            'ram:BasisAmount': {'_text': FloatFmt(trade_tax_values['basis_amount'], max_dp=2)},
+            'ram:CategoryCode': {'_text': trade_tax_values['tax_category_code']},
+            'ram:ExemptionReasonCode': {'_text': trade_tax_values['tax_exemption_reason_code']},
+            'ram:DueDateTypeCode': {'_text': 5},
+            'ram:RateApplicablePercent': {'_text': trade_tax_values['rate_applicable_percent']},
         }
 
-    def _cii_add_calculation_percent_node(self, vals):
+    def _cii_get_billing_specified_period_node(self, vals):
         invoice = vals['invoice']
-        vals['discount_terms_node']['ram:CalculationPercent'] = {
-            '_text': invoice.invoice_payment_term_id.discount_percentage,
+        billing_start_dates = [invoice.invoice_date] if invoice.invoice_date else []
+        billing_start_dates += [move_line.deferred_start_date for move_line in invoice.invoice_line_ids if move_line.deferred_start_date]
+        billing_end_dates = [invoice.invoice_date_due] if invoice.invoice_date_due else []
+        billing_end_dates += [move_line.deferred_end_date for move_line in invoice.invoice_line_ids if move_line.deferred_end_date]
+        start_date = end_date = None
+        if billing_start_dates:
+            start_date = min(billing_start_dates)
+        if billing_end_dates:
+            end_date = max(billing_end_dates)
+        return {
+            'ram:StartDateTime': self._cii_get_date_time_string_node(vals, start_date) if start_date else None,
+            'ram:EndDateTime': self._cii_get_date_time_string_node(vals, end_date) if end_date else None,
         }
 
-    def _cii_add_specified_trade_monetary_summation_node(self, vals):
-        node = vals['trade_settlement_node']['ram:SpecifiedTradeSettlementHeaderMonetarySummation'] = {}
+    def _cii_get_specified_trade_payment_terms_node(self, vals):
+        invoice = vals['invoice']
+        return {
+            'ram:Description': {
+                '_text': invoice.invoice_payment_term_id.name,
+            } if invoice.invoice_payment_term_id else None,
+            'ram:DueDateDateTime': self._cii_get_date_time_string_node(vals, invoice.invoice_date_due) if invoice.invoice_date_due else None,
+            'ram:ApplicableTradePaymentDiscountTerms': {
+                'ram:BasisPeriodMeasure': {
+                    '_text': invoice.invoice_payment_term_id.discount_days,
+                    'unitCode': 'DAY',
+                },
+                'ram:CalculationPercent': {
+                    '_text': invoice.invoice_payment_term_id.discount_percentage,
+                }
+            } if invoice.invoice_payment_term_id.early_discount else None,
+        }
+
+    def _cii_get_specified_trade_settlement_header_monetary_summary_node(self, vals):
+        node = {}
         sub_vals = {
             **vals,
             'monetary_summation_node': node,
         }
-        self._cii_add_line_total_amount_node(sub_vals)
-        self._cii_add_tax_basis_total_amount_node(sub_vals)
-        self._cii_add_tax_total_amount_node(sub_vals)
-        self._cii_add_rounding_amount_node(sub_vals)
-        self._cii_add_grand_total_amount_node(sub_vals)
-        self._cii_add_total_prepaid_amount(sub_vals)
-        self._cii_add_due_payable_amount_node(sub_vals)
+        self._cii_add_monetary_summation_line_total_amount_node(sub_vals)
+        self._cii_add_monetary_summation_tax_basis_total_amount_node(sub_vals)
+        self._cii_add_monetary_summation_tax_total_amount_node(sub_vals)
+        self._cii_add_monetary_summation_rounding_amount_node(sub_vals)
+        self._cii_add_monetary_summation_grand_total_amount_node(sub_vals)
+        self._cii_add_monetary_summation_total_prepaid_amount(sub_vals)
+        self._cii_add_monetary_summation_due_payable_amount_node(sub_vals)
+        return node
 
-    def _cii_add_line_total_amount_node(self, vals):
-        currency_suffix = vals['currency_suffix']
+    def _cii_add_monetary_summation_line_total_amount_node(self, vals):
         vals['monetary_summation_node']['ram:LineTotalAmount'] = {
-            '_text': self._cii_format_monetary(vals[f'line_total_amount{currency_suffix}'], 2),
+            '_text': FloatFmt(sum(
+                tax_data['base_amount_currency']
+                for _grouping_key, tax_data in vals['tax_details'].items()
+            ), max_dp=2),
         }
 
-    def _cii_add_tax_basis_total_amount_node(self, vals):
-        currency_suffix = vals['currency_suffix']
+    def _cii_add_monetary_summation_tax_basis_total_amount_node(self, vals):
         vals['monetary_summation_node']['ram:TaxBasisTotalAmount'] = {
-            '_text': self._cii_format_monetary(vals[f'line_total_amount{currency_suffix}'], 2),
+            '_text': FloatFmt(sum(
+                tax_data['base_amount_currency']
+                for _grouping_key, tax_data in vals['tax_details'].items()
+            ), max_dp=2),
         }
 
-    def _cii_add_tax_total_amount_node(self, vals):
+    def _cii_add_monetary_summation_tax_total_amount_node(self, vals):
         currency = vals['currency_id']
-        currency_suffix = vals['currency_suffix']
         vals['monetary_summation_node']['ram:TaxTotalAmount'] = {
             'currencyID': currency.name,
-            '_text': self._cii_format_monetary(vals[f'tax_total_amount{currency_suffix}'], 2),
+            '_text': FloatFmt(sum(
+                tax_data['tax_amount_currency']
+                for _grouping_key, tax_data in vals['tax_details'].items()
+            ), max_dp=2),
         }
 
-    def _cii_add_rounding_amount_node(self, vals):
-        currency_suffix = vals['currency_suffix']
-        if vals[f'cash_rounding_base_amount{currency_suffix}']:
+    def _cii_add_monetary_summation_rounding_amount_node(self, vals):
+        cash_rounding_amount = sum(
+                base_line['tax_details']['total_excluded_currency']
+                for base_line in vals.setdefault('cash_rounding_base_lines', [])
+            )
+        if cash_rounding_amount:
             vals['monetary_summation_node']['ram:RoundingAmount'] = {
-                '_text': self._cii_format_monetary(vals[f'cash_rounding_base_amount{currency_suffix}'], 2),
+                '_text': FloatFmt(cash_rounding_amount, max_dp=2),
             }
 
-    def _cii_add_grand_total_amount_node(self, vals):
-        currency_suffix = vals['currency_suffix']
+    def _cii_add_monetary_summation_grand_total_amount_node(self, vals):
         vals['monetary_summation_node']['ram:GrandTotalAmount'] = {
-            '_text': self._cii_format_monetary(vals[f'grand_total_amount{currency_suffix}'], 2),
+            '_text': FloatFmt(sum(vals['monetary_summation_node'].get(node, {}).get('_text', 0.0)
+            for node in ['ram:LineTotalAmount', 'ram:TaxTotalAmount', 'ram:RoundingAmount']), max_dp=2),
         }
 
-    def _cii_add_total_prepaid_amount(self, vals):
-        currency_suffix = vals['currency_suffix']
+    def _cii_add_monetary_summation_total_prepaid_amount(self, vals):
+        prepaid_amount = vals['monetary_summation_node']['ram:GrandTotalAmount']['_text'] - vals['invoice'].amount_residual
+        if withholding_amount := vals.get('tax_withholding_amount'):
+            prepaid_amount += withholding_amount
         vals['monetary_summation_node']['ram:TotalPrepaidAmount'] = {
-            '_text': self._cii_format_monetary(vals[f'total_prepaid_amount{currency_suffix}'], 2),
+            '_text': FloatFmt(withholding_amount, max_dp=2),
         }
 
-    def _cii_add_due_payable_amount_node(self, vals):
-        currency_suffix = vals['currency_suffix']
+    def _cii_add_monetary_summation_due_payable_amount_node(self, vals):
         vals['monetary_summation_node']['ram:DuePayableAmount'] = {
-            '_text': self._cii_format_monetary(vals[f'due_payable_amount{currency_suffix}'], 2),
+            '_text': FloatFmt(vals['monetary_summation_node']['ram:GrandTotalAmount']['_text'] -
+                              vals['monetary_summation_node']['ram:TotalPrepaidAmount']['_text'], max_dp=2),
         }
 
     def _cii_constraints(self, invoice, vals):
         constraints = {}
         self._cii_check_seller(invoice, vals, constraints)
         self._cii_check_buyer(vals, constraints)
-        self._cii_check_one_tax_per_line(invoice, vals, constraints)
 
-        if vals['intracom_delivery']:
+        if vals.get('intracom_delivery'):
             self._cii_check_intracom_delivery(vals, constraints)
 
         if vals['invoice']['partner_id']['country_id']['code'] == 'ES' \
@@ -1094,17 +853,6 @@ class AccountEdiCii(models.AbstractModel):
                 vals['invoice']['commercial_partner_id'], 'country_id'
             ),
         })
-
-    def _cii_check_one_tax_per_line(self, invoice, vals, constraints):
-        """
-        Element 'ram:ApplicableTradeTax' must occur exactly 1 times
-        Each invoice line must have one and only one tax
-        """
-        for line in invoice.invoice_line_ids.filtered(lambda x: x.display_type not in ('line_note', 'line_section')):
-            if len(line.tax_ids.flatten_taxes_hierarchy().filtered(lambda t: t.amount_type != 'fixed')) != 1:
-                constraints.update({
-                    'one_tax_per_line': self.env._("Each invoice line shall have one and only one tax."),
-                })
 
     def _cii_check_intracom_delivery(self, vals, constraints):
         """

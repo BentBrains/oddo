@@ -18,6 +18,10 @@ class TestCiiImportFacturXFRRetrieveProduct(CiiImportFacturXFR):
         }])
 
     def test_partial_import_product_name(self):
+        company = self.company_data['company']
+        if "predict_bill_product" in company._fields:
+            company.predict_bill_product = True
+
         product = self._create_product(name='XYZ')
         invoice = self._import_invoice_as_attachment_on(test_name='test_partial_import_product_name')
         self.assertRecordValues(invoice.invoice_line_ids, [{

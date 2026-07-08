@@ -255,6 +255,19 @@ class AccountEdiCommon(models.AbstractModel):
                 return note or COCONTRACTANT_DEFAULT_NOTE
         return ''
 
+    def _turn_price_unit_positive(self, vals):
+        """
+        Turn the unit_price positive and the quantity negative of the base_line when negative unit_price.
+        [BR-27]-The Item net price (BT-146) shall NOT be negative.
+        [BR-28]-The Item gross price (BT-148) shall NOT be negative.
+
+        :param base_line: The base line of the item.
+        """
+        for base_line in vals['base_lines']:
+            if base_line['price_unit'] < 0.0:
+                base_line['quantity'] *= -1
+                base_line['price_unit'] *= -1
+
     # -------------------------------------------------------------------------
     # TAXES
     # -------------------------------------------------------------------------
@@ -1069,7 +1082,7 @@ class AccountEdiCommon(models.AbstractModel):
         if partner := customer_values.get('customer'):
             collected_values['to_write']['partner_id'] = partner.id
 
-    def _import_get_country(self, collected_values):
+    def _import_retrieve_country(self, collected_values):
         customer_values = collected_values['customer_values']
         country_code = customer_values.get('country_code')
         if not country_code:
@@ -1103,7 +1116,7 @@ class AccountEdiCommon(models.AbstractModel):
         vat_mismatch = False
         if customer:
             if not customer.vat:
-                country = self._import_get_country(collected_values)
+                country = self._import_retrieve_country(collected_values)
                 if self.env['res.partner']._run_vat_test(vat, country, True):
                     customer.vat = vat
                 return
@@ -1129,12 +1142,7 @@ class AccountEdiCommon(models.AbstractModel):
             if value := customer_values.get(key):
                 partner_create_values[key] = value
 
-        if (peppol_eas := customer_values.get('peppol_eas')) and (
-        peppol_endpoint := customer_values.get('peppol_endpoint')):
-            partner_create_values['peppol_eas'] = peppol_eas
-            partner_create_values['peppol_endpoint'] = peppol_endpoint
-
-        country = self._import_get_country(collected_values)
+        country = self._import_retrieve_country(collected_values)
         if country:
             partner_create_values['country_id'] = country.id
         if customer_values.get('vat') and self.env['res.partner']._run_vat_test(customer_values['vat'], country, True):

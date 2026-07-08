@@ -605,3 +605,18 @@ class CiiExportFacturXFR(TestCiiFacturXCommon, TestUblCiiFRCommon):
 
         self._generate_invoice_ubl_file(invoice)
         self._assert_invoice_ubl_file(invoice, 'test_invoice_global_location_number')
+
+    def test_invoice_tax_withholding(self):
+        tax_20 = self.percent_tax(20.0)
+        tax_minus_10_67 = self.percent_tax(-10.67)
+        invoice = self._create_invoice_one_line(
+            product_id=self.product,
+            price_unit=1000.0,
+            tax_ids=tax_20 + tax_minus_10_67,
+            partner_id=self.partner_fr,
+            partner_bank_id=self.recipient_bank,
+            post=True,
+        )
+
+        self._generate_invoice_ubl_file(invoice)
+        self._assert_invoice_ubl_file(invoice, 'test_invoice_tax_withholding')

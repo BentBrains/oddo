@@ -126,7 +126,7 @@
                 <udt:Indicator>true</udt:Indicator>
             </ram:ChargeIndicator>
             <ram:ActualAmount>3.00</ram:ActualAmount>
-            <ram:ReasonCode>AEO</ram:ReasonCode>
+            <ram:ReasonCode>CAV</ram:ReasonCode>
             <ram:Reason>BEBAT</ram:Reason>
         </ram:SpecifiedTradeAllowanceCharge>
         <ram:SpecifiedTradeSettlementLineMonetarySummation>

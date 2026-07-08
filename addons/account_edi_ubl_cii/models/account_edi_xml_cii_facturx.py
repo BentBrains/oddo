@@ -456,110 +456,14 @@ class AccountEdiXmlCII(models.AbstractModel):
         }
 
     def _get_invoice_node(self, vals):
-        self._add_invoice_config_vals(vals)
-        self._cii_add_values_invoice_base_lines(vals)
-        self._cii_add_values_invoice_currency(vals)
-        self._cii_add_values_invoice_tax_grouping_function(vals)
-        self._cii_setup_base_lines(vals)
-        self._cii_add_values_invoice_tax_details(vals)
-        self._cii_add_values_total_amount(vals)
+        self._cii_add_invoice_config_vals(vals)
 
-        document_node = {}
-        self._add_exchanged_document_context_node(document_node, vals)
-        self._add_exchanged_document_node(document_node, vals)
-        self._add_supply_chain_trade_transaction_node(document_node, vals)
+        vals['document_node'] = document_node = {}
+        self._cii_add_exchanged_document_context_node(vals)
+        self._cii_add_exchanged_document_node(vals)
+        self._cii_add_supply_chain_trade_transaction_node(vals)
 
         return document_node
-
-    def _add_invoice_config_vals(self, vals):
-        invoice = vals['invoice']
-        self._cii_add_values_currency(vals, invoice.currency_id, invoice.company_id.currency_id)
-        self._cii_add_values_supplier(vals, invoice.company_id.partner_id.commercial_partner_id)
-        self._cii_add_values_customer(vals, invoice.partner_id)
-        self._cii_add_values_partner_shipping(vals, invoice.partner_shipping_id or invoice.partner_id)
-        if invoice.is_purchase_document():
-            vals['supplier'], vals['customer'] = vals['customer'], vals['supplier']
-            vals['partner_shipping'] = vals['customer']
-        self._cii_add_values_use_company_currency(vals, False)
-        self._cii_add_values_fixed_taxes_as_allowance_charges(vals, True)
-        self._cii_add_values_intracom_delivery(vals, False)
-
-        self._cii_add_values_buyer_reference(
-            vals,
-            invoice.buyer_reference if 'buyer_reference' in invoice._fields and invoice.buyer_reference else invoice.commercial_partner_id.ref
-        )
-
-        if 'siret' in invoice.company_id._fields and invoice.company_id.siret:
-            seller_siret = invoice.company_id.siret
-        else:
-            seller_siret = invoice.company_id.company_registry
-
-        if 'siret' in invoice.commercial_partner_id._fields and invoice.commercial_partner_id.siret:
-            buyer_siret = invoice.commercial_partner_id.siret
-        else:
-            buyer_siret = invoice.commercial_partner_id.company_registry
-
-        self._cii_add_values_seller_and_buyer_siret(vals, seller_siret, buyer_siret)
-
-        seller_vat = None
-        if invoice.fiscal_position_id.foreign_vat:
-            seller_vat = invoice.fiscal_position_id.foreign_vat
-        elif invoice.company_id.vat:
-            seller_vat = invoice.company_id.vat
-
-        self._cii_add_values_seller_and_buyer_vat(vals, seller_vat, vals['customer'].vat)
-        self._cii_add_values_purchase_order_reference(
-            vals,
-            invoice.purchase_order_reference if 'purchase_order_reference' in invoice._fields and invoice.purchase_order_reference else invoice.ref or invoice.name
-        )
-        self._cii_add_values_contract_reference(
-            vals,
-            invoice.contract_reference if 'contract_reference' in invoice._fields and invoice.contract_reference else ''
-        )
-        self._cii_add_values_delivery_date(vals, invoice.delivery_date or invoice.invoice_date)
-        self._cii_add_values_gln(vals, 'global_location_number' in invoice.partner_shipping_id._fields and invoice.partner_shipping_id.global_location_number)
-
-        if self.env['account.payment']._fields.get('sdd_mandate_id') and invoice.reconciled_payment_ids.sdd_mandate_id:
-            payment_means_code = PAYMENT_MEAN_CODES['SEPA direct debit']
-        else:
-            payment_means_code = PAYMENT_MEAN_CODES['Payment to bank account']
-        self._cii_add_values_payment_means_code(vals, payment_means_code)
-
-        billing_start_dates = [invoice.invoice_date] if invoice.invoice_date else []
-        billing_start_dates += [move_line.deferred_start_date for move_line in invoice.invoice_line_ids if move_line.deferred_start_date]
-        billing_end_dates = [invoice.invoice_date_due] if invoice.invoice_date_due else []
-        billing_end_dates += [move_line.deferred_end_date for move_line in invoice.invoice_line_ids if move_line.deferred_end_date]
-        start_date = end_date = None
-        if billing_start_dates:
-            start_date = min(billing_start_dates)
-        if billing_end_dates:
-            end_date = max(billing_end_dates)
-        self._cii_add_values_billing_dates(vals, start_date, end_date)
-
-    def _add_exchanged_document_context_node(self, node, vals):
-        sub_vals = {
-            **vals,
-            'document_node': node,
-        }
-        self._cii_add_exchanged_document_context(sub_vals)
-
-    def _add_exchanged_document_node(self, node, vals):
-        sub_vals = {
-            **vals,
-            'document_node': node,
-        }
-        self._cii_add_exchanged_document_node(sub_vals)
-
-    def _add_supply_chain_trade_transaction_node(self, document_node, vals):
-        node = document_node['rsm:SupplyChainTradeTransaction'] = {}
-        sub_vals = {
-            **vals,
-            'supply_chain_node': node,
-        }
-        self._cii_add_line_item_nodes(sub_vals)
-        self._cii_add_applicable_header_trade_agreement_node(sub_vals)
-        self._cii_add_trade_delivery_node(sub_vals)
-        self._cii_add_applicable_header_trade_settlement_node(sub_vals)
 
     # -------------------------------------------------------------------------
     # NEW IMPORT : helpers
@@ -570,3 +474,16 @@ class AccountEdiXmlCII(models.AbstractModel):
         :param account.move invoice:
         """
         return self._cii_import_invoice(invoice, file_data, new=new)
+
+    def _import_prepare_missing_customer_create_values(self, collected_values):
+        partner_create_values = super()._import_prepare_missing_customer_create_values(collected_values)
+
+        customer_values = collected_values['customer_values']
+        if (
+                (peppol_eas := customer_values.get('peppol_eas'))
+                and (peppol_endpoint := customer_values.get('peppol_endpoint'))
+        ):
+            partner_create_values['peppol_eas'] = peppol_eas
+            partner_create_values['peppol_endpoint'] = peppol_endpoint
+
+        return partner_create_values
