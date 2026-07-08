@@ -5,7 +5,8 @@ import { closestElement, closestPath, findNode } from "./dom_traversal";
 import { closestBlock, isBlock } from "./blocks";
 
 /**
- * Array of all the classes used by the editor to change the font size.
+ * Classes that explicitly set a font size.
+ * They are removed by the remove-format action.
  */
 export const FONT_SIZE_CLASSES = [
     "display-1-fs",
@@ -25,6 +26,10 @@ export const FONT_SIZE_CLASSES = [
 
 export const TEXT_STYLE_CLASSES = ["display-1", "display-2", "display-3", "display-4", "lead"];
 
+/**
+ * Default font-size classes used for semantic text blocks.
+ * They are preserved when removing formatting.
+ */
 export const DEFAULT_FONT_SIZE_CLASSES = [
     "h1",
     "h2",
@@ -119,24 +124,34 @@ export const formatsSpecs = {
         removeStyle: (node) => removeStyle(node, "font-size"),
     },
     setFontSizeClassName: {
-        isFormatted: (node, props) =>
-            props?.className
+        isFormatted: (node, props) => {
+            const blockParent = closestBlock(node)?.parentElement;
+            const hasDefaultClass = !!findNode(
+                closestPath(node),
+                (el) => DEFAULT_FONT_SIZE_CLASSES.some((cls) => el.classList?.contains(cls)),
+                (el) => el === blockParent || FONT_SIZE_CLASSES.some((cls) => el.classList?.contains(cls))
+            );
+            if (hasDefaultClass) {
+                return false;
+            }
+            return props?.className
                 ? FONT_SIZE_CLASSES.includes(props.className) &&
                   !!(
                       findNode(
                           closestPath(node),
                           (el) => el.classList?.contains(props.className),
-                          (el) => el === closestBlock(node).parentElement
+                          (el) => el === blockParent
                       ) || closestElement(node, "li")?.classList?.contains(props.className)
                   )
                 : !!findNode(
                       closestPath(node),
                       (el) => FONT_SIZE_CLASSES.find((cls) => el.classList?.contains(cls)),
-                      (el) => el === closestBlock(node).parentElement
+                      (el) => el === blockParent
                   ) ||
-                  FONT_SIZE_CLASSES.find((cls) =>
+                  !!FONT_SIZE_CLASSES.find((cls) =>
                       closestElement(node, "li")?.classList.contains(cls)
-                  ),
+                  );
+        },
         hasStyle: (node, props) =>
             [...FONT_SIZE_CLASSES, ...TEXT_STYLE_CLASSES, ...DEFAULT_FONT_SIZE_CLASSES].find(
                 (cls) => node.classList.contains(cls)
@@ -269,6 +284,7 @@ export function getFontSizeDisplayValue(sel, document) {
         [style*='font-size'],
         ${FONT_SIZE_CLASSES.map((className) => `.${className}`)},
         ${styleClassesRelatedToFontSize.map((className) => `.${className}`)},
+        ${DEFAULT_FONT_SIZE_CLASSES.map((className) => `.${className}`)},
         ${tagNameRelatedToFontSize}
     `);
     let remValue;
@@ -284,22 +300,24 @@ export function getFontSizeDisplayValue(sel, document) {
             // options.
             return parseFloat(getComputedStyle(closestStartContainerEl).fontSize);
         }
-        // It's a class font size or a hN tag. We don't return the computed
-        // font size because it can be different from the one displayed in
-        // the toolbar because it's responsive.
-        const fontSizeClass = FONT_SIZE_CLASSES.find((className) =>
-            closestFontSizedEl.classList.contains(className)
-        );
+        // It's a font size class (custom or default/neutral) or a heading tag.
+        // Retrieve the theme CSS variable to get the desktop size instead of
+        // the computed font size, which can be different due to responsiveness.
+        const activeClass = [
+            ...FONT_SIZE_CLASSES,
+            ...DEFAULT_FONT_SIZE_CLASSES,
+            ...styleClassesRelatedToFontSize,
+        ].find((cls) => closestFontSizedEl.classList.contains(cls));
+
         let fsName;
-        if (fontSizeClass) {
-            fsName = fontSizeClass.substring(0, fontSizeClass.length - 3); // Without -fs
+        if (activeClass === "o_default_font_size" || activeClass === "base-fs") {
+            fsName = "font-size-base";
+        } else if (activeClass) {
+            fsName = `${activeClass.endsWith("-fs") ? activeClass.slice(0, -3) : activeClass}-font-size`;
         } else {
-            fsName =
-                styleClassesRelatedToFontSize.find((className) =>
-                    closestFontSizedEl.classList.contains(className)
-                ) || closestFontSizedEl.tagName.toLowerCase();
+            fsName = `${closestFontSizedEl.tagName.toLowerCase()}-font-size`;
         }
-        remValue = parseFloat(getCSSVariableValue(`${fsName}-font-size`, htmlStyle));
+        remValue = parseFloat(getCSSVariableValue(fsName, htmlStyle));
     }
     const pxValue = remValue && convertNumericToUnit(remValue, "rem", "px", htmlStyle);
     return pxValue || parseFloat(getComputedStyle(closestStartContainerEl).fontSize);
