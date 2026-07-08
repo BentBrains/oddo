@@ -2,6 +2,7 @@
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools import urls
 
 from odoo.addons.payment import utils as payment_utils
 from odoo.addons.payment.logging import get_payment_logger
@@ -71,6 +72,30 @@ class PaymentTransaction(models.Model):
             )
             name = {"given_name": partner_first_name, "surname": partner_last_name}
 
+        attributes = {}
+        if self.payment_method_code == "card":
+            attributes["verification"] = {"method": "SCA_WHEN_REQUIRED"}
+        elif self.payment_method_code == "paypal":
+            attributes["vault"] = {
+                "permit_multiple_payment_tokens": "false",
+                "store_in_vault": "ON_SUCCESS",
+                "usage_type": "MERCHANT",
+                "customer_type": "CONSUMER",
+            }
+        base_url = self.provider_id.get_base_url()
+        url = urls.urljoin(base_url, "/payment/status")
+        payment_method_data = {
+            "experience_context": {
+                "return_url": url,
+                "cancel_url": url,
+                "shipping_preference": shipping_preference,
+            },
+            "name": name,
+            **invoice_address_vals,
+        }
+        if attributes:
+            payment_method_data["attributes"] = attributes
+
         # See https://developer.paypal.com/docs/api/orders/v2/#orders_create!ct=application/json
         payload = {
             "intent": "CAPTURE",
@@ -86,18 +111,7 @@ class PaymentTransaction(models.Model):
                     **shipping_address_vals,
                 }
             ],
-            "payment_source": {
-                self.payment_method_code: {
-                    "experience_context": {"shipping_preference": shipping_preference},
-                    "name": name,
-                    **invoice_address_vals,
-                    **(
-                        {"attributes": {"verification": {"method": "SCA_WHEN_REQUIRED"}}}
-                        if self.payment_method_code == "card"
-                        else {}
-                    ),
-                }
-            },
+            "payment_source": {self.payment_method_code: payment_method_data},
         }
         # PayPal does not accept None set to fields and to avoid users getting errors when email
         # is not set on company we will add it conditionally since its not a required field.
@@ -172,3 +186,28 @@ class PaymentTransaction(models.Model):
         amount = amount_data.get("value")
         currency_code = amount_data.get("currency_code")
         return {"amount": float(amount), "currency_code": currency_code}
+
+    def _extract_token_values(self, payment_data):
+        """Override of `payment` to extract the token values from the payment data."""
+        if self.provider_code != "paypal":
+            return super()._extract_token_values(payment_data)
+
+        vault = (
+            payment_data
+            .get("payment_source", {})
+            .get("paypal", {})
+            .get("attributes", {})
+            .get("vault", {})
+        )
+        customer_id = vault.get("customer", {}).get("id")
+        vault_id = vault.get("id")
+
+        if not customer_id or not vault_id:
+            _logger.warning(
+                "Tried to tokenize with missing customer_id (%s) or vault_id (%s)",
+                customer_id,
+                vault_id,
+            )
+            return {}
+
+        return {"provider_ref": vault_id, "paypal_customer_id": customer_id}

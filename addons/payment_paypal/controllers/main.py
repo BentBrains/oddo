@@ -126,7 +126,7 @@ class PaypalController(http.Controller):
         """
         purchase_unit = data["purchase_units"][0]
         result = {
-            "payment_source": data["payment_source"].keys(),
+            "payment_source": data["payment_source"],
             "reference_id": purchase_unit.get("reference_id"),
         }
         if from_webhook:
