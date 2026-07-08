@@ -1,5 +1,15 @@
-import { useLayoutEffect, useRef } from "@web/owl2/utils";
-import { Component, onWillStart, markRaw, props, status, t, proxy } from "@odoo/owl";
+import {
+    Component,
+    onWillStart,
+    markRaw,
+    props,
+    status,
+    t,
+    proxy,
+    signal,
+    useEffect,
+    untrack,
+} from "@odoo/owl";
 import { loadBundle } from "@web/core/assets";
 import { isMarkup } from "@web/core/utils/html";
 import { useDebounced } from "../utils/timing";
@@ -87,7 +97,8 @@ export class CodeEditor extends Component {
     });
 
     setup() {
-        this.editorRef = useRef("editorRef");
+        this.editorRef = signal.ref(HTMLDivElement);
+        this._aceEditor = signal(null);
         this.state = proxy({
             activeMode: undefined,
         });
@@ -113,22 +124,24 @@ export class CodeEditor extends Component {
                 this.props.editorState._canRedo = session.getUndoManager().canRedo();
             }
 
-            if (this.props.onChange && !ignoredAceChange) {
-                this.props.onChange(this.aceEditor.getValue());
+            if (!ignoredAceChange) {
+                if (this.props.onChange) {
+                    this.props.onChange(this.aceEditor.getValue());
+                }
+                onCursorChange();
             }
-
-            onCursorChange();
         };
 
-        useLayoutEffect(
-            (el) => {
-                if (!el) {
-                    return;
-                }
+        useEffect(() => {
+            const el = this.editorRef();
+            if (!el) {
+                return;
+            }
 
+            return untrack(() => {
                 // keep in closure
                 const aceEditor = window.ace.edit(el);
-                this.aceEditor = aceEditor;
+                this._aceEditor.set(aceEditor);
 
                 this.aceEditor.setOptions({
                     maxLines: this.props.maxLines,
@@ -173,77 +186,91 @@ export class CodeEditor extends Component {
                         this.props.editorState._canRedo = false;
                     }
                     aceEditor.destroy();
+                    this._aceEditor.set(null);
                 };
-            },
-            () => [this.editorRef.el]
-        );
+            });
+        });
 
-        useLayoutEffect(
-            (theme) => this.aceEditor.setTheme(theme ? `ace/theme/${theme}` : ""),
-            () => [this.props.theme]
-        );
+        useEffect(() => {
+            if (!this.aceEditor) {
+                return;
+            }
+            this.aceEditor.setTheme(this.props.theme ? `ace/theme/${this.props.theme}` : "");
+        });
 
-        useLayoutEffect(
-            (readonly, showLineNumbers) => {
-                this.aceEditor.setOptions({
-                    readOnly: readonly,
-                    highlightActiveLine: !readonly,
-                    highlightGutterLine: !readonly,
-                });
+        useEffect(() => {
+            if (!this.aceEditor) {
+                return;
+            }
+            const readonly = this.props.readonly;
+            this.aceEditor.setOptions({
+                readOnly: readonly,
+                highlightActiveLine: !readonly,
+                highlightGutterLine: !readonly,
+            });
 
-                this.aceEditor.renderer.setOptions({
-                    displayIndentGuides: !readonly,
-                    showGutter: !readonly && showLineNumbers,
-                });
+            this.aceEditor.renderer.setOptions({
+                displayIndentGuides: !readonly,
+                showGutter: !readonly && this.props.showLineNumbers,
+            });
 
-                this.aceEditor.renderer.$cursorLayer.element.style.display = readonly
-                    ? "none"
-                    : "block";
-            },
-            () => [this.props.readonly, this.props.showLineNumbers]
-        );
+            this.aceEditor.renderer.$cursorLayer.element.style.display = readonly
+                ? "none"
+                : "block";
+        });
 
-        useLayoutEffect(
-            (sessionId, mode, value) => {
-                let session = sessions[sessionId];
-                if (session) {
-                    if (session.getValue() !== value) {
-                        ignoredAceChange = true;
-                        session.setValue(value);
-                        ignoredAceChange = false;
-                    }
-                } else {
-                    session = new window.ace.EditSession(value);
-                    session.setUndoManager(new window.ace.UndoManager());
-                    session.setOptions({
-                        useWorker: false,
-                        tabSize: 2,
-                        useSoftTabs: true,
-                    });
-                    session.on("change", onChange);
-                    sessions[sessionId] = session;
+        useEffect(() => {
+            if (!this.aceEditor) {
+                return;
+            }
+            const sessionId = this.props.sessionId;
+            const value = this.props.value;
+            let session = sessions[sessionId];
+            if (session) {
+                if (session.getValue() !== value) {
+                    ignoredAceChange = true;
+                    session.setValue(value);
+                    ignoredAceChange = false;
+                    // setValue moves the cursor to the document start; re-apply the
+                    // requested position (read untracked: this effect reacts to the
+                    // value, not to the cursor, which the cursor effect below owns).
+                    this.setCursorPosition(untrack(() => this.props.cursorPosition));
                 }
+            } else {
+                session = new window.ace.EditSession(value);
+                session.setUndoManager(new window.ace.UndoManager());
+                session.setOptions({
+                    useWorker: false,
+                    tabSize: 2,
+                    useSoftTabs: true,
+                });
+                session.on("change", onChange);
+                sessions[sessionId] = session;
+            }
 
-                session.setMode(this.aceMode);
-                this.aceEditor.setSession(session);
-            },
-            () => [this.props.sessionId, this.props.mode, this.props.value]
-        );
+            session.setMode(this.aceMode);
+            this.aceEditor.setSession(session);
+        });
 
-        useLayoutEffect(
-            (cursorPosition) => {
-                this.setCursorPosition(cursorPosition);
-            },
-            () => [this.props.cursorPosition]
-        );
+        useEffect(() => {
+            if (!this.aceEditor) {
+                return;
+            }
+            this.setCursorPosition(this.props.cursorPosition);
+        });
+    }
+
+    get aceEditor() {
+        return this._aceEditor();
     }
 
     get aceMode() {
         const mode = this.props.mode;
         if (mode) {
+            // untracked: don't re-run the session effect (which resets the cursor) on every new modeOptions ref
             return {
                 path: `ace/mode/${mode}`,
-                ...(this.props.modeOptions || {}),
+                ...untrack(() => this.props.modeOptions || {}),
             };
         }
         return "";
