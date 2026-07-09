@@ -33,6 +33,7 @@ test("should only display the table ui menu if the table isContentEditable=true"
     await expectElementCount(".o-we-table-menu", 2);
 });
 
+test.tags("desktop");
 test("should display the table ui menu only if hover on first row/col", async () => {
     const { el } = await setupEditor(`
         <table>
@@ -60,6 +61,7 @@ test("should display the table ui menu only if hover on first row/col", async ()
     await waitForNone(".o-we-table-menu");
 });
 
+test.tags("desktop");
 test("should not display the table UI menu when hovering over non-first row/col cells", async () => {
     const { el } = await setupEditor(`
         <table>
@@ -78,6 +80,25 @@ test("should not display the table UI menu when hovering over non-first row/col 
     await hover(el.querySelector("td.b"));
     await animationFrame();
     await expectElementCount(".o-we-table-menu", 0);
+});
+
+test.tags("mobile");
+test("should display row and column menus when focusing any table cell on mobile", async () => {
+    await setupEditor(`
+        <table>
+            <tbody>
+                <tr><td>1</td><td class="a">2</td><td>3</td></tr>
+                <tr><td>4</td><td class="b">5[]</td><td>6</td></tr>
+                <tr><td class="c">7</td><td>8</td><td>9</td></tr>
+            </tbody>
+        </table>`);
+
+    for (const selector of ["td.a", "td.b", "td.c"]) {
+        await manuallyDispatchProgrammaticEvent(queryOne(selector), "touchend");
+        await animationFrame();
+        await expectElementCount("[data-type='column'].o-we-table-menu", 1);
+        await expectElementCount("[data-type='row'].o-we-table-menu", 1);
+    }
 });
 
 test("should not display the table ui menu if the table element isContentEditable=false", async () => {
@@ -739,10 +760,10 @@ test("basic delete column operation", async () => {
 
     // hover on td to show col ui
     await hover(el.querySelector("td.b"));
-    await waitFor(".o-we-table-menu");
+    await waitFor("[data-type='column'].o-we-table-menu");
 
     // click on it to open dropdown
-    await click(".o-we-table-menu");
+    await click("[data-type='column'].o-we-table-menu");
     await waitFor("div[name='delete']");
 
     // delete column
@@ -788,10 +809,10 @@ test("basic clear column content operation", async () => {
 
     // hover on td to show col ui
     await hover(el.querySelector("td.b"));
-    await waitFor(".o-we-table-menu");
+    await waitFor("[data-type='column'].o-we-table-menu");
 
     // click on it to open dropdown
-    await click(".o-we-table-menu");
+    await click("[data-type='column'].o-we-table-menu");
     await waitFor("div[name='clear_content']");
 
     // clear content of the column
@@ -837,10 +858,10 @@ test("basic delete row operation", async () => {
 
     // hover on td to show col ui
     await hover(el.querySelector("td.c"));
-    await waitFor(".o-we-table-menu");
+    await waitFor("[data-type='row'].o-we-table-menu");
 
     // click on it to open dropdown
-    await click(".o-we-table-menu");
+    await click("[data-type='row'].o-we-table-menu");
     await waitFor("div[name='delete']");
 
     // delete row
@@ -885,10 +906,10 @@ test("basic clear row content operation", async () => {
 
     // hover on td to show col ui
     await hover(el.querySelector("td.c"));
-    await waitFor(".o-we-table-menu");
+    await waitFor("[data-type='row'].o-we-table-menu");
 
     // click on it to open dropdown
-    await click(".o-we-table-menu");
+    await click("[data-type='row'].o-we-table-menu");
     await waitFor("div[name='clear_content']");
 
     // clear content of the row
@@ -934,10 +955,10 @@ test("insert column left operation", async () => {
 
     // hover on td to show col ui
     await hover(el.querySelector("td.b"));
-    await waitFor(".o-we-table-menu");
+    await waitFor("[data-type='column'].o-we-table-menu");
 
     // click on it to open dropdown
-    await click(".o-we-table-menu");
+    await click("[data-type='column'].o-we-table-menu");
     await waitFor("div[name='insert_left']");
 
     // insert column left
@@ -990,10 +1011,10 @@ test("editable should be focused after delete operation", async () => {
 
     // hover on td to show col ui
     await hover(el.querySelector("td.a"));
-    await waitFor(".o-we-table-menu");
+    await waitFor("[data-type='column'].o-we-table-menu");
 
     // click on it to open dropdown
-    await click(".o-we-table-menu");
+    await click("[data-type='column'].o-we-table-menu");
     await waitFor("div[name='delete']");
 
     // delete column
@@ -2017,7 +2038,6 @@ test("preserve table rows width on move row below operation", async () => {
         <p data-selection-placeholder=""><br></p>`)
     );
 });
-
 
 test("applies alternating row colors when 'Insert Alternate Colors' option is clicked", async () => {
     const { el } = await setupEditor(

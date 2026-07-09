@@ -9,6 +9,8 @@ import { isHtmlContentSupported } from "@html_editor/core/selection_plugin";
 import { TableDragDrop } from "./table_drag_drop";
 import { registry } from "@web/core/registry";
 import { getRowIndex } from "@html_editor/utils/table";
+import { isTableCell } from "@html_editor/utils/dom_info";
+import { hasTouch } from "@web/core/browser/feature_detection";
 
 /**
  * This plugin only contains the table ui feature (table picker, menus, ...).
@@ -97,6 +99,7 @@ export class TableUIPlugin extends Plugin {
         };
         this.addDomListener(this.document, "scroll", closeMenus, true);
         this.tableMenuMethods = Object.assign({}, ...this.getResource("table_menu_commands"));
+        this.addDomListener(this.document, "touchend", this.onTouchEnd);
     }
 
     openPicker() {
@@ -131,6 +134,14 @@ export class TableUIPlugin extends Plugin {
         }
     }
 
+    onTouchEnd(ev) {
+        const targetCell = closestElement(ev.target, isTableCell);
+        const isLocalOverlayClick = !targetCell && ev.target.closest(".oe-local-overlay");
+
+        if (!isLocalOverlayClick && this.activeTd !== targetCell) {
+            this.setActiveTd(targetCell);
+        }
+    }
     updateActiveCell(selectionData) {
         const selection = selectionData.editableSelection;
         const selectedTd = closestElement(selection.startContainer, ".o_selected_td");
@@ -194,13 +205,14 @@ export class TableUIPlugin extends Plugin {
         }
         const grid = this.dependencies.table.buildTableGrid(closestElement(td, "table"));
         const rowIndex = getRowIndex(td.parentElement);
-        if (grid[rowIndex][0] === td) {
+        const rowMenuCell = hasTouch() ? grid[rowIndex][0] : td;
+        if (grid[rowIndex][0] === rowMenuCell) {
             registry.category(this.config.localOverlayContainers.key).add(this.rowMenuOverlayKey, {
                 Component: TableMenu,
                 props: {
                     type: "row",
                     tableDragDropOverlay: this.tableDragDropOverlay,
-                    target: td,
+                    target: rowMenuCell,
                     dropdownState: this.createDropdownState(this.closeColumnMenu.bind(this)),
                     direction: this.config.direction || "ltr",
                     close: () => this.closeRowMenu(),
@@ -211,14 +223,16 @@ export class TableUIPlugin extends Plugin {
                 },
             });
         }
-        if (td.parentElement.rowIndex === 0) {
+        const colIndex = grid[rowIndex].findIndex((c) => td === c);
+        const columnMenuCell = hasTouch() ? grid[0][colIndex] : td;
+        if (columnMenuCell.parentElement.rowIndex === 0) {
             registry
                 .category(this.config.localOverlayContainers.key)
                 .add(this.columnMenuOverlayKey, {
                     Component: TableMenu,
                     props: {
                         type: "column",
-                        target: td,
+                        target: columnMenuCell,
                         tableDragDropOverlay: this.tableDragDropOverlay,
                         dropdownState: this.createDropdownState(this.closeRowMenu.bind(this)),
                         direction: this.config.direction || "ltr",
