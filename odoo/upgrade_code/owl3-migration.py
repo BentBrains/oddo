@@ -1102,6 +1102,7 @@ MISC_WHITELIST = {
 SERVICES_MAPPING = {
     "currency": ['CurrencyPlugin', '@web/webclient/currency_plugin'],
     "notification": ['NotificationPlugin', '@web/core/notifications/notification_plugin'],
+    "sortable": ['SortablePlugin', '@web/core/util/sortable_plugin'],
 }
 
 
