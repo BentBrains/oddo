@@ -9,7 +9,9 @@ from freezegun import freeze_time
 
 
 class TestOverviewGraph(BaseCommon):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = ('base.group_user',)
+
+    _test_user_name = 'Test User'
 
     @freeze_time("2024-06-06 11:00")
     def test_date_category_utc(self):

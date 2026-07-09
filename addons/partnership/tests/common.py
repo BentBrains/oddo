@@ -6,7 +6,7 @@ from odoo.addons.product.tests.common import ProductCommon
 
 class PartnershipCommon(ProductCommon):
 
-    _test_groups = (
+    _test_user_groups = (
         'product.group_product_manager',
     )
 

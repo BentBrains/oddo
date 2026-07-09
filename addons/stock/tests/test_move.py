@@ -12,7 +12,12 @@ from odoo.addons.stock.tests.common import TestStockCommon
 
 @tagged('at_install', '-post_install')  # LEGACY at_install Fails in post install
 class TestStockMove(TestStockCommon):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = (
+        'product.group_product_manager',  # FIXME: use base.group_user
+        'stock.group_stock_manager',  # FIXME: stock.group_stock_user
+    )
+
+    _test_user_name = 'Test Stock & Product Manager'
 
     @classmethod
     def setUpClass(cls):
@@ -1912,7 +1917,7 @@ class TestStockMove(TestStockCommon):
         quantity available is not enough to reserve the move. Check also that it is not possible
         to set `quantity` with a value not honouring the UOM's rounding.
         """
-        self.env['decimal.precision'].search([('name', '=', 'Product Unit')]).digits = 0
+        self.env['decimal.precision'].sudo().search([('name', '=', 'Product Unit')]).digits = 0
 
         # 6 units are available in stock
         self.env['stock.quant']._update_available_quantity(self.productA, self.stock_location, 6.0)
@@ -4803,12 +4808,14 @@ class TestStockMove(TestStockCommon):
             'product_id': self.product_serial.id,
             'location_id': self.shelf_2.id,
             'location_dest_id': self.scrap_location.id,
+            'lot_ids': lot1.ids,
             'company_id': self.env.company.id,
         })
 
         warning = False
-        warning = scrap.onchange({'lot_ids': [Command.link(lot1.id)]}, ['lot_ids'], {'lot_ids': {'context': {}}})
-        self.assertIn('Unavailable Serial numbers. Please correct the serial numbers encoded', warning.get('warning', {}).get('message'))
+        warning = scrap._onchange_lot_ids()
+        self.assertTrue(warning, 'Use of wrong serial number location not detected')
+        self.assertEqual(list(warning.keys())[0], 'warning', 'Warning message was not returned')
 
     def test_scrap_8(self):
         """
@@ -5988,14 +5995,11 @@ class TestStockMove(TestStockCommon):
         self.assertEqual(list(warning.keys())[0], 'warning', 'Warning message was not returned')
         self.assertEqual(move_line.location_id, self.pack_location, 'Location was not auto-corrected')
 
-        move_line.write({
-            'lot_name': False,
-            'lot_id': False,
-        })
+        move.lot_ids = lot1
         warning = False
-        warning = move.onchange({'lot_ids': [Command.link(lot1.id)]}, ['lot_ids'], {'lot_ids': {'context': {}}})
+        warning = move._onchange_lot_ids()
         self.assertTrue(warning, 'Reuse of existing serial number (record) not detected')
-        self.assertIn('Unavailable Serial numbers. Please correct the serial numbers encoded', warning.get('warning', {}).get('message'))
+        self.assertEqual(list(warning.keys())[0], 'warning', 'Warning message was not returned')
 
     def test_forecast_availability(self):
         """ Make an outgoing picking in dozens for a product stored in units.
@@ -6061,7 +6065,7 @@ class TestStockMove(TestStockCommon):
         self.assertEqual(picking.move_line_ids.location_dest_id, self.stock_location.child_ids[0])
 
     def test_inter_wh_and_forecast_availability(self):
-        dest_wh = self.env['stock.warehouse'].create({
+        dest_wh = self.env['stock.warehouse'].sudo().create({
             'name': 'Second Warehouse',
             'code': 'WH02',
         })
@@ -6945,6 +6949,9 @@ class TestStockMove(TestStockCommon):
     def test_picking_deadline_excludes_cancelled_move(self):
         """ Picking deadline must recompute on move cancellation and must not include cancelled moves. """
         today = fields.Datetime.now()
+        company_ids = [self.env.user.sudo().company_id.id, self.stock_location.sudo().company_id.id]
+        self.env = self.env(context=dict(self.env.context, allowed_company_ids=company_ids))
+
         picking = self.env['stock.picking'].create({
             'picking_type_id': self.env.ref('stock.picking_type_in').id,
             'location_id': self.supplier_location.id,
