@@ -278,11 +278,16 @@ export class DateTimeField extends Component {
         } else {
             const showDate =
                 !showTime || valueIndex !== 1 || !values[0] || !values[0].hasSame(value, "day");
+            let format = numeric && showTime ? localization.dateTimeFormat : undefined;
+            if (format && !showSeconds) {
+                format = format.replace(/:ss/i, "");
+            }
             return formatDateTime(value, {
                 numeric,
                 showSeconds,
                 showTime,
                 showDate,
+                format,
             });
         }
     }

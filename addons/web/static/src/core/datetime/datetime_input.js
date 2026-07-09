@@ -36,6 +36,8 @@ export class DateTimeInput extends Component {
         const pickerProps = this.pickerProps;
         useDateTimePicker({
             format: this.props.format,
+            // But dateTimeInputOwnProps has no rounding property defined!
+            // I think the rounding is passed through the pickerProps
             showSeconds: this.props.rounding <= 0,
             get pickerProps() {
                 return pickerProps;
