@@ -222,6 +222,7 @@
             # account
             'account/static/src/helpers/*.js',
             'account/static/src/services/account_move_service.js',
+            'web/static/src/views/fields/additional_identifiers/**/*',
 
             'mail/static/src/core/common/sound_effects_service.js',
             "web/static/src/core/browser/router.js",
