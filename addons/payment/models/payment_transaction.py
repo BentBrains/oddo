@@ -254,7 +254,7 @@ class PaymentTransaction(models.Model):
             })
 
             # Include provider-specific create values
-            values.update(self._get_specific_create_values(provider.code, values))
+            values.update(self._get_specific_create_values(provider.code, values))  # TODO-PDA
 
         txs = super().create(vals_list)
 
@@ -594,7 +594,7 @@ class PaymentTransaction(models.Model):
             # The payment preparation requests made by some providers are safe to replay
             payment_safe_write=True
         )
-
+        # TODO-PDA after clicking 'Pay', check validity of the amount
         processing_values = {
             "provider_id": self.provider_id.id,
             "provider_code": self.provider_code,
@@ -840,7 +840,7 @@ class PaymentTransaction(models.Model):
             "provider_id": self.provider_id.id,
             "payment_method_id": self.payment_method_id.id,
             "reference": self._compute_reference(self.provider_code, prefix=reference_prefix),
-            "amount": amount,
+            "amount": amount,  # TODO-PDA compute amount - already paid (child)
             "currency_id": self.currency_id.id,
             "token_id": self.token_id.id,
             "operation": operation,

@@ -219,6 +219,7 @@ export class PaymentForm extends Interaction {
      */
     async _expandInlineForm(radio) {
         this._collapseInlineForms(); // Collapse previously opened inline forms.
+        this._collapseAmountInputs(); // Collapse previously opened amount inputs.
         this._setPaymentFlow(); // Reset the payment flow to let providers overwrite it.
 
         // Prepare the inline form of the selected payment option.
@@ -259,6 +260,9 @@ export class PaymentForm extends Interaction {
         if (inlineForm && isVisible(inlineForm)) {
             inlineForm.classList.remove('d-none');
         }
+        // Display the amount input.
+        const amountInput = this._getAmountInput(radio);
+        amountInput?.classList.remove('d-none');
     }
 
     /**
@@ -270,6 +274,18 @@ export class PaymentForm extends Interaction {
     _collapseInlineForms() {
         this.el.querySelectorAll('[name="o_payment_inline_form"]').forEach(inlineForm => {
             inlineForm.classList.add('d-none');
+        });
+    }
+
+    /**
+     * Collapse all amount inputs of the current interaction.
+     *
+     * @private
+     * @return {void}
+     */
+    _collapseAmountInputs() {
+        this.el.querySelectorAll('[name="o_payment_amount_input"]').forEach(amountInput => {
+            amountInput.classList.add('d-none');
         });
     }
 
@@ -577,6 +593,18 @@ export class PaymentForm extends Interaction {
     _getInlineForm(radio) {
         const inlineFormContainer = radio.closest('[name="o_payment_option"]');
         return inlineFormContainer?.querySelector('[name="o_payment_inline_form"]');
+    }
+
+    /**
+     * Determine and return the amount input of the selected payment option.
+     *
+     * @private
+     * @param {HTMLInputElement} radio - The radio button linked to the payment option.
+     * @return {Element | null} The amount input of the selected payment option, if any.
+     */
+    _getAmountInput(radio) {
+        const optionContainer = radio.closest('[name="o_payment_option"]');
+        return optionContainer?.querySelector('[name="o_payment_amount_input"]');
     }
 
     /**

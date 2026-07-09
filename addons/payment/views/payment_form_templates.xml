@@ -298,6 +298,22 @@
                     </div>
                 </div>
             </div>
+            <!-- === Split payment amount === -->
+            <div t-if="pm_sudo.support_split_payments"
+                 name="o_payment_amount_input"
+                 class="w-100 mb-0 d-none"
+            >
+                <label t-attf-for="o_payment_amount_{{pm_sudo.id}}" class="mt-0">
+                    <small>Amount</small>
+                </label>
+                <input type="number"
+                       t-attf-name="o_payment_amount_{{pm_sudo.id}}"
+                       t-attf-id="o_payment_amount_{{pm_sudo.id}}"
+                       class="form-control"
+                       t-att-value="pm_sudo._get_allowed_amount(amount=amount)"
+                       placeholder="0"
+                />
+            </div>
             <!-- === Help message === -->
             <div t-if="not is_html_empty(provider_sudo.pre_msg)"
                  class="w-100 mb-0 ms-4 small text-600"
