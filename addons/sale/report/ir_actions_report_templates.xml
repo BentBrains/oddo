@@ -181,9 +181,10 @@
                                 <t t-if="not show_section_total">
                                     <t t-set="section_name_colspan" t-value="99"/>
                                 </t>
+                                <t t-set="default_section_uom" t-value="doc.env.ref('uom.product_uom_unit')"/>
                                 <t
                                     t-set="show_section_qty_uom"
-                                    t-value="line.section_qty != 1 or line.section_uom_id.name != 'Units'"
+                                    t-value="line.section_qty != 1 or line.section_uom_id != default_section_uom"
                                 />
 
                                 <td
@@ -205,13 +206,8 @@
                                         t-if="show_section_qty_uom"
                                         class="text-muted fw-normal ms-1"
                                     >(<span
-                                            t-if="line.section_qty == int(line.section_qty)"
                                             t-field="line.section_qty"
-                                            t-options="{'widget': 'integer'}"
-                                        /><span
-                                            t-else=""
-                                            t-field="line.section_qty"
-                                            t-options="{'widget': 'float', 'decimal_precision': 'Product Unit of Measure'}"
+                                            t-options="{'widget': 'float', 'min_precision': 0}"
                                         /> <span t-field="line.section_uom_id"/>)</span>
                                 </td>
                                 <td t-if="show_section_total" name="td_section_price" class="text-end o_price_total">

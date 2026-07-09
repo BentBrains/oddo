@@ -74,12 +74,17 @@ class SaleOrderTemplateLine(models.Model):
     collapse_prices = fields.Boolean()
     section_qty = fields.Float(
         string="Section Quantity",
-        default=1.0,
+        digits="Product Unit",
+        compute="_compute_section_qty",
+        store=True,
+        readonly=False,
     )
     section_uom_id = fields.Many2one(
         comodel_name="uom.uom",
         string="Section Unit of Measure",
-        default=lambda self: self.env.ref("uom.product_uom_unit"),
+        compute="_compute_section_uom",
+        store=True,
+        readonly=False,
     )
 
     # Technical fields which stores values for product SO line without product_id
@@ -136,6 +141,22 @@ class SaleOrderTemplateLine(models.Model):
         self.mandatory_product = (
             self.env["ir.config_parameter"].sudo().get_bool("sale.mandatory_product")
         )
+
+    @api.depends("display_type")
+    def _compute_section_qty(self):
+        for line in self:
+            if line.display_type in ("line_section", "line_subsection"):
+                line.section_qty = 1.0
+            else:
+                line.section_qty = False
+
+    @api.depends("display_type")
+    def _compute_section_uom(self):
+        for line in self:
+            if line.display_type in ("line_section", "line_subsection"):
+                line.section_uom_id = self.env.ref("uom.product_uom_unit").id
+            else:
+                line.section_uom_id = False
 
     # === CRUD METHODS ===#
 

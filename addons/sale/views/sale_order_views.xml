@@ -450,7 +450,7 @@
                         <field name="transaction_count" widget="statinfo" string="Payments"/>
                     </button>
                 </div>
-                <div 
+                <div
                     class="badge rounded-pill text-bg-secondary float-end fs-6 border-0"
                     invisible="not locked"
                 >

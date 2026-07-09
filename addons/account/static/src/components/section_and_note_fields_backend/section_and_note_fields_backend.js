@@ -159,6 +159,8 @@ export class SectionAndNoteListRenderer extends ListRenderer {
      */
     get optionalFieldGroups() {
         const groups = super.optionalFieldGroups;
+        console.log("TEST");
+        console.log("groups", groups);
         return groups.map(group => {
             return {
                 ...group,
@@ -190,7 +192,7 @@ export class SectionAndNoteListRenderer extends ListRenderer {
                         if (oldUom && newUom && oldUom !== newUom) {
                             ratio = 1 / await this.env.services.orm.call(
                                 "sale.order.line",
-                                "compute_uom_ratio",
+                                "get_uom_ratio",
                                 [],
                                 {
                                     old_uom_id: oldUom,

@@ -409,12 +409,18 @@ class SaleOrderLine(models.Model):
         string="Is Product Mandatory", compute="_compute_mandatory_product"
     )
     section_qty = fields.Float(
-        string="Section Quantity", default=1.0
+        string="Section Quantity",
+        digits="Product Unit",
+        compute="_compute_section_qty",
+        store=True,
+        readonly=False,
     )  # The total quantity of the section
     section_uom_id = fields.Many2one(
         comodel_name="uom.uom",
         string="Section Unit of Measure",
-        default=lambda self: self.env.ref("uom.product_uom_unit"),
+        compute="_compute_section_uom",
+        store=True,
+        readonly=False,
     )  # The unit of measure of the section
 
     # === COMPUTE METHODS ===#
@@ -1570,19 +1576,21 @@ class SaleOrderLine(models.Model):
             self.env["ir.config_parameter"].sudo().get_bool("sale.mandatory_product")
         )
 
-    @api.model
-    def compute_uom_ratio(self, old_uom_id, new_uom_id):
-        """Compute the ratio between 2 UoM."""
-        if not old_uom_id or not new_uom_id or old_uom_id == new_uom_id:
-            return 1.0
+    @api.depends("display_type")
+    def _compute_section_qty(self):
+        for line in self:
+            if line.display_type in ("line_section", "line_subsection"):
+                line.section_qty = 1.0
+            else:
+                line.section_qty = False
 
-        old_uom = self.env["uom.uom"].browse(old_uom_id)
-        new_uom = self.env["uom.uom"].browse(new_uom_id)
-
-        if not old_uom._has_common_reference(new_uom):
-            return 1.0
-
-        return old_uom._compute_quantity(1.0, new_uom, round=False)
+    @api.depends("display_type")
+    def _compute_section_uom(self):
+        for line in self:
+            if line.display_type in ("line_section", "line_subsection"):
+                line.section_uom_id = self.env.ref("uom.product_uom_unit").id
+            else:
+                line.section_uom_id = False
 
     # === CONSTRAINT METHODS ===#
 
@@ -2039,6 +2047,20 @@ class SaleOrderLine(models.Model):
             and line.parent_id.parent_id == self
         )
         return is_direct_child or is_indirect_child
+
+    @api.model
+    def get_uom_ratio(self, old_uom_id, new_uom_id):
+        """Compute the ratio between 2 UoM."""
+        if not old_uom_id or not new_uom_id or old_uom_id == new_uom_id:
+            return 1.0
+
+        old_uom = self.env["uom.uom"].browse(old_uom_id)
+        new_uom = self.env["uom.uom"].browse(new_uom_id)
+
+        if not old_uom._has_common_reference(new_uom):
+            return 1.0
+
+        return old_uom._compute_quantity(1.0, new_uom, round=False)
 
     # === CORE METHODS OVERRIDES ===#
 
