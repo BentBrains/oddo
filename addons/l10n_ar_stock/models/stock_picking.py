@@ -54,7 +54,7 @@ class StockPicking(models.Model):
             self.l10n_ar_cai_data = {
                 'document_type_id': picking_type.l10n_ar_document_type_id.id,
                 'cai_authorization_code': picking_type.l10n_ar_cai_authorization_code,
-                'cai_expiration_date': picking_type.l10n_ar_cai_expiration_date.strftime('%Y-%m-%d'),
+                'cai_expiration_date': picking_type.l10n_ar_cai_expiration_date and picking_type.l10n_ar_cai_expiration_date.strftime('%Y-%m-%d'),
                 'sequence_number_start': picking_type.l10n_ar_sequence_number_start,
                 'sequence_number_end': picking_type.l10n_ar_sequence_number_end,
             }
