@@ -1097,6 +1097,19 @@ $-product-radius-map: (
     }
 }
 
+.accordion-header{
+    display: flex !important;
+    align-items: center;
+    width: 100%;
+}
+
+.nav-item > a,
+.nav-item > div > a,
+.accordion-header > a {
+    flex: 1;
+    white-space: nowrap;
+}
+
 // ==== Main Details Container =================================================
 // The product details container behaves differently from the default Bootstrap
 // container. Gap, gutter, and padding are carefully adjusted to handle specific
