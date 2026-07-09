@@ -39,7 +39,7 @@ class ProductProduct(models.Model):
 
     # === COMPUTE METHODS ===#
 
-    @api.depends("product_template_image_ids", "product_template_image_ids.attribute_value_ids")
+    @api.depends("product_template_image_ids")
     def _compute_variant_image_ids(self):
         for product in self:
             variant_ptavs = product.product_template_attribute_value_ids
@@ -68,7 +68,9 @@ class ProductProduct(models.Model):
                 not product.image_variant_1920
                 or product.image_variant_1920.content in product_images_content
             ):
-                product.image_variant_1920 = product.variant_image_ids[0].image_1920
+                product.image_variant_1920 = product.variant_image_ids.sorted("sequence")[
+                    0
+                ].image_1920
 
     @api.depends_context("lang")
     @api.depends("product_tmpl_id.website_url", "product_template_attribute_value_ids")
@@ -86,7 +88,7 @@ class ProductProduct(models.Model):
     # === CRUD METHODS === #
 
     def write(self, vals):
-        if not vals.get("active"):
+        if "active" in vals and not vals["active"]:
             # unlink draft lines containing the archived product
             self.env["sale.order.line"].sudo().search([
                 ("state", "=", "draft"),
@@ -139,7 +141,7 @@ class ProductProduct(models.Model):
         from different models (template, variant and image).
 
         It contains in this order: the main image of the variant (which will fall back on the first
-        extra image of variant, if unset), the Variant Extra Images.
+        extra image of the variant, if unset), the Variant Extra Images.
         """
         self.ensure_one()
         extra_images = list(self._get_all_extra_images_to_display())
@@ -375,7 +377,7 @@ class ProductProduct(models.Model):
             return self._get_available_uoms()[:1] or self.uom_id
         return super()._get_main_uom()
 
-    def _get_extra_tracking_values(self, *, res_model=None, res_id=None, **_kwargs):
+    def _get_extra_tracking_values(self, res_model=None, res_id=None, **_kwargs):
         extra_tracking_values = {}
         if res_model == self._name and res_id:
             extra_tracking_values["product_id"] = res_id

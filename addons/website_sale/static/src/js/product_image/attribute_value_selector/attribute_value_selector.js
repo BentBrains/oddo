@@ -33,6 +33,7 @@ export class AttributeValueSelector extends Component {
                 "get_attribute_value_mapping",
                 [this.props.record.data.product_tmpl_id.id]
             );
+            this.state.selectedValues = new Set(this.props.record.data[this.props.name].currentIds);
         });
     }
 
@@ -52,15 +53,7 @@ export class AttributeValueSelector extends Component {
     }
 
     get selectedValuesCount() {
-        return this.props.record.data[this.props.name].count || _t("All");
-    }
-
-    /**
-     * Synchronize the local selection state with the current field values before
-     * the dropdown is opened.
-     */
-    async beforeOpen() {
-        this.state.selectedValues = new Set(this.props.record.data[this.props.name].currentIds);
+        return this.state.selectedValues.size || _t("All");
     }
 
     /**
@@ -83,18 +76,18 @@ export class AttributeValueSelector extends Component {
      */
     onDropdownStateChanged(isOpen) {
         if (!isOpen) {
-            const initialValues = this.props.record.data[this.props.name].currentIds || [];
-            const finalValues = [...this.state.selectedValues];
+            const initialValues = new Set(this.props.record.data[this.props.name].currentIds || []);
+            const finalValues = new Set(this.state.selectedValues);
 
             if (
-                initialValues.length === finalValues.length &&
-                initialValues.every((value) => finalValues.includes(value))
+                initialValues.size === finalValues.size &&
+                [...initialValues].every((value) => finalValues.has(value))
             ) {
                 return;
             }
 
             this.props.record.update({
-                [this.props.name]: [x2ManyCommands.set(finalValues)],
+                [this.props.name]: [x2ManyCommands.set([...finalValues])],
             });
         }
     }

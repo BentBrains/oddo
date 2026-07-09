@@ -28,7 +28,10 @@ class ProductImage(models.Model):
         string="Can Image 1024 be zoomed", compute="_compute_can_image_1024_be_zoomed", store=True
     )
 
-    attribute_value_ids = fields.Many2many("product.template.attribute.value")
+    attribute_value_ids = fields.Many2many(
+        comodel_name="product.template.attribute.value",
+        relation="product_image_attribute_value_rel",
+    )
     has_attribute_value = fields.Boolean(compute="_compute_has_attribute_value", store=True)
     image_type = fields.Selection(
         selection=[("primary", "Primary"), ("secondary", "Secondary")], default=False
@@ -70,8 +73,30 @@ class ProductImage(models.Model):
         return images
 
     def write(self, vals):
+        for image in self:
+            invalid_sequence = (
+                "sequence" in vals
+                and image.video_url
+                and image.product_tmpl_id.computed_main_image_id
+                and vals["sequence"] <= image.product_tmpl_id.computed_main_image_id.sequence
+            )
+            invalid_video = (
+                vals.get("video_url") and image == image.product_tmpl_id.computed_main_image_id
+            )
+
+            if invalid_sequence or invalid_video:
+                raise ValidationError(
+                    image.env._("You can't use a video as the product's main image.")
+                )
+
         res = super().write(vals)
 
-        if {"sequence", "attribute_value_ids", "image_1920", "video_url"} & vals.keys():
+        if {"sequence", "attribute_value_ids", "image_1920"} & vals.keys():
             self.product_tmpl_id._update_images_type()
+        return res
+
+    def unlink(self):
+        product_templates = self.mapped("product_tmpl_id")
+        res = super().unlink()
+        product_templates._update_images_type(restore_computed=True)
         return res

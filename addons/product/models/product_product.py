@@ -131,11 +131,11 @@ class ProductProduct(models.Model):
 
     # all image_variant fields are technical and should not be displayed to the user
     image_variant_1920 = fields.Image(
-        "Variant Image",
-        compute='_compute_image_variant_1920',
-        store=True,
+        string="Variant Image",
         max_width=1920,
         max_height=1920,
+        compute="_compute_image_variant_1920",
+        store=True,
     )
 
     # resized fields stored (as attachment) for performance

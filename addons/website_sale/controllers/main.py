@@ -909,13 +909,13 @@ class WebsiteSale(payment_portal.PaymentPortal):
 
         main_image_is_computed = (
             product.variant_image_ids
-            and product.variant_image_ids[:1].image_1920.content == product.image_1920.content
+            and product.variant_image_ids[0].image_1920.content == product.image_1920.content
         )
 
         if main_image_is_computed:
             product_images = list(product._get_all_extra_images_to_display())
             if image_to_resequence._name != "product.image":
-                image_to_resequence = product.variant_image_ids[:1]
+                image_to_resequence = product.variant_image_ids[0]
         else:
             product_images = (product or product_template)._get_images()
 

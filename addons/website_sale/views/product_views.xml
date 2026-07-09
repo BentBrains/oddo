@@ -226,7 +226,6 @@
                             class="o_website_sale_image_list"
                             context="{
                                 'default_name': name,
-                                'default_product_variant_ids': [id],
                                 'default_attribute_value_ids': product_template_attribute_value_ids,
                                 'default_product_tmpl_id': product_tmpl_id,
                                 'variant_image_ids': variant_image_ids,

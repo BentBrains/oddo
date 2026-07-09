@@ -7,14 +7,14 @@ class ProductAttributeValue(models.Model):
     _inherit = "product.attribute.value"
 
     def write(self, vals):
-        invalidate = "sequence" in vals and any(
-            record.sequence != vals["sequence"] for record in self
+        reordered_pavs = "sequence" in vals and self.filtered(
+            lambda pav: pav.sequence != vals["sequence"]
         )
 
         res = super().write(vals)
 
-        if invalidate:
-            templates = self.mapped("pav_attribute_line_ids.product_tmpl_id")
+        if reordered_pavs:
+            templates = reordered_pavs.mapped("pav_attribute_line_ids.product_tmpl_id")
             templates._update_images_type()
 
         return res
