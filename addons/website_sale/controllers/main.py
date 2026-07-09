@@ -1687,18 +1687,15 @@ class WebsiteSale(payment_portal.PaymentPortal):
     )
     def extra_info(self, **post):
         order_sudo = request.cart
-        # Check that this option is activated
         extra_step = self.env.website.viewref("website_sale.extra_info")
-        if not extra_step.active:
+        # Skip the extra step if it's disabled or the cart has no product from the
+        # restricted categories.
+        if not extra_step.active or self.env.website._is_extra_step_hidden(order_sudo):
             return request.redirect(
                 self.env.website._get_next_breadcrumb_step_href(
                     "/shop/extra_info", order=order_sudo
                 )
             )
-
-        # Check category restriction
-        if self.env.website._is_extra_step_hidden(order_sudo):
-            return request.redirect("/shop/payment")
 
         # check that cart is valid
         if redirect := self.env["website.checkout.step"].validate_checkout_progress(
@@ -1993,7 +1990,7 @@ class WebsiteSale(payment_portal.PaymentPortal):
         if "extra_step_category_ids" in options:
             category_ids = options["extra_step_category_ids"]
             self.env.website.extra_step_category_ids = (
-                request.env["product.public.category"].browse(category_ids).exists()
+                self.env["product.public.category"].browse(category_ids).exists()
             )
 
         write_vals = {k: v for k, v in options.items() if k in writable_fields}

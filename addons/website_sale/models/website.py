@@ -287,11 +287,11 @@ class Website(models.Model):
     )
 
     extra_step_category_ids = fields.Many2many(
-        "product.public.category",
-        relation="website_extra_step_category_rel",
         string="Extra Step Categories",
         help="If set, the extra step is only shown when the cart contains "
         "products from these eCommerce categories.",
+        comodel_name="product.public.category",
+        relation="website_extra_step_category_rel",
     )
 
     # === COMPUTE METHODS ===#
@@ -1054,11 +1054,10 @@ class Website(models.Model):
     def _is_extra_step_hidden(self, order):
         """Whether `/shop/extra_info` should be hidden for the given order."""
         restricted_categories = self.sudo().extra_step_category_ids
-        return (
-            bool(order)
-            and bool(restricted_categories)
-            and not (order.order_line.product_id.public_categ_ids & restricted_categories)
-        )
+        if not (order and restricted_categories):
+            return False
+        order_categories = order.order_line.product_id.public_categ_ids
+        return not order_categories.filtered_domain([("id", "child_of", restricted_categories.ids)])
 
     def has_ecommerce_access(self):
         """Return whether the current user is allowed to access eCommerce-related content."""
