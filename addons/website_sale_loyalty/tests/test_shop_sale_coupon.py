@@ -15,7 +15,7 @@ from odoo.addons.website_sale_loyalty.controllers.main import WebsiteSale
 
 @tagged("post_install", "-at_install")
 class WebsiteSaleLoyaltyTestUi(TestSaleCommon, HttpCase):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_groups = None  # FIXME list needed groups
 
     @classmethod
     def setUpClass(cls):
@@ -269,7 +269,13 @@ class WebsiteSaleLoyaltyTestUi(TestSaleCommon, HttpCase):
 
 @tagged("post_install", "-at_install")
 class TestWebsiteSaleCoupon(HttpCase, WebsiteSaleCommon):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = (
+        'base.group_user',
+        'product.group_product_manager',
+        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+    )
+
+    _test_user_name = 'Test Sales & Product Manager'
 
     @classmethod
     def setUpClass(cls):

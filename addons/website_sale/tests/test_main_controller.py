@@ -11,7 +11,14 @@ from odoo.addons.sale.tests.common import SaleCommon
 
 @tagged("post_install", "-at_install")
 class TestPaymentProviderVisibility(PaymentHttpCommon, SaleCommon):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = (
+        'base.group_user',
+        'product.group_product_manager',
+        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+        'website.group_website_designer',  # website create/config
+    )
+
+    _test_user_name = 'Test Sales & Product Manager'
 
     def test_payment_provider_visibility_with_portal(self):
         """Check providers availability on the sales portal.
@@ -24,7 +31,7 @@ class TestPaymentProviderVisibility(PaymentHttpCommon, SaleCommon):
         base_url = self.env["ir.config_parameter"].sudo().get_base_url()
         website_portal.write({"domain": base_url})
 
-        self.provider.write({"website_id": website_portal.id})
+        self.provider.sudo().write({"website_id": website_portal.id})
         restricted_provider = (
             self
             .env["payment.provider"]

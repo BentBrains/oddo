@@ -50,9 +50,16 @@ def MockRequest(  # noqa: N802
 
 
 class WebsiteSaleCommon(DeliveryCommon):
-    _test_user_groups = ('sales_team.group_sale_salesman',)
+    _test_user_groups = (
+        'base.group_user',
+        'product.group_product_manager',
+        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+        # website_sale test bodies edit website config / pages / product publishing;
+        # website.group_website_designer grants CRUD on website + website.page.
+        'website.group_website_designer',
+    )
 
-    _test_user_name = 'Test Sales User'
+    _test_user_name = 'Test Sales & Product Manager'
 
     @classmethod
     def setUpClass(cls):
