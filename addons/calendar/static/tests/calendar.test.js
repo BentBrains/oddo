@@ -1,6 +1,12 @@
 import { defineCalendarModels } from "@calendar/../tests/calendar_test_helpers";
 import { beforeEach, expect, test } from "@odoo/hoot";
-import { contains, makeMockServer, mountView, onRpc } from "@web/../tests/web_test_helpers";
+import {
+    contains,
+    makeMockServer,
+    MockServer,
+    mountView,
+    onRpc,
+} from "@web/../tests/web_test_helpers";
 import { getOrigin } from "@web/core/utils/urls";
 
 defineCalendarModels();
@@ -76,4 +82,28 @@ test("Many2ManyAttendee: remove own attendee", async () => {
     await contains(".o_field_widget[name='partner_ids'] .o_delete", { visible: false }).click();
     await contains(".o_form_button_save").click();
     expect(".o_field_widget[name='partner_ids'] .o_tag").toHaveCount(1);
+});
+
+test("clearing the video link does not crash the CopyClipboardChar widget", async () => {
+    const pyEnv = MockServer.current.env;
+    onRpc("get_discuss_videocall_location", () => "http://this/is/tempurl");
+    pyEnv["calendar.event"].write([serverData.eventId], {
+        videocall_location: "http://this/is/tempurl",
+    });
+    await mountView({
+        type: "form",
+        resModel: "calendar.event",
+        resId: serverData.eventId,
+        arch: /*xml*/ `
+            <form js_class="calendar_form">
+                <field name="videocall_location" widget="CopyClipboardChar"/>
+                <button name="clear_videocall_location" type="object" string="Clear"/>
+            </form>
+        `,
+    });
+    expect(".o_field_widget[name='videocall_location'] input").toHaveValue(
+        "http://this/is/tempurl"
+    );
+    await contains("button[name='clear_videocall_location']").click();
+    expect(".o_field_widget[name='videocall_location'] input").toHaveValue("");
 });
