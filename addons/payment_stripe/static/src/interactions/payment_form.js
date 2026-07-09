@@ -145,21 +145,12 @@ patch(PaymentForm.prototype, {
             return;
         }
 
-        // For ACSS debit, elements are mounted later in _processDirectFlow after the
-        // client_secret is available, so skip the submit step here.
-        const stripePmType = (
-            this.stripeInlineFormValues?.['payment_methods_mapping']?.[paymentMethodCode]
-            ?? paymentMethodCode
-        );
-        if (stripePmType !== 'acss_debit') {
-            // Trigger form validation and wallet collection.
-            try {
-                await this.waitFor(this.stripeElements[paymentOptionId].submit());
-            } catch (error) {
-                this._displayErrorDialog(_t("Incorrect payment details"), error.message);
-                this._enableButton();
-                return;
-            }
+        try {
+            await this.waitFor(this.stripeElements[paymentOptionId].submit());
+        } catch (error) {
+            this._displayErrorDialog(_t("Incorrect payment details"), error.message);
+            this._enableButton();
+            return;
         }
 
         await super._initiatePaymentFlow(...arguments);
@@ -191,28 +182,24 @@ patch(PaymentForm.prototype, {
             ?? paymentMethodCode
         );
         if (stripePmType === 'acss_debit') {
-            const clientSecret = processingValues['client_secret'];
+            const clientSecret = processingValues.client_secret;
+
             this.stripeElements[paymentOptionId] = this.stripeJS.elements({
                 appearance: { theme: 'stripe' },
-                clientSecret: clientSecret,
+                clientSecret,
             });
             const paymentElement = this.stripeElements[paymentOptionId].create('payment', {
                 defaultValues: {
-                    billingDetails: this.stripeInlineFormValues['billing_details'],
+                    billingDetails: this.stripeInlineFormValues.billing_details,
                 },
             });
             paymentElement.on('loaderror', response => {
                 this._displayErrorDialog(
-                    _t("Cannot display the payment form"), response.error.message
+                    _t("Cannot display the payment form"),
+                    response.error.message,
                 );
             });
-            // Mount into the container stored during _prepareInlineForm.
             paymentElement.mount(this._acssStripeInlineForm);
-
-            // Wait for the element to be fully ready before submitting.
-            await new Promise((resolve) => paymentElement.on('ready', resolve));
-
-            // Submit the element to validate bank account details entered by the customer.
             try {
                 await this.waitFor(this.stripeElements[paymentOptionId].submit());
             } catch (error) {
