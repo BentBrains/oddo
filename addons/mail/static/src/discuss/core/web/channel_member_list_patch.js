@@ -15,11 +15,13 @@ patch(ChannelMemberList.prototype, {
         if (!this.canOpenChatWith(member)) {
             return;
         }
-        if (!this.avatarCard.isOpen) {
-            this.avatarCard.open(ev.currentTarget, {
-                id: member.persona.userId,
-            });
-        }
+        const target = ev.currentTarget;
+        this.store.getPartner({ partnerId: member.persona.id, notify: false }).then((partner) => {
+            if (!partner?.userId || this.avatarCard.isOpen) {
+                return;
+            }
+            this.avatarCard.open(target, { id: partner.userId });
+        });
     },
 });
 Object.assign(ChannelMemberList.components, { AvatarCardPopover });

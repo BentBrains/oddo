@@ -611,9 +611,10 @@ export class Store extends BaseStore {
      * @param {Object} param0
      * @param {number} param0.userId
      * @param {number} param0.partnerId
+     * @param {boolean} [param0.notify]
      * @returns {Promise<import("models").Persona> | undefined}
      */
-    async getPartner({ userId, partnerId }) {
+    async getPartner({ userId, partnerId, notify = true }) {
         if (userId) {
             let user = this.users[userId];
             if (!user) {
@@ -647,7 +648,7 @@ export class Store extends BaseStore {
                     [["partner_id", "=", partnerId]],
                     { context: { active_test: false } }
                 );
-                if (!userId) {
+                if (!userId && notify) {
                     this.env.services.notification.add(
                         _t("You can only chat with partners that have a dedicated user."),
                         { type: "info" }
