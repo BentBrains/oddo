@@ -1,6 +1,6 @@
-import { isRecord } from "./misc";
+import { isRecord, untrackFunctions } from "./misc";
 
-import { markRaw, proxy, toRaw } from "@odoo/owl";
+import { markRaw, proxy, signal } from "@odoo/owl";
 
 /** @typedef {import("./record").Record} Record */
 
@@ -70,13 +70,17 @@ export class RecordListInternal {
     /** @type {Record} */
     owner;
     /**
-     * @type {boolean} Technical flag to immediately read attribute.
-     * Useful to read `data` while passing to owl's proxy getter again to register observer.
+     * The localId list, this relation's sole storage. Exposed through the RecordList's
+     * `data` accessor (see there for the per-key vs. whole-list reactivity split); read
+     * raw via `dataSignal()` only for non-reactive bookkeeping.
+     *
+     * @type {import("@odoo/owl").Signal<string[]>}
      */
-    gettingField = false;
+    dataSignal = signal([]);
 
     constructor() {
         markRaw(this);
+        untrackFunctions(this, ["assign", "proxySet"]);
     }
 
     /**
@@ -142,9 +146,7 @@ export class RecordListInternal {
             // data and collection could be same record list,
             // save before clear to not push mutated recordlist that is empty
             const vals = [...collection];
-            const oldRecords = recordList._proxyInternal.slice
-                .call(recordList._proxy)
-                .map((recordProxy) => toRaw(recordProxy)._raw);
+            const oldRecords = recordList._proxy.slice().map((recordProxy) => recordProxy._raw);
             const newRecords = vals.map((val) =>
                 self.insert(recordList, val, function recordListAssignInsert(record) {
                     if (record.notIn(oldRecords)) {
@@ -236,13 +238,104 @@ export class RecordListInternal {
         } else {
             newRecordProxy = val;
         }
-        const newRecord = toRaw(newRecordProxy)._raw;
+        const newRecord = newRecordProxy._raw;
         fn?.(newRecord);
         if (!isRecord(val)) {
             // was preinserted, fully insert now
             recordList._store[targetModel].insert(val);
         }
         return newRecord;
+    }
+    proxyGet(recordList, name, recordListProxy) {
+        if (
+            typeof name === "symbol" ||
+            Object.keys(recordList).includes(name) ||
+            Object.prototype.hasOwnProperty.call(recordList.constructor.prototype, name)
+        ) {
+            let res = Reflect.get(...arguments);
+            if (typeof res === "function") {
+                res = res.bind(recordListProxy);
+            }
+            return res;
+        }
+        if (isComputeField(recordList) && !isEager(recordList)) {
+            setComputeInNeed(recordList);
+            if (isComputeOnNeed(recordList)) {
+                computeField(recordList);
+            }
+        }
+        if (name === "length") {
+            return recordListProxy.data.length;
+        }
+        if (isSortField(recordList) && !isEager(recordList)) {
+            setSortInNeed(recordList);
+            if (isSortOnNeed(recordList)) {
+                sortField(recordList);
+            }
+        }
+        if (typeof name !== "symbol" && !window.isNaN(parseInt(name))) {
+            // support for "array[index]" syntax
+            const index = parseInt(name);
+            return recordListProxy._store.recordByLocalId.get(recordListProxy.data[index]);
+        }
+        // Attempt an unimplemented array method call
+        const array = [...recordList[Symbol.iterator].call(recordListProxy)];
+        return array[name]?.bind(array);
+    }
+    proxySet(recordList, name, val, recordListProxy) {
+        const store = recordList._store;
+        return store.MAKE_UPDATE(function recordListSet() {
+            if (typeof name !== "symbol" && !window.isNaN(parseInt(name))) {
+                // support for "array[index] = r3" syntax
+                const index = parseInt(name);
+                recordList._.insert(recordList, val, function recordListSet_Insert(newRecord) {
+                    const oldRecord = recordList._store.recordByLocalId.get(
+                        recordList.data[index]
+                    )._raw;
+                    recordListProxy.data[index] = newRecord?.localId;
+                    if (oldRecord && oldRecord.notEq(newRecord)) {
+                        oldRecord._.uses.delete(recordList);
+                    }
+                    store._.ADD_QUEUE("onDelete", recordList._.owner, recordList._.name, oldRecord);
+                    const inverse = getInverse(recordList);
+                    if (inverse) {
+                        store._.updateFields(oldRecord, {
+                            [inverse]: [["DELETE", recordList._.owner]],
+                        });
+                    }
+                    if (newRecord) {
+                        newRecord._.uses.add(recordList);
+                        store._.ADD_QUEUE(
+                            "onAdd",
+                            recordList._.owner,
+                            recordList._.name,
+                            newRecord
+                        );
+                        if (inverse) {
+                            store._.updateFields(newRecord, {
+                                [inverse]: [["ADD", recordList._.owner]],
+                            });
+                        }
+                    }
+                });
+            } else if (name === "length") {
+                const newLength = parseInt(val);
+                if (newLength !== recordList.data.length) {
+                    if (newLength < recordList.data.length) {
+                        recordList.splice.call(
+                            recordListProxy,
+                            newLength,
+                            recordList.length - newLength
+                        );
+                    }
+                    recordListProxy.data.length = newLength;
+                    recordList._.syncLength(recordList);
+                }
+            } else {
+                return Reflect.set(recordList, name, val, recordListProxy);
+            }
+            return true;
+        });
     }
     /**
      * Sync reclist.data length with array length, as to not introduce confusion while debugging
@@ -258,143 +351,57 @@ export class RecordListInternal {
 export class RecordList extends Array {
     /** @type {import("models").Store} */
     _store;
-    /** @type {string[]} */
-    data = [];
     /** @type {this} */
     _raw;
     /** @type {this} */
-    _proxyInternal;
-    /** @type {this} */
     _proxy;
     _ = new RecordListInternal();
+    /**
+     * The localId list, as two deliberate reactive channels so each list operation
+     * notifies observers exactly once:
+     *  - reads and in-place mutations go through `proxy(dataSignal())`, owl's fine-grained
+     *    per-key reactivity, so a `push`/`splice` notifies only the positions that changed;
+     *  - whole-list replacement (`this.data = [...]`) goes through `dataSignal.set()`, the
+     *    signal's single atom, so a reorder notifies once, not once per moved index.
+     * Neither channel alone works: `signal.Array` is a single atom (an in-place push fires
+     * it twice and over-notifies), while a coarse `signal` with `.set` for everything loses
+     * the reorder's notify to immediateEffect re-entrancy (under-notifies). Both break the
+     * "record list sort should be manually observable" test.
+     *
+     * @type {string[]}
+     */
+    get data() {
+        return proxy(this._.dataSignal());
+    }
+    set data(localIds) {
+        this._.dataSignal.set(localIds);
+    }
 
     constructor() {
         super();
-        const recordList = this;
+        untrackFunctions(this, [
+            "add",
+            "clear",
+            "delete",
+            "pop",
+            "push",
+            "shift",
+            "splice",
+            "unshift",
+        ]);
+        const recordList = markRaw(this); // record list is reactive through data/dataSignal
         recordList._raw = recordList;
-        const recordListProxyInternal = new Proxy(recordList, {
-            /** @param {RecordList<R>} receiver */
-            get(recordList, name, recordListFullProxy) {
-                if (name === "data" && !recordList._.gettingField) {
-                    recordList._.gettingField = true;
-                    const res = recordList._proxy.data;
-                    recordList._.gettingField = false;
-                    return res;
-                }
-                if (
-                    recordList._.gettingField ||
-                    typeof name === "symbol" ||
-                    Object.keys(recordList).includes(name) ||
-                    Object.prototype.hasOwnProperty.call(recordList.constructor.prototype, name)
-                ) {
-                    let res = Reflect.get(...arguments);
-                    if (typeof res === "function") {
-                        res = res.bind(recordListFullProxy);
-                    }
-                    return res;
-                }
-                if (isComputeField(recordList) && !isEager(recordList)) {
-                    setComputeInNeed(recordList);
-                    if (isComputeOnNeed(recordList)) {
-                        computeField(recordList);
-                    }
-                }
-                if (name === "length") {
-                    return recordListFullProxy.data.length;
-                }
-                if (isSortField(recordList) && !isEager(recordList)) {
-                    setSortInNeed(recordList);
-                    if (isSortOnNeed(recordList)) {
-                        sortField(recordList);
-                    }
-                }
-                if (typeof name !== "symbol" && !window.isNaN(parseInt(name))) {
-                    // support for "array[index]" syntax
-                    const index = parseInt(name);
-                    return recordListFullProxy._store.recordByLocalId.get(
-                        recordListFullProxy.data[index]
-                    );
-                }
-                // Attempt an unimplemented array method call
-                const array = [...recordList[Symbol.iterator].call(recordListFullProxy)];
-                return array[name]?.bind(array);
-            },
-            /** @param {RecordList<R>} recordListProxy */
-            set(recordList, name, val, recordListProxy) {
-                const store = recordList._store;
-                return store.MAKE_UPDATE(function recordListSet() {
-                    if (typeof name !== "symbol" && !window.isNaN(parseInt(name))) {
-                        // support for "array[index] = r3" syntax
-                        const index = parseInt(name);
-                        recordList._.insert(
-                            recordList,
-                            val,
-                            function recordListSet_Insert(newRecord) {
-                                const oldRecord = toRaw(
-                                    toRaw(recordList._store.recordByLocalId).get(
-                                        recordList.data[index]
-                                    )
-                                )._raw;
-                                recordListProxy.data[index] = newRecord?.localId;
-                                if (oldRecord && oldRecord.notEq(newRecord)) {
-                                    oldRecord._.uses.delete(recordList);
-                                }
-                                store._.ADD_QUEUE(
-                                    "onDelete",
-                                    recordList._.owner,
-                                    recordList._.name,
-                                    oldRecord
-                                );
-                                const inverse = getInverse(recordList);
-                                if (inverse) {
-                                    store._.updateFields(oldRecord, {
-                                        [inverse]: [["DELETE", recordList._.owner]],
-                                    });
-                                }
-                                if (newRecord) {
-                                    newRecord._.uses.add(recordList);
-                                    store._.ADD_QUEUE(
-                                        "onAdd",
-                                        recordList._.owner,
-                                        recordList._.name,
-                                        newRecord
-                                    );
-                                    if (inverse) {
-                                        store._.updateFields(newRecord, {
-                                            [inverse]: [["ADD", recordList._.owner]],
-                                        });
-                                    }
-                                }
-                            }
-                        );
-                    } else if (name === "length") {
-                        const newLength = parseInt(val);
-                        if (newLength !== recordList.data.length) {
-                            if (newLength < recordList.data.length) {
-                                recordList.splice.call(
-                                    recordListProxy,
-                                    newLength,
-                                    recordList.length - newLength
-                                );
-                            }
-                            recordListProxy.data.length = newLength;
-                            recordList._.syncLength(recordList);
-                        }
-                    } else {
-                        return Reflect.set(recordList, name, val, recordListProxy);
-                    }
-                    return true;
-                });
-            },
+        recordList._proxy = new Proxy(recordList, {
+            get: (...args) => recordList._.proxyGet(...args),
+            set: (...args) => recordList._.proxySet(...args),
         });
-        recordList._proxyInternal = recordListProxyInternal;
-        recordList._proxy = proxy(recordListProxyInternal);
+        markRaw(recordList._proxy); // record list is reactive through data/dataSignal
         return recordList;
     }
     /** @param {R[]} records */
     push(...records) {
-        const recordList = toRaw(this)._raw;
-        const recordListFullProxy = this;
+        const recordList = this._raw;
+        const recordListProxy = this;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListPush() {
             for (const val of records) {
@@ -413,37 +420,37 @@ export class RecordList extends Array {
                     store._.updateFields(record, { [inverse]: [["ADD", recordList._.owner]] });
                 }
             }
-            return recordListFullProxy.data.length;
+            return recordListProxy.data.length;
         });
     }
     /** @returns {R} */
     pop() {
-        const recordList = toRaw(this)._raw;
-        const recordListFullProxy = this;
+        const recordList = this._raw;
+        const recordListProxy = this;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListPop() {
             /** @type {R} */
-            const oldRecordProxy = recordListFullProxy.at(-1);
+            const oldRecordProxy = recordListProxy.at(-1);
             if (oldRecordProxy) {
-                recordList.splice.call(recordListFullProxy, recordListFullProxy.length - 1, 1);
+                recordList.splice.call(recordListProxy, recordListProxy.length - 1, 1);
             }
             return oldRecordProxy;
         });
     }
     /** @returns {R} */
     shift() {
-        const recordList = toRaw(this)._raw;
-        const recordListFullProxy = this;
+        const recordList = this._raw;
+        const recordListProxy = this;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListShift() {
-            const recordProxy = recordListFullProxy._store.recordByLocalId.get(
-                recordListFullProxy.data.shift()
+            const recordProxy = recordListProxy._store.recordByLocalId.get(
+                recordListProxy.data.shift()
             );
             recordList._.syncLength(recordList);
             if (!recordProxy) {
                 return;
             }
-            const record = toRaw(recordProxy)._raw;
+            const record = recordProxy._raw;
             record._.uses.delete(recordList);
             store._.ADD_QUEUE("onDelete", recordList._.owner, recordList._.name, record);
             const inverse = getInverse(recordList);
@@ -455,8 +462,8 @@ export class RecordList extends Array {
     }
     /** @param {R[]} records */
     unshift(...records) {
-        const recordList = toRaw(this)._raw;
-        const recordListFullProxy = this;
+        const recordList = this._raw;
+        const recordListProxy = this;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListUnshift() {
             for (let i = records.length - 1; i >= 0; i--) {
@@ -471,13 +478,13 @@ export class RecordList extends Array {
                     store._.updateFields(record, { [inverse]: [["ADD", recordList._.owner]] });
                 }
             }
-            return recordListFullProxy.data.length;
+            return recordListProxy.data.length;
         });
     }
     /** @param {R} recordProxy */
     indexOf(recordProxy) {
-        const recordListFullProxy = this;
-        return recordListFullProxy.data.indexOf(toRaw(recordProxy)?._raw.localId);
+        const recordListProxy = this;
+        return recordListProxy.data.indexOf(recordProxy?._raw.localId);
     }
     /**
      * @param {number} [start]
@@ -485,19 +492,19 @@ export class RecordList extends Array {
      * @param {...R} [newRecordsProxy]
      */
     splice(start, deleteCount, ...newRecordsProxy) {
-        const recordList = toRaw(this)._raw;
-        const recordListFullProxy = this;
+        const recordList = this._raw;
+        const recordListProxy = this;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListSplice() {
             const oldRecordLocalIds = recordList.data.slice(start, start + deleteCount);
             const oldRecords = oldRecordLocalIds.map(
-                (localId) => toRaw(toRaw(recordList._store.recordByLocalId).get(localId))._raw
+                (localId) => recordList._store.recordByLocalId.get(localId)._raw
             );
-            const list = recordListFullProxy.data.slice(); // splice on copy of list so that reactive observers not triggered while splicing
+            const list = recordListProxy.data.slice(); // splice on copy of list so that reactive observers not triggered while splicing
             list.splice(
                 start,
                 deleteCount,
-                ...newRecordsProxy.map((newRecordProxy) => toRaw(newRecordProxy)._raw.localId)
+                ...newRecordsProxy.map((newRecordProxy) => newRecordProxy._raw.localId)
             );
             if (isOne(recordList) && start === 0 && deleteCount === 1) {
                 // avoid replacing whole list, to avoid triggering observers too much
@@ -521,7 +528,7 @@ export class RecordList extends Array {
                 }
             }
             for (const newRecordProxy of newRecordsProxy) {
-                const newRecord = toRaw(newRecordProxy)._raw;
+                const newRecord = newRecordProxy._raw;
                 newRecord._.uses.add(recordList);
                 store._.ADD_QUEUE("onAdd", recordList._.owner, recordList._.name, newRecord);
                 const inverse = getInverse(recordList);
@@ -533,19 +540,19 @@ export class RecordList extends Array {
     }
     /** @param {(a: R, b: R) => boolean} func */
     sort(func) {
-        const recordList = toRaw(this)._raw;
-        const recordListFullProxy = this;
+        const recordList = this._raw;
+        const recordListProxy = this;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListSort() {
-            recordList._store._.sortRecordList(recordListFullProxy, func);
-            return recordListFullProxy;
+            recordList._store._.sortRecordList(recordListProxy, func);
+            return recordListProxy;
         });
     }
     /** @param {...R[]|...RecordList[R]} collections */
     concat(...collections) {
-        const recordListFullProxy = this;
-        return recordListFullProxy.data
-            .map((localId) => recordListFullProxy._store.recordByLocalId.get(localId))
+        const recordListProxy = this;
+        return recordListProxy.data
+            .map((localId) => recordListProxy._store.recordByLocalId.get(localId))
             .concat(...collections.map((c) => [...c]));
     }
     /**
@@ -553,12 +560,12 @@ export class RecordList extends Array {
      * @returns {R|R[]} the added record(s)
      */
     add(...records) {
-        const recordList = toRaw(this)._raw;
+        const recordList = this._raw;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListAdd() {
             if (isOne(recordList)) {
                 const last = records.at(-1);
-                if (isRecord(last) && recordList.data.includes(toRaw(last)._raw.localId)) {
+                if (isRecord(last) && recordList.data.includes(last._raw.localId)) {
                     return last;
                 }
                 return recordList._.insert(
@@ -592,7 +599,7 @@ export class RecordList extends Array {
     }
     /** @param {...R}  */
     delete(...records) {
-        const recordList = toRaw(this)._raw;
+        const recordList = this._raw;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListDelete() {
             for (const val of records) {
@@ -611,7 +618,7 @@ export class RecordList extends Array {
         });
     }
     clear() {
-        const recordList = toRaw(this)._raw;
+        const recordList = this._raw;
         const store = recordList._store;
         return store.MAKE_UPDATE(function recordListClear() {
             while (recordList.data.length > 0) {
@@ -621,15 +628,15 @@ export class RecordList extends Array {
     }
     /** @yields {R} */
     *[Symbol.iterator]() {
-        const recordListFullProxy = this;
-        for (const localId of recordListFullProxy.data) {
-            yield recordListFullProxy._store.recordByLocalId.get(localId);
+        const recordListProxy = this;
+        for (const localId of recordListProxy.data) {
+            yield recordListProxy._store.recordByLocalId.get(localId);
         }
     }
     /** @param {number} index */
     at(index) {
         // this custom implement of "at" is slightly faster than auto-calling unimplement array method
-        const recordListFullProxy = this;
-        return recordListFullProxy._store.recordByLocalId.get(recordListFullProxy.data.at(index));
+        const recordListProxy = this;
+        return recordListProxy._store.recordByLocalId.get(recordListProxy.data.at(index));
     }
 }
