@@ -62,7 +62,7 @@ class HrEmployee(models.Model):
             for global_time_off in global_leaves:
                 calendar = employee.resource_calendar_id
                 resource = employee.resource_id
-                work_hours_list = work_hours_data_by_calendar[calendar.id][global_time_off.id][resource.id if not calendar else False]
+                work_hours_list = work_hours_data_by_calendar[calendar.id][global_time_off.id][resource.id if not calendar or employee.sudo().is_flexible else False]
                 for index, (day_date, work_hours_count) in enumerate(work_hours_list):
                     lines_vals.append(
                         global_time_off._timesheet_prepare_line_values(
