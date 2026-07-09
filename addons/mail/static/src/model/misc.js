@@ -1,3 +1,5 @@
+import { untrack } from "@odoo/owl";
+
 import { registry } from "@web/core/registry";
 
 /** @typedef {import("./record").Record} Record */
@@ -14,7 +16,6 @@ export const OR_SYM = Symbol("or");
 const AND_SYM = Symbol("and");
 export const IS_RECORD_SYM = Symbol("isRecord");
 export const IS_FIELD_SYM = Symbol("isField");
-export const IS_DELETED_SYM = Symbol("isDeleted");
 export const STORE_SYM = Symbol("store");
 
 export function AND(...args) {
@@ -242,4 +243,29 @@ export function makeRecordFieldLocalId(recordLocalId, fieldName) {
     return `${recordLocalId}:${fieldName}`;
 }
 
-export const technicalKeysOnRecords = ["_", "_proxy", "_proxyInternal", "_raw", "env", "Model"];
+export const technicalKeysOnRecords = ["_", "_proxy", "_raw", "env", "Model", "recordByLocalId"];
+
+/**
+ * Wraps the functions of an object to be untracked when called. This is useful for functions that
+ * are called in a reactive context but for which the internal reactive accesses should not be
+ * tracked.
+ *
+ * @param {Object} object
+ * @param {string[]} names
+ */
+export function untrackFunctions(object, names) {
+    for (const name of names) {
+        const originalFn = object[name];
+        // Run the method on the object's reactive surface: its `_proxy` when it has one (a record
+        // or record list), so field access stays routed through the signal-backed proxy instead of
+        // the raw record; helper objects without a `_proxy` (the internals) fall back to themselves.
+        // Defined non-enumerable so the wrapper keeps behaving like the method it shadows: it must
+        // not be picked up as a field by the model field detection nor leak into toData().
+        Object.defineProperty(object, name, {
+            configurable: true,
+            enumerable: false,
+            value: (...args) => untrack(() => originalFn.apply(object._proxy ?? object, args)),
+            writable: true,
+        });
+    }
+}

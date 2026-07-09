@@ -6,13 +6,14 @@ import {
     isRelation,
     modelRegistry,
     technicalKeysOnRecords,
+    untrackFunctions,
 } from "./misc";
 import { Record } from "./record";
 import { StoreInternal } from "./store_internal";
 import { ModelInternal } from "./model_internal";
 import { RecordInternal } from "./record_internal";
 
-import { proxy, toRaw } from "@odoo/owl";
+import { markRaw, proxy } from "@odoo/owl";
 
 /** @returns {import("models").Store} */
 export function makeStore(env, { localRegistry } = {}) {
@@ -23,7 +24,6 @@ export function makeStore(env, { localRegistry } = {}) {
     store.Model = Store;
     store._ = new StoreInternal();
     store._raw = store;
-    store._proxyInternal = store;
     store._proxy = store;
     store.recordByLocalId = proxy(new Map());
     Record.store = store;
@@ -53,7 +53,7 @@ export function makeStore(env, { localRegistry } = {}) {
                     record._raw = record;
                     record.Model = Model;
                     record._ = record[STORE_SYM] ? new StoreInternal() : new RecordInternal();
-                    record._proxyInternal = new Proxy(record, {
+                    record._proxy = new Proxy(record, {
                         get: (...args) => record._.proxyGet(...args),
                         deleteProperty: (...args) => record._.proxyDeleteProperty(...args),
                         /**
@@ -62,7 +62,7 @@ export function makeStore(env, { localRegistry } = {}) {
                          */
                         set: (...args) => record._.proxySet(...args),
                     });
-                    record._proxy = proxy(record._proxyInternal);
+                    markRaw(record._proxy); // record reactivity is done through field signals
                     if (record?.[STORE_SYM]) {
                         record.recordByLocalId = store.recordByLocalId;
                         record._ = store._;
@@ -78,6 +78,7 @@ export function makeStore(env, { localRegistry } = {}) {
             Class,
             records: proxy({}),
         });
+        untrackFunctions(Model, ["insert", "new"]);
         Models[Model.getName()] = Model;
         store[Model.getName()] = Model;
         // Detect fields with a dummy record and setup getter/setters on them
@@ -91,6 +92,35 @@ export function makeStore(env, { localRegistry } = {}) {
                 obj[name] = fields.Attr(val);
             }
             Model._.prepareField(name, obj[name]);
+        }
+        // Guard against shared prototype data. A plain value declared on the prototype
+        // (typically `patch(Model.prototype, { flag: false })`) rather than as a class
+        // field or a `setup()` assignment is read by every record off the same shared
+        // slot: a per-record write then lands in that record's own signal while reads
+        // keep returning the stale prototype value. Warn so it is moved into setup().
+        // Methods and getters are behaviour, not data, and are left alone.
+        for (
+            let proto = Object.getPrototypeOf(obj);
+            proto && proto !== Record.prototype && proto !== Object.prototype;
+            proto = Object.getPrototypeOf(proto)
+        ) {
+            for (const [name, descriptor] of Object.entries(
+                Object.getOwnPropertyDescriptors(proto)
+            )) {
+                if (
+                    Model._.fields.get(name) ||
+                    technicalKeysOnRecords.includes(name) ||
+                    descriptor.get ||
+                    descriptor.set ||
+                    typeof descriptor.value === "function"
+                ) {
+                    continue;
+                }
+                console.warn(
+                    `Shared value "${name}" found on the prototype of model "${Model.getName()}".` +
+                        ` Declare it as a field or assign it in setup() so each record owns its value.`
+                );
+            }
         }
     }
     // Sync inverse fields
@@ -173,12 +203,12 @@ export function makeStore(env, { localRegistry } = {}) {
      */
     Object.assign(store.Store, { store, _rawStore: store });
     // Make true store (as a model)
-    store = toRaw(store.Store.insert())._raw;
+    store = store.Store.insert()._raw;
     for (const Model of Object.values(Models)) {
         Model._rawStore = store;
         Model.store = store._proxy;
-        store._proxy[Model.getName()] = Model;
+        store[Model.getName()] = Model;
     }
-    Object.assign(store, { Models, storeReady: true });
+    store.Models = Models;
     return store._proxy;
 }

@@ -1,5 +1,6 @@
-import { markRaw, toRaw } from "@odoo/owl";
-import { ATTR_SYM, MANY_SYM, ONE_SYM } from "./misc";
+import { ATTR_SYM, MANY_SYM, ONE_SYM, untrackFunctions } from "./misc";
+
+import { markRaw } from "@odoo/owl";
 
 export class ModelInternal {
     /** @type {Map<string, boolean>} */
@@ -53,6 +54,7 @@ export class ModelInternal {
 
     constructor() {
         markRaw(this);
+        untrackFunctions(this, ["prepareField", "registerOnUpdate"]);
     }
 
     prepareField(fieldName, data) {
@@ -77,7 +79,7 @@ export class ModelInternal {
                 fieldName,
                 /** @this {import("./record").Record}*/
                 function fieldLocalStorageCompute() {
-                    const record = toRaw(this)._raw;
+                    const record = this._raw;
                     const lse = record._.fieldsLocalStorage.get(fieldName);
                     const value = lse.get();
                     if (value === undefined) {
@@ -94,7 +96,7 @@ export class ModelInternal {
                 fieldName,
                 /** @this {import("./record").Record}*/
                 function fieldLocalStorageOnChange(value) {
-                    const record = toRaw(this)._raw;
+                    const record = this._raw;
                     if (this._rawStore._.isUpdatingFromStorageEvent) {
                         return;
                     }
@@ -159,6 +161,7 @@ export class ModelInternal {
             }
         }
     }
+
     registerOnUpdate(fieldName, onUpdate) {
         let onUpdateList = this.fieldsOnUpdate.get(fieldName);
         if (!onUpdateList) {

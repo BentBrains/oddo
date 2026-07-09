@@ -1,8 +1,8 @@
 import { PgSnapshot } from "@mail/model/field_version";
 import { Record } from "./record";
-import { STORE_SYM, modelRegistry } from "./misc";
+import { STORE_SYM, modelRegistry, untrackFunctions } from "./misc";
 
-import { immediateEffect, proxy, toRaw, untrack } from "@odoo/owl";
+import { immediateEffect, untrack } from "@odoo/owl";
 
 /** @typedef {import("./record_list").RecordList} RecordList */
 
@@ -13,7 +13,10 @@ export class Store extends Record {
     [STORE_SYM] = true;
     /** @type {Map<string, Record>} */
     recordByLocalId;
-    storeReady = false;
+    constructor() {
+        super(...arguments);
+        untrackFunctions(this, ["handleError", "insert", "onChange", "_onChange", "_cleanupData"]);
+    }
     /**
      * @param {string} localId
      * @returns {Record}
@@ -147,13 +150,9 @@ export class Store extends Record {
                     RD_QUEUE.delete(record);
                     for (const [localId, names] of record._.uses.data.entries()) {
                         for (const [name2, count] of names.entries()) {
-                            const existingRecordProxyInternal = toRaw(this.recordByLocalId).get(
-                                localId
-                            );
+                            const existingRecordProxy = this.recordByLocalId.get(localId);
                             const usingRecord =
-                                (existingRecordProxyInternal &&
-                                    toRaw(existingRecordProxyInternal)?._raw) ||
-                                deletingRecordsByLocalId.get(localId);
+                                existingRecordProxy?._raw || deletingRecordsByLocalId.get(localId);
                             if (!usingRecord) {
                                 // record already deleted, clean inverses
                                 record._.uses.data.delete(localId);
@@ -175,7 +174,7 @@ export class Store extends Record {
                     }
                     deletingRecordsByLocalId.set(record.localId, record);
                     this.recordByLocalId.delete(record.localId);
-                    this._.ADD_QUEUE("hard_delete", toRaw(record));
+                    this._.ADD_QUEUE("hard_delete", record);
                 }
                 while (RHD_QUEUE.size > 0) {
                     // effectively delete the record
@@ -220,7 +219,7 @@ export class Store extends Record {
             };
         }
         try {
-            Record.MAKE_UPDATE(function storeInsert() {
+            this.MAKE_UPDATE(function storeInsert() {
                 const recordsDataToDelete = [];
                 for (const [modelName, data] of Object.entries(dataByModelName)) {
                     if (!store[modelName]) {
@@ -284,16 +283,15 @@ export class Store extends Record {
      * @returns {function} function to call to stop observing changes
      */
     _onChange(record, key, callback) {
-        let recordProxy;
         function _observe() {
-            // access recordProxy[key] only once to avoid triggering reactive get() many times
-            const val = recordProxy[key];
+            // access record._proxy[key] only once to avoid triggering reactive get() many times
+            const val = record._proxy[key];
             if (typeof val === "object" && val !== null) {
                 void Object.keys(val);
             }
             if (Array.isArray(val)) {
                 void val.length;
-                void toRaw(val).forEach.call(val, (i) => i);
+                void val.forEach.call(val, (i) => i);
             }
         }
         if (Array.isArray(key)) {
@@ -308,16 +306,13 @@ export class Store extends Record {
             };
         }
         let running = false;
-        recordProxy = proxy(record);
-        const disposeFn = untrack(() =>
-            immediateEffect(() => {
-                if (!running) {
-                    _observe();
-                } else {
-                    callback(_observe);
-                }
-            })
-        );
+        const disposeFn = immediateEffect(() => {
+            if (!running) {
+                _observe();
+            } else {
+                callback(_observe);
+            }
+        });
         running = true;
         return disposeFn;
     }

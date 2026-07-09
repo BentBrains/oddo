@@ -2,17 +2,39 @@
 /** @typedef {import("./record_list").RecordList} RecordList */
 
 import {
-    IS_DELETED_SYM,
     IS_RECORD_SYM,
     isFieldDefinition,
     isMany,
     isRelation,
     makeRecordFieldLocalId,
+    technicalKeysOnRecords,
+    untrackFunctions,
 } from "./misc";
 import { RecordList } from "./record_list";
-import { immediateEffect, markRaw, toRaw, untrack } from "@odoo/owl";
+import { immediateEffect, markRaw, proxy, signal, untrack } from "@odoo/owl";
 import { RecordUses } from "./record_uses";
 import { LocalStorageEntry } from "@mail/utils/common/local_storage";
+
+/**
+ * Mirror of owl's internal `canBeMadeReactive` (not exported): only plain
+ * objects, arrays, Set, Map and WeakMap can be wrapped in a reactive proxy.
+ * Used to deep-proxify object/array attr values on read so in-place
+ * mutations stay reactive.
+ */
+function canBeMadeReactive(value) {
+    if (typeof value !== "object" || value === null) {
+        return false;
+    }
+    if (
+        Array.isArray(value) ||
+        value instanceof Set ||
+        value instanceof Map ||
+        value instanceof WeakMap
+    ) {
+        return true;
+    }
+    return Object.prototype.toString.call(value) === "[object Object]";
+}
 
 export class RecordInternal {
     [IS_RECORD_SYM] = true;
@@ -89,11 +111,23 @@ export class RecordInternal {
     /** @type {Map<string, any>} */
     fieldsDefault = new Map();
     uses = new RecordUses();
-    updatingAttrs = new Map();
-    proxyUsed = new Map();
+    /**
+     * Per attr-field signal: the field's value lives here (sole storage). Internal
+     * code and the proxy get/set traps read/write it directly, so reactivity is per
+     * field.
+     *
+     * @type {Map<string, import("@odoo/owl").Signal>}
+     */
+    fieldsSignal = new Map();
+    /**
+     * Reactive "record exists" flag, read by `exists()` (true until the record is
+     * hard-deleted).
+     *
+     * @type {import("@odoo/owl").Signal<boolean>}
+     */
+    existsSignal = signal(true);
     /** @type {string} */
     localId;
-    gettingField = false;
     /** @type {Map<string, import("@mail/model/field_version").SingleFieldVersion|import("@mail/model/field_version").ManyFieldVersion>} */
     fieldsVersion = new Map();
 
@@ -108,15 +142,48 @@ export class RecordInternal {
 
     constructor() {
         markRaw(this);
+        untrackFunctions(this, [
+            "ensureField",
+            "prepareField",
+            "prepareFieldOnUpdate",
+            "proxyDeleteProperty",
+            "proxySet",
+            "requestCompute",
+            "requestSort",
+            "compute",
+            "sort",
+            "onUpdate",
+        ]);
+    }
+
+    /**
+     * Ensure the attr field `name` is backed by a signal, the sole storage for its
+     * value. Created eagerly for declared attr fields and lazily for dynamic
+     * (undeclared) attributes. Internal code and the proxy get/set traps read/write
+     * this signal directly; drop any same-named raw property (e.g. a class-field
+     * initializer) so a raw `record[name]` cannot shadow it. Returns the signal.
+     *
+     * @param {Record} record
+     * @param {string} name
+     * @param {any} [initial]
+     * @returns {import("@odoo/owl").Signal}
+     */
+    ensureField(record, name, initial) {
+        let sig = this.fieldsSignal.get(name);
+        if (!sig) {
+            delete record[name];
+            sig = signal(initial);
+            this.fieldsSignal.set(name, sig);
+        }
+        return sig;
     }
 
     /**
      * @param {Record} record
      * @param {string} fieldName
-     * @param {Record} recordProxy
      */
-    prepareField(record, fieldName, recordProxy) {
-        const Model = toRaw(record).Model;
+    prepareField(record, fieldName) {
+        const Model = record.Model;
         if (isRelation(Model, fieldName)) {
             // Relational fields contain symbols for detection in original class.
             // This constructor is called on genuine records:
@@ -133,12 +200,14 @@ export class RecordInternal {
                 _store: record.store,
             });
             record[fieldName] = recordList;
+            this.fieldsDefault.set(fieldName, recordList);
         } else {
-            record[fieldName] = isFieldDefinition(record[fieldName])
+            const defaultValue = isFieldDefinition(record[fieldName])
                 ? record[fieldName].default
                 : record[fieldName];
+            this.ensureField(record, fieldName, defaultValue);
+            this.fieldsDefault.set(fieldName, defaultValue);
         }
-        this.fieldsDefault.set(fieldName, record[fieldName]);
         // register local storage fields
         for (const lsFieldName of Model._.fieldsLocalStorage) {
             const { localStorageKeyToRecordFields } = record.store._;
@@ -151,7 +220,7 @@ export class RecordInternal {
         }
         if (Model._.fieldsCompute.get(fieldName)) {
             if (!Model._.fieldsEager.get(fieldName)) {
-                record.registerOnChange(recordProxy, fieldName, () => {
+                record.registerOnChange(record._proxy, fieldName, () => {
                     if (this.fieldsComputing.get(fieldName)) {
                         /**
                          * Use a reactive to reset the computeInNeed flag when there is
@@ -169,7 +238,7 @@ export class RecordInternal {
         }
         if (Model._.fieldsSort.get(fieldName)) {
             if (!Model._.fieldsEager.get(fieldName)) {
-                record.registerOnChange(recordProxy, fieldName, () => {
+                record.registerOnChange(record._proxy, fieldName, () => {
                     if (this.fieldsSorting.get(fieldName)) {
                         /**
                          * Use a reactive to reset the inNeed flag when there is a
@@ -186,19 +255,18 @@ export class RecordInternal {
             }
         }
         if (Model._.fieldsOnUpdate.get(fieldName)) {
-            this.prepareFieldOnUpdate(record, fieldName, recordProxy);
+            this.prepareFieldOnUpdate(record, fieldName);
         }
     }
 
     /**
      * @param {Record} record
      * @param {string} fieldName
-     * @param {Record} recordProxy
      */
-    prepareFieldOnUpdate(record, fieldName, recordProxy) {
-        const Model = toRaw(record).Model;
+    prepareFieldOnUpdate(record, fieldName) {
+        const Model = record.Model;
         const store = Model.store;
-        const fn = store._onChange(recordProxy, fieldName, (obs) => {
+        const fn = store._onChange(record._proxy, fieldName, () => {
             if (store._.UPDATE !== 0) {
                 untrack(() => store._.ADD_QUEUE("onUpdate", record, fieldName));
             } else {
@@ -216,8 +284,8 @@ export class RecordInternal {
         const Model = record.Model;
         if (Model._.parentFields.has(name)) {
             const parentFieldName = Model._.parentFields.get(name);
-            const parentRecordProxyInternal = record._proxyInternal[parentFieldName];
-            return Reflect.deleteProperty(parentRecordProxyInternal, name);
+            const parentRecordProxy = record._proxy[parentFieldName];
+            return Reflect.deleteProperty(parentRecordProxy, name);
         }
         return Model._rawStore.MAKE_UPDATE(function recordDeleteProperty() {
             if (isRelation(Model, name)) {
@@ -225,39 +293,73 @@ export class RecordInternal {
                 recordList.clear();
                 return true;
             }
-            return Reflect.deleteProperty(record, name);
+            // Attr value lives in its signal: clear it there.
+            record._.ensureField(record, name).set(undefined);
+            return true;
         });
     }
 
     /**
      * @param {Record} record
      * @param {string} name
-     * @param {Record} recordFullProxy
      */
-    proxyGet(record, name, recordFullProxy) {
+    proxyGet(record, name) {
         const Model = record.Model;
         const Models = record._rawStore.Models;
         if (Model._.parentFields.has(name)) {
             const parentFieldName = Model._.parentFields.get(name);
-            const parentRecordFullProxy = recordFullProxy[parentFieldName];
-            if (!parentRecordFullProxy) {
+            const parentRecordProxy = record._proxy[parentFieldName];
+            if (!parentRecordProxy) {
                 const ParentModel = Models[Model._.fieldsTargetModel.get(parentFieldName)];
                 if (isMany(ParentModel, name)) {
                     return [];
                 }
                 return;
             }
-            return Reflect.get(parentRecordFullProxy, name);
+            return Reflect.get(parentRecordProxy, name);
         }
-        if (record._.gettingField || !Model._.fields.get(name)) {
+        if (!Model._.fields.get(name)) {
             let res = Reflect.get(...arguments);
             if (typeof res === "function") {
-                res = res.bind(recordFullProxy);
+                res = res.bind(record._proxy);
+            } else if (
+                res === undefined &&
+                typeof name === "string" &&
+                !technicalKeysOnRecords.includes(name) &&
+                !(name in Object.getPrototypeOf(record))
+            ) {
+                // Dynamic (undeclared) data attr (e.g. `store.abc`) read before any
+                // write: back it by a signal so it stays reactive.
+                const value = record._.ensureField(record, name)();
+                return canBeMadeReactive(value) ? proxy(value) : value;
+            } else if (typeof name === "symbol" && record._.fieldsSignal.has(name)) {
+                // A symbol-keyed field (e.g. written through insert data) is stored
+                // in a signal, not on the record: read it from there.
+                const value = record._.fieldsSignal.get(name)();
+                return canBeMadeReactive(value) ? proxy(value) : value;
             }
             return res;
         }
         if (Model._.fieldsCompute.get(name) && !Model._.fieldsEager.get(name)) {
-            record._.fieldsComputeInNeed.set(name, true);
+            if (!record._.fieldsComputing.get(name)) {
+                // Only a read from OUTSIDE the field's own recompute marks it
+                // "in need" (actively observed => recompute eagerly). While the
+                // field computes, its fresh write fires observers synchronously
+                // (fieldsComputing is still set here, deleted only after the
+                // write); a re-read from those (the onChange reset in
+                // prepareField, or an immediate-effect observer) must not re-arm
+                // the flag faster than that reset clears it, else the field
+                // stays flagged observed-forever and recomputes eagerly even
+                // once nothing watches it.
+                // A compute reading its OWN field also lands here: the reactive
+                // subscription still happens below, but owl never re-runs an
+                // effect for its own write (a computation is STALE throughout
+                // its run and onWriteAtom only re-schedules idle observers), so
+                // a self-referential compute settles in one pass per external
+                // dependency change. It cannot iterate to a fixpoint: it must
+                // yield its final value in a single pass.
+                record._.fieldsComputeInNeed.set(name, true);
+            }
             if (record._.fieldsComputeOnNeed.get(name)) {
                 record._.compute(record, name, { fromInNeed: true });
             }
@@ -268,53 +370,41 @@ export class RecordInternal {
                 record._.sort(record, name, { fromInNeed: true });
             }
         }
-        record._.gettingField = true;
-        const val = recordFullProxy[name];
-        record._.gettingField = false;
         if (isRelation(Model, name)) {
-            const recordListFullProxy = val._proxy;
+            const recordListProxy = record[name]._proxy;
             if (isMany(Model, name)) {
-                return recordListFullProxy;
+                return recordListProxy;
             }
-            return recordListFullProxy[0];
+            return recordListProxy[0];
         }
-        return Reflect.get(record, name, recordFullProxy);
+        // Attr field: read the value straight from its signal (the sole
+        // storage), which subscribes the active computation. Deep-proxify
+        // object/array values so in-place mutations stay reactive.
+        const val = record._.fieldsSignal.get(name)();
+        return canBeMadeReactive(val) ? proxy(val) : val;
     }
 
     /**
      * @param {Record} record
      * @param {string} name
      * @param {any} val
-     * @param {any} receiver
      */
-    proxySet(record, name, val, receiver) {
+    proxySet(record, name, val) {
         const Model = record.Model;
         const store = record._rawStore;
         if (Model._.parentFields.has(name)) {
             const parentFieldName = Model._.parentFields.get(name);
-            const parentRecordProxyInternal = record._proxyInternal[parentFieldName];
-            return Reflect.set(parentRecordProxyInternal, name, val);
-        }
-        // ensure each field write goes through the updatingAttrs method exactly once
-        if (record._.updatingAttrs.has(name)) {
-            record[name] = val;
-            return true;
+            const parentRecordProxy = record._proxy[parentFieldName];
+            return Reflect.set(parentRecordProxy, name, val);
         }
         return store.MAKE_UPDATE(function recordSet() {
-            const reactiveSet = receiver !== record._proxyInternal;
-            if (reactiveSet) {
-                record._.proxyUsed.set(name, true);
-            }
             store._.updateFields(record, { [name]: val });
-            if (reactiveSet) {
-                record._.proxyUsed.delete(name);
-            }
             return true;
         });
     }
 
     requestCompute(record, fieldName, { force = false } = {}) {
-        if (record[IS_DELETED_SYM]) {
+        if (!record._.existsSignal()) {
             return;
         }
         const Model = record.Model;
@@ -333,7 +423,7 @@ export class RecordInternal {
         }
     }
     requestSort(record, fieldName, { force } = {}) {
-        if (record[IS_DELETED_SYM]) {
+        if (!record._.existsSignal()) {
             return;
         }
         const Model = record.Model;
@@ -370,28 +460,23 @@ export class RecordInternal {
             record._runDisposeFn(prevStopFn);
         }
         let triggered = false;
-        const stopFn = untrack(() =>
-            immediateEffect(() => {
-                if (triggered) {
-                    return untrack(() => this.requestCompute(record, fieldName));
-                }
-                const store = record._rawStore;
-                this.fieldsComputing.set(fieldName, true);
-                this.fieldsComputeOnNeed.delete(fieldName);
-                let computedValue;
-                try {
-                    computedValue = Model._.fieldsCompute.get(fieldName).call(record._proxy);
-                } catch (err) {
-                    store.handleError(err);
-                }
-                untrack(() =>
-                    store._.updateFields(record, {
-                        [fieldName]: computedValue,
-                    })
-                );
-                this.fieldsComputing.delete(fieldName);
-            })
-        );
+        const stopFn = immediateEffect(() => {
+            if (triggered) {
+                this.requestCompute(record, fieldName);
+                return;
+            }
+            const store = record._rawStore;
+            this.fieldsComputing.set(fieldName, true);
+            this.fieldsComputeOnNeed.delete(fieldName);
+            let computedValue;
+            try {
+                computedValue = Model._.fieldsCompute.get(fieldName).call(record._proxy);
+            } catch (err) {
+                store.handleError(err);
+            }
+            store._.updateFields(record, { [fieldName]: computedValue });
+            this.fieldsComputing.delete(fieldName);
+        });
         this.fieldsComputeStop.set(fieldName, stopFn);
         record._registerDisposeFn(stopFn);
         if (fromInNeed) {
@@ -418,35 +503,36 @@ export class RecordInternal {
             record._runDisposeFn(prevStopFn);
         }
         let triggered = false;
-        const stopFn = untrack(() =>
-            immediateEffect(() => {
-                if (triggered) {
-                    return untrack(() => this.requestSort(record, fieldName));
+        const stopFn = immediateEffect(() => {
+            if (triggered) {
+                this.requestSort(record, fieldName);
+                return;
+            }
+            const store = record._rawStore;
+            this.fieldsSortOnNeed.delete(fieldName);
+            this.fieldsSorting.set(fieldName, true);
+            const func = Model._.fieldsSort.get(fieldName).bind(record._proxy);
+            if (isRelation(Model, fieldName)) {
+                try {
+                    store._.sortRecordList(record._proxy[fieldName]._proxy, func);
+                } catch (err) {
+                    store.handleError(err);
                 }
-                const store = record._rawStore;
-                this.fieldsSortOnNeed.delete(fieldName);
-                this.fieldsSorting.set(fieldName, true);
-                const func = Model._.fieldsSort.get(fieldName).bind(record._proxy);
-                if (isRelation(Model, fieldName)) {
-                    try {
-                        store._.sortRecordList(record._proxy[fieldName]._proxy, func);
-                    } catch (err) {
-                        store.handleError(err);
-                    }
-                } else {
-                    // sort on copy of list so that reactive observers not triggered while sorting
-                    const copy = [...record._proxy[fieldName]];
-                    copy.sort(func);
-                    const hasChanged = copy.some(
-                        (item, index) => item !== record[fieldName][index]
-                    );
-                    if (hasChanged) {
-                        record._proxy[fieldName] = copy;
-                    }
+            } else {
+                // Sort a copy of the reactive list: the compare fn reads each item's
+                // fields through the reactive elements, so the sort re-runs when a
+                // sorted-on field changes. Reactive observers aren't triggered while
+                // sorting since it operates on a copy.
+                const current = record._proxy[fieldName];
+                const copy = [...current];
+                copy.sort(func);
+                const hasChanged = copy.some((item, index) => item !== current[index]);
+                if (hasChanged) {
+                    record._proxy[fieldName] = copy;
                 }
-                this.fieldsSorting.delete(fieldName);
-            })
-        );
+            }
+            this.fieldsSorting.delete(fieldName);
+        });
         this.fieldsSortStop.set(fieldName, stopFn);
         record._registerDisposeFn(stopFn);
         if (fromInNeed) {
@@ -461,20 +547,13 @@ export class RecordInternal {
             return;
         }
         this.fieldsOnUpdateStop.get(fieldName)?.();
-        const recordProxy = record._proxy;
-        untrack(() => {
-            try {
-                /**
-                 * Forward internal proxy for performance as onUpdate does not
-                 * need reactive (observe is called separately).
-                 */
-                Model._.fieldsOnUpdate
-                    .get(fieldName)
-                    .forEach((fn) => fn.call(recordProxy, recordProxy[fieldName]));
-            } catch (err) {
-                store.handleError(err);
-            }
-        });
-        this.prepareFieldOnUpdate(record, fieldName, recordProxy);
+        try {
+            Model._.fieldsOnUpdate
+                .get(fieldName)
+                .forEach((fn) => fn.call(record._proxy, record._proxy[fieldName]));
+        } catch (err) {
+            store.handleError(err);
+        }
+        this.prepareFieldOnUpdate(record, fieldName);
     }
 }

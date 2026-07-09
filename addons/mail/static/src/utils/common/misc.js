@@ -1,4 +1,4 @@
-import { effect, immediateEffect, plugin, proxy, untrack, useEffect, useScope } from "@odoo/owl";
+import { effect, immediateEffect, plugin, untrack, useEffect, useScope } from "@odoo/owl";
 
 import { AssetsLoadingError, getBundle } from "@web/core/assets";
 import { memoize } from "@web/core/utils/functions";
@@ -97,10 +97,9 @@ export function isDragSourceExternalFile(dataTransfer) {
  * @returns {Function} dispose function
  */
 export function onChange(target, key, callback) {
-    let targetProxy;
     function _observe() {
-        // access targetProxy[key] only once to avoid triggering reactive get() many times
-        const val = targetProxy[key];
+        // access target[key] only once to avoid triggering reactive get() many times
+        const val = target[key];
         if (typeof val === "object" && val !== null) {
             void Object.keys(val);
         }
@@ -121,7 +120,6 @@ export function onChange(target, key, callback) {
         };
     }
     let running = false;
-    targetProxy = proxy(target);
     const disposeFn = untrack(() =>
         immediateEffect(() => {
             _observe();

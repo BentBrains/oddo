@@ -1,6 +1,5 @@
-import { markup, toRaw } from "@odoo/owl";
+import { markRaw, markup } from "@odoo/owl";
 import {
-    IS_DELETED_SYM,
     OR_SYM,
     STORE_SYM,
     isCommandList,
@@ -10,6 +9,7 @@ import {
     isRelation,
     modelRegistry,
     technicalKeysOnRecords,
+    untrackFunctions,
 } from "./misc";
 import { serializeDate, serializeDateTime } from "@web/core/l10n/dates";
 import { onChange } from "@mail/utils/common/misc";
@@ -43,14 +43,11 @@ export class Record {
     /** @type {string} */
     static _name;
     /** @param {() => any} fn */
-    static MAKE_UPDATE(fn) {
-        return this.store.MAKE_UPDATE(...arguments);
-    }
     static onChange(record, name, cb) {
         return this.store.onChange(...arguments);
     }
     static get(data) {
-        const Model = toRaw(this);
+        const Model = this;
         return this.records[Model.localId(data)];
     }
     /**
@@ -84,7 +81,7 @@ export class Record {
         }
     }
     static localId(data) {
-        const Model = toRaw(this);
+        const Model = this;
         let idStr;
         if (Model.singleton) {
             return Model.getName();
@@ -97,7 +94,7 @@ export class Record {
         return `${Model.getName()},${idStr}`;
     }
     static _localId(expr, data, { brackets = false } = {}) {
-        const Model = toRaw(this);
+        const Model = this;
         if (Model.singleton) {
             return Model.name;
         }
@@ -138,7 +135,7 @@ export class Record {
         return res;
     }
     static _retrieveIdFromData(data) {
-        const Model = toRaw(this);
+        const Model = this;
         const res = {};
         if (Model.singleton) {
             return {};
@@ -218,14 +215,13 @@ export class Record {
      * @returns {Record}
      */
     static new(data, ids) {
-        const Model = toRaw(this);
-        const store = Model._rawStore;
-        return store.MAKE_UPDATE(function RecordNew() {
+        const Model = this;
+        return Model._rawStore.MAKE_UPDATE(function RecordNew() {
             const recordProxy = new Model.Class();
-            const record = toRaw(recordProxy)._raw;
+            const record = recordProxy._raw;
             Object.assign(record._, { localId: Model.localId(ids) });
             for (const name of Model._.fields.keys()) {
-                record._.prepareField(record, name, recordProxy);
+                record._.prepareField(record, name);
             }
             Object.assign(recordProxy, { ...ids });
             Model.records[record.localId] = recordProxy;
@@ -249,16 +245,14 @@ export class Record {
     }
     /** @returns {Record|Record[]} */
     static insert(data, options = {}) {
-        const ModelFullProxy = this;
-        const Model = toRaw(ModelFullProxy);
-        const store = Model._rawStore;
-        return store.MAKE_UPDATE(function RecordInsert() {
+        const Model = this;
+        return Model._rawStore.MAKE_UPDATE(function RecordInsert() {
             const isMulti = Array.isArray(data);
             if (!isMulti) {
                 data = [data];
             }
             const res = data.map(function RecordInsertMap(d) {
-                return Model._insert.call(ModelFullProxy, d, options);
+                return Model._insert(d, options);
             });
             if (!isMulti) {
                 return res[0];
@@ -268,17 +262,14 @@ export class Record {
     }
     /** @returns {Record} */
     static _insert(data) {
-        const ModelFullProxy = this;
-        const Model = toRaw(ModelFullProxy);
-        const recordFullProxy = Model.preinsert.call(ModelFullProxy, data);
-        const record = toRaw(recordFullProxy)._raw;
-        record.update.call(record._proxy, data);
-        return recordFullProxy;
+        const Model = this;
+        const recordProxy = Model.preinsert(data);
+        recordProxy.update(data);
+        return recordProxy;
     }
     /** @returns {Record} */
     static preinsert(data) {
-        const ModelFullProxy = this;
-        const Model = toRaw(ModelFullProxy);
+        const Model = this;
         const ids = Model._retrieveIdFromData(data);
         if (!Model.singleton) {
             for (const name in ids) {
@@ -296,16 +287,21 @@ export class Record {
                 }
             }
         }
-        return Model.get.call(ModelFullProxy, data) ?? Model.new(data, ids);
+        return Model.get(data) ?? Model.new(data, ids);
+    }
+
+    constructor() {
+        markRaw(this); // record reactivity is done through field signals
+        untrackFunctions(this, ["delete", "update"]);
     }
 
     /** @returns {import("models").Store} */
     get store() {
-        return toRaw(this)._raw.Model._rawStore._proxy;
+        return this._rawStore._proxy;
     }
     /** @returns {import("models").Store} */
     get _rawStore() {
-        return toRaw(this)._raw.Model._rawStore;
+        return this._raw.Model._rawStore;
     }
     /**
      * Technical attribute, contains the Model entry in the store.
@@ -324,19 +320,17 @@ export class Record {
     Model;
     /** @type {string} */
     get localId() {
-        return toRaw(this)._.localId;
+        return this._.localId;
     }
     /** @type {this} */
     _raw;
-    /** @type {this} */
-    _proxyInternal;
     /** @type {this} */
     _proxy;
 
     setup() {}
 
     update(data) {
-        const record = toRaw(this)._raw;
+        const record = this._raw;
         const store = record._rawStore;
         return store.MAKE_UPDATE(function recordUpdate() {
             if (typeof data === "object" && data !== null) {
@@ -354,7 +348,7 @@ export class Record {
     }
 
     delete() {
-        const record = toRaw(this)._raw;
+        const record = this._raw;
         if (!record.exists()) {
             return;
         }
@@ -363,14 +357,14 @@ export class Record {
             // delete records inheriting the current record before deleting the current record
             for (const fieldName of record.Model._.inheritsInverseFields) {
                 if (record.Model._.fieldsMany.get(fieldName)) {
-                    const dependentRecordListProxy = record._proxyInternal[fieldName];
+                    const dependentRecordListProxy = record._proxy[fieldName];
                     for (const dependentRecordProxy of dependentRecordListProxy) {
-                        store._.ADD_QUEUE("delete", toRaw(dependentRecordProxy)._raw);
+                        store._.ADD_QUEUE("delete", dependentRecordProxy._raw);
                     }
                 } else {
-                    const dependentRecordProxy = record._proxyInternal[fieldName];
+                    const dependentRecordProxy = record._proxy[fieldName];
                     if (dependentRecordProxy) {
-                        store._.ADD_QUEUE("delete", toRaw(dependentRecordProxy)._raw);
+                        store._.ADD_QUEUE("delete", dependentRecordProxy._raw);
                     }
                 }
             }
@@ -379,12 +373,12 @@ export class Record {
     }
 
     exists() {
-        return !this[IS_DELETED_SYM];
+        return this._.existsSignal();
     }
 
     /** @param {Record} record */
     eq(record) {
-        return toRaw(this)._raw === toRaw(record)?._raw;
+        return this._raw === record?._raw;
     }
 
     /** @param {Record} record */
@@ -397,7 +391,7 @@ export class Record {
         if (!collection) {
             return false;
         }
-        return collection.some((record) => toRaw(record)._raw.eq(this));
+        return collection.some((record) => record._raw.eq(this));
     }
 
     /** @param {Record[]|RecordList} collection */
@@ -485,27 +479,18 @@ export class Record {
         ongoing.seenRecords.add(this.localId);
 
         const recordProxy = this;
-        const record = toRaw(recordProxy)._raw;
+        const record = recordProxy._raw;
         const Model = record.Model;
         const data = { ...recordProxy };
         for (const name of Model._.fields.keys()) {
             const fullFieldName = prefix ? `${prefix}.${name}` : name;
             if (isMany(Model, name)) {
-                data[name] = record._proxyInternal[name].map((recordProxy) => {
-                    const record = toRaw(recordProxy)._raw;
-                    return record._toDataRelationalRecord.call(
-                        record._proxyInternal,
-                        ongoing,
-                        fullFieldName
-                    );
-                });
-            } else if (isOne(Model, name)) {
-                const otherRecord = toRaw(record._proxyInternal[name])?._raw;
-                data[name] = otherRecord?._toDataRelationalRecord.call(
-                    otherRecord._proxyInternal,
-                    ongoing,
-                    fullFieldName
+                data[name] = record._proxy[name].map((recordProxy) =>
+                    recordProxy._toDataRelationalRecord(ongoing, fullFieldName)
                 );
+            } else if (isOne(Model, name)) {
+                const otherRecordProxy = record._proxy[name];
+                data[name] = otherRecordProxy?._toDataRelationalRecord(ongoing, fullFieldName);
             } else {
                 // fields.Attr()
                 const value = recordProxy[name];
