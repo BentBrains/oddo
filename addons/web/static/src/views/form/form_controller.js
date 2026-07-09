@@ -1,3 +1,4 @@
+import { ViewPlugin } from "@web/views/view_plugin";
 import { useComponent, useLayoutEffect, useRef, useSubEnv } from "@web/owl2/utils";
 import { _t } from "@web/core/l10n/translation";
 import { hasTouch } from "@web/core/browser/feature_detection";
@@ -164,7 +165,7 @@ export class FormController extends Component {
         this.actionService = useService("action");
         this.dialogService = useService("dialog");
         this.orm = useService("orm");
-        this.viewService = useService("view");
+        this.viewService = plugin(ViewPlugin);
         this.ui = useService("ui");
         this.offlinePlugin = plugin(OfflinePlugin);
         useBus(this.ui.bus, "resize", this.render);
