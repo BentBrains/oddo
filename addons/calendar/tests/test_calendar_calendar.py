@@ -61,14 +61,19 @@ class TestCalendarCalendar(TransactionCase):
         with self.assertRaises(AccessError):
             self.calendar.with_user(self.other_user).write({"calendar_default_privacy": "public"})
 
-    def test_writer_cannot_unlink_calendar(self):
-        self._grant_role(self.calendar, self.other_user, "writer")
+    def test_user_cannot_unlink_calendar_directly(self):
+        self._grant_role(self.calendar, self.other_user, "owner")
         with self.assertRaises(AccessError):
             self.calendar.with_user(self.other_user).unlink()
 
-    def test_owner_can_unlink_calendar(self):
+    def test_user_can_unlink_calendar_by_removing_last_user(self):
         calendar = self.env["calendar.calendar"].with_user(self.user).create({"name": "Disposable"})
-        calendar.with_user(self.user).unlink()
+        self._grant_role(calendar, self.other_user, "owner")
+        # The calendar still has users, so it cannot be deleted.
+        calendar.with_user(self.user).calendar_user.unlink()
+        self.assertTrue(calendar.exists())
+        # Removing the last user should delete the calendar.
+        calendar.with_user(self.other_user).calendar_user.unlink()
         self.assertFalse(calendar.exists())
 
     def test_search_user_has_read_and_write_access(self):

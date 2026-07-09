@@ -49,7 +49,7 @@ class TestCalendarEventCalendar(TransactionCase):
         self.assertTrue(event.show_calendar_in_form)
         # While the user owns more than one calendar, the quick-create selector should appear.
         self.assertTrue(event.show_calendar_in_quickcreate)
-        self.secondary.with_user(self.user).unlink()
+        self.secondary.with_user(self.user).calendar_user.unlink()
         self.assertFalse(event.show_calendar_in_quickcreate)
 
     def test_effective_privacy_falls_back_to_calendar_default(self):

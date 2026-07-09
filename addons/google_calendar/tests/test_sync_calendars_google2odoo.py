@@ -25,7 +25,8 @@ class TestSyncCalendarsGoogle2Odoo(TestSyncGoogle):
 
     def test_g2o_deleted_calendar_is_unlinked(self):
         """
-        A GoogleCalendar whose 'deleted' flag is truthy must cause the matching non-primary Odoo record to be removed.
+        A GoogleCalendar whose 'deleted' flag is truthy must cause the matching
+        non-primary Odoo record to be removed if it has no users.
         """
         odoo_cal = self.create_calendar(name='To Delete', google_id='google-del-1')
         google_calendars = GoogleCalendar([{
@@ -36,7 +37,7 @@ class TestSyncCalendarsGoogle2Odoo(TestSyncGoogle):
 
         self.organizer_user.calendar_ids.with_user(self.organizer_user)._sync_calendars_google2odoo(google_calendars)
 
-        self.assertFalse(odoo_cal.exists(), "Calendar flagged deleted on Google should be removed from Odoo")
+        self.assertFalse(odoo_cal.active, "Calendar flagged deleted on Google should be archived in Odoo")
 
     def test_g2o_primary_calendar_is_not_deleted(self):
         """

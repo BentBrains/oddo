@@ -103,14 +103,14 @@ export class AttendeeCalendarFilterSection extends CalendarFilterSection {
         return {
             title: _t("Warning"),
             body: _t(
-                "You're about to delete all of this calendar's events.\n" +
+                "If you are the only person using this calendar, all of it's events will be deleted.\n" +
                 "Are you sure you want to proceed?\n\n" +
                 "This action cannot be reversed."
             ),
             confirmLabel: _t("Yes, delete this calendar"),
             cancelLabel: _t("Keep this calendar"),
             confirm: async () => {
-                await this.orm.unlink('calendar.calendar', [filter.value]);
+                await this.orm.unlink('calendar.calendar.user', [filter.recordId]);
                 await this.props.model.load()
             },
             cancel: async () => {}
