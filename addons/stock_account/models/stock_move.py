@@ -303,13 +303,11 @@ class StockMove(models.Model):
         :param include_consumable: value consumable products (which carry no valuation
             layer, hence a zero value) at their standard price instead of at zero.
         """
-        # TODO: find a logic for Kit
+        # Override in mrp
         if len(self.product_id) > 1:
-            return 0
-        if include_consumable and self.product_id and not self.product_id.is_storable:
-            return self.product_id.standard_price
-        total_value = sum(self.mapped('value'))
-        if include_consigned:
+            return product.standard_price
+        total_value = sum(m._get_value() if include_consumable and m.is_dropship else m.value for m in self)
+        if include_consigned or include_consumable:
             total_qty = sum(m.uom_id._compute_quantity(m.quantity, m.product_id.uom_id) * (-1 if m.is_out else 1) for m in self)
         else:
             total_qty = sum(m._get_valued_qty(signed=True) for m in self)
