@@ -1,6 +1,5 @@
 /* global paypal */
 
-import { loadJS } from '@web/core/assets';
 import { _t } from '@web/core/l10n/translation';
 import { rpc, RPCError } from '@web/core/network/rpc';
 import { patch } from '@web/core/utils/patch';
@@ -76,12 +75,15 @@ patch(PaymentForm.prototype, {
         }
 
         if (paymentMethodCode !== 'card') {
-            this._hideInputs();
+            this.env.bus.trigger('hidePaymentButton');
         } else {
             // TODO LEKEr check if this "elsE" is necessary, for ex when we change payment methods
             this.env.bus.trigger('showPaymentButton');
         }
-        this._setPaymentFlow('direct');
+
+        if (flow !== 'token') {
+            this._setPaymentFlow('direct');
+        }
         const paypalLoadingList = document.querySelectorAll('#o_paypal_loading');
         for (const paypalLoading of paypalLoadingList) {
             paypalLoading.classList.remove('d-none');
@@ -105,24 +107,34 @@ patch(PaymentForm.prototype, {
             this.paypalData[paymentOptionId] = {};
             const radio = document.querySelector('input[name="o_payment_radio"]:checked');
             let inlineFormValues;
-            let paypalColor = 'default';
+            let paypalColor = 'blue';
             if (radio) {
-                inlineFormValues = JSON.parse(radio.dataset['paypalInlineFormValues']);
-                paypalColor = radio.dataset['paypalColor'];
+                const rawInlineFormValues = radio.dataset['paypalInlineFormValues'];
+                console.log('[paypal] _prepareInlineForm', {
+                    flow, paymentMethodCode, paymentOptionId, rawInlineFormValues,
+                });
+                if (!rawInlineFormValues) {
+                    console.error(
+                        '[paypal] Missing data-paypal-inline-form-values on the selected radio.'
+                        + ' The PayPal SDK cannot be loaded.', radio,
+                    );
+                    for (const paypalLoading of paypalLoadingList) {
+                        paypalLoading.classList.add('d-none');
+                    }
+                    return;
+                }
+                inlineFormValues = JSON.parse(rawInlineFormValues);
+                paypalColor = radio.dataset['paypalColor'] || 'blue';
             }
+            console.log('[paypal] inlineFormValues', inlineFormValues);
 
-            // https://developer.paypal.com/sdk/js/configuration/#link-queryparameters
-            const { client_id, currency_code, country_code } = inlineFormValues;
-            const paypalSDKURL =
-                `https://www.paypal.com/sdk/js?client-id=${client_id}` +
-                `&components=buttons,card-fields,payment-fields,funding-eligibility` +
-                `&buyer-country=${country_code}` +
-                `&currency=${currency_code}` +
-                `&enable-funding=`+
-                `paypal,paylater,bancontact,blik,eps,ideal,multibanco,mybank,p24,trustly,venmo` +
-                `&intent=capture`;
+            const paypalSDKURL = this._paypalGetSdkUrl(inlineFormValues);
                 this.paypalData[paymentOptionId]['sdkURL'] = paypalSDKURL;
-                await this.waitFor(this._paypalLoadSDK(paypalSDKURL));
+                console.log('[paypal] loading SDK', {
+                    paypalSDKURL, userIdToken: inlineFormValues.user_id_token,
+                });
+                await this.waitFor(this._paypalLoadSDK(paypalSDKURL, inlineFormValues.user_id_token));
+                console.log('[paypal] SDK loaded');
 
             if (paymentMethodCode === 'card') {
                 if (paypal.CardFields !== undefined) {
@@ -224,24 +236,49 @@ patch(PaymentForm.prototype, {
                     },
                 };
                 const activeConfig = METHOD_CONFIG[paymentMethodCode] || METHOD_CONFIG['paypal'];
+                console.log('[paypal] rendering buttons', {
+                    activeConfig,
+                    enabledContainers: document.querySelectorAll('[id^="o_paypal_enabled_button"]').length,
+                    disabledContainers: document.querySelectorAll('[id^="o_paypal_disabled_button"]').length,
+                });
 
                 this.paypalData[paymentOptionId]['enabledButtons'] = [];
                 document.querySelectorAll('[id^="o_paypal_enabled_button"]').forEach(domButton => {
-                    const enabledButton = paypal.Buttons({
-                        fundingSource: activeConfig.fundingSource,
-                        style: { // https://developer.paypal.com/sdk/js/reference/#link-style
-                            layout: 'vertical',
-                            label: activeConfig.label,
-                            color: activeConfig.color,
-                            disableMaxWidth: true,
-                            borderRadius: 6,
-                        },
-                        createOrder: this._paypalOnClick.bind(this),
-                        onApprove: this._paypalOnApprove.bind(this),
-                        onCancel: this._paypalOnCancel.bind(this),
-                        onError: this._paypalOnError.bind(this),
+                    console.log('[paypal] loop: creating button for', domButton.id, {
+                        visible: domButton.offsetParent !== null,
+                        display: getComputedStyle(domButton).display,
                     });
-                    enabledButton.render(`#${domButton.id}`);
+                    let enabledButton;
+                    try {
+                        enabledButton = paypal.Buttons({
+                            fundingSource: activeConfig.fundingSource,
+                            style: { // https://developer.paypal.com/sdk/js/reference/#link-style
+                                layout: 'vertical',
+                                label: activeConfig.label,
+                                color: activeConfig.color,
+                                disableMaxWidth: true,
+                                borderRadius: 6,
+                            },
+                            createOrder: this._paypalOnClick.bind(this),
+                            onApprove: this._paypalOnApprove.bind(this),
+                            onCancel: this._paypalOnCancel.bind(this),
+                            onError: this._paypalOnError.bind(this),
+                        });
+                    } catch (error) {
+                        console.error('[paypal] paypal.Buttons() threw', error);
+                        return;
+                    }
+                    console.log('[paypal] loop: isEligible =', enabledButton.isEligible());
+                    try {
+                        const renderPromise = enabledButton.render(`#${domButton.id}`);
+                        console.log('[paypal] loop: render() called for', domButton.id);
+                        renderPromise.then(
+                            () => console.log('[paypal] loop: rendered in', domButton.id),
+                            error => console.error('[paypal] loop: render rejected for', domButton.id, error),
+                        );
+                    } catch (error) {
+                        console.error('[paypal] loop: render() threw for', domButton.id, error);
+                    }
                     this.paypalData[paymentOptionId]['enabledButtons'].push(enabledButton);
                 });
 
@@ -273,18 +310,59 @@ patch(PaymentForm.prototype, {
     },
 
     /**
+     * Build the PayPal SDK URL from the values provided in the inline form.
+     *
+     * @private
+     * @param {object} inlineFormValues - The values needed to render the inline form.
+     * @return {string} The PayPal SDK URL.
+     */
+    _paypalGetSdkUrl({ client_id, currency_code, country_code }) {
+        // https://developer.paypal.com/sdk/js/configuration/#link-queryparameters
+        return `https://www.paypal.com/sdk/js?client-id=${client_id}` +
+            `&components=buttons,card-fields,payment-fields,funding-eligibility` +
+            `&buyer-country=${country_code}` +
+            `&currency=${currency_code}` +
+            `&enable-funding=` +
+            `paypal,paylater,bancontact,blik,eps,ideal,multibanco,mybank,p24,trustly,venmo` +
+            `&intent=capture`;
+    },
+
+    /**
      * Load the JS from the PayPal SDK URL and set an identifier dedicated to Odoo, for PayPal to be
      * able to recognize which transactions are originating from Odoo.
      *
      * @private
      * @param {string} paypalSDKURL - The SDK URL that needs to be loaded on the page.
+     * @param {string} [userIdToken] - The user id token identifying a returning customer, used to
+     *                                 enable the one-click checkout with a vaulted PayPal account.
      * @return {void}
      */
-    async _paypalLoadSDK(paypalSDKURL) {
-        await loadJS(paypalSDKURL);
-        const paypalSDKs = document.querySelectorAll(`script[src="${paypalSDKURL}"]`);
-        [...paypalSDKs].forEach(sdk => {
-            sdk.setAttribute('data-partner-attribution-id', 'ODOO_SP_DIRECT');
+    async _paypalLoadSDK(paypalSDKURL, userIdToken) {
+        const existingScript = document.querySelector(`script[src="${paypalSDKURL}"]`);
+        console.log('[paypal] _paypalLoadSDK', {
+            alreadyLoaded: !!existingScript, hasUserIdToken: !!userIdToken,
+        });
+        if (existingScript) {
+            return; // The SDK is already loaded; its attributes were set when it was injected.
+        }
+        // The SDK reads `data-partner-attribution-id` and `data-user-id-token` when it bootstraps,
+        // so both attributes must be present on the script tag *before* it executes. `loadJS`
+        // appends the script without letting us set attributes first (which leaves the
+        // returning-customer button stuck loading), so the script is injected manually here.
+        await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.setAttribute('src', paypalSDKURL);
+            // Set an identifier dedicated to Odoo, for PayPal to be able to recognize which
+            // transactions are originating from Odoo.
+            script.setAttribute('data-partner-attribution-id', 'ODOO_SP_DIRECT');
+            if (userIdToken) {
+                script.setAttribute('data-user-id-token', userIdToken);
+            }
+            script.addEventListener('load', () => resolve());
+            script.addEventListener('error', () => reject(
+                new Error(`The loading of ${paypalSDKURL} failed.`)
+            ));
+            document.head.appendChild(script);
         });
     },
 
@@ -319,6 +397,30 @@ patch(PaymentForm.prototype, {
                 });
             }
         }
+    },
+
+    /**
+     * Process the payment made with a vaulted PayPal account.
+     *
+     * A returning customer pays through the SDK button too, so the order is handled exactly like in
+     * the direct flow: the order id is stored so the button's `createOrder` callback
+     * (`_paypalOnClick`) can hand it back to the SDK, and `_paypalOnApprove` can then complete it.
+     *
+     * @override method from @payment/js/payment_form
+     * @private
+     * @param {string} providerCode - The code of the selected payment option's provider.
+     * @param {number} paymentOptionId - The id of the selected payment option.
+     * @param {string} paymentMethodCode - The code of the selected payment method, if any.
+     * @param {object} processingValues - The processing values of the transaction.
+     * @return {void}
+     */
+    _processTokenFlow(providerCode, paymentOptionId, paymentMethodCode, processingValues) {
+        if (providerCode !== 'paypal') {
+            super._processTokenFlow(...arguments);
+            return;
+        }
+        this.paypalData[paymentOptionId].paypalOrderId = processingValues['order_id'];
+        this.paypalData[paymentOptionId].paypalTxRef = processingValues['reference'];
     },
 
     /**

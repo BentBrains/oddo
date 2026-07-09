@@ -128,15 +128,16 @@ class PaymentTransaction(models.Model):
         payment_method_data.update({
             **invoice_address_vals,
             "name": {"given_name": first_name, "surname": last_name},
-            "attributes": {
+        })
+        if self.tokenize:
+            payment_method_data["attributes"] = {
                 "vault": {
                     "permit_multiple_payment_tokens": "false",
                     "store_in_vault": "ON_SUCCESS",
                     "usage_type": "MERCHANT",
                     "customer_type": "CONSUMER",
                 }
-            },
-        })
+            }
         return payment_method_data
 
     @api.model

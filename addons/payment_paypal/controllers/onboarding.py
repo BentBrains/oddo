@@ -49,7 +49,6 @@ class PaypalOnboardingController(Controller):
 
         url_endpoint = f"{paypal_base_url}/bizsignup/partner/entry"
         paypal_url = f"{url_endpoint}?{urlencode(params)}"
-
         return {"csrf_state": csrf_state, "paypal_url": paypal_url}
 
     @route(_oauth_return_url, type="http", auth="user", methods=["GET"], website=True)
