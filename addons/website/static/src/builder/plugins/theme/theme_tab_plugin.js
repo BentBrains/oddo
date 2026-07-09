@@ -17,6 +17,7 @@ import {
     BORDER_RADIUS_MULTIPLIERS,
     isBorderRadiusCustomized,
     ThemeRoundnessOption,
+    toFixedPixel,
 } from "./theme_roundness_option";
 import { getNumericAndUnit, setBuilderCSSVariables } from "@html_builder/utils/utils_css";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
@@ -453,6 +454,7 @@ export class CustomizeBorderRadiusVariableAction extends BuilderAction {
         return currentValue;
     }
     apply({ value: rawRadiusInput }) {
+        const style = getHtmlStyle(this.document);
         const [baseRadius, unit] = getNumericAndUnit(rawRadiusInput) || [0, "px"];
         const scaledVariables = {};
 
@@ -460,7 +462,7 @@ export class CustomizeBorderRadiusVariableAction extends BuilderAction {
             if (isBorderRadiusCustomized(varName, this.document)) {
                 continue;
             }
-            const computedValue = baseRadius * multiplier;
+            const computedValue = toFixedPixel(baseRadius * multiplier, style);
             scaledVariables[varName] = `${computedValue}${unit}`;
         }
 
@@ -472,11 +474,13 @@ export class ResetBorderRadiusAction extends CustomizeWebsiteVariableAction {
     static id = "resetBorderRadius";
     static dependencies = ["customizeWebsite"];
     apply({ params: { mainParam: variable } }) {
+        const style = getHtmlStyle(this.document);
         const baseRadius =
             this.dependencies.customizeWebsite.getWebsiteVariableValue("border-radius");
         const [baseRadiusVal, unit] = getNumericAndUnit(baseRadius) || [0, "px"];
 
-        const normalizedVariableVal = baseRadiusVal * BORDER_RADIUS_MULTIPLIERS[variable];
+        const multiplier = BORDER_RADIUS_MULTIPLIERS[variable];
+        const normalizedVariableVal = toFixedPixel(baseRadiusVal * multiplier, style);
         const normalizedVariable = `${normalizedVariableVal}${unit}`;
 
         return super.apply({ params: { mainParam: variable }, value: normalizedVariable });

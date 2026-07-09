@@ -1,6 +1,10 @@
 import { BaseOptionComponent } from "@html_builder/core/base_option_component";
 import { useDomState } from "@html_builder/core/utils";
-import { getCSSVariableValue, getHtmlStyle } from "@html_editor/utils/formatting";
+import {
+    convertNumericToUnit,
+    getCSSVariableValue,
+    getHtmlStyle,
+} from "@html_editor/utils/formatting";
 
 export const BORDER_RADIUS_MULTIPLIERS = {
     "border-radius": 1,
@@ -31,6 +35,12 @@ export function isBorderRadiusCustomized(variable, doc) {
     const baseRadius = parseFloat(getCSSVariableValue("border-radius", style));
     const value = parseFloat(getCSSVariableValue(variable, style));
 
-    const expectedValue = baseRadius * BORDER_RADIUS_MULTIPLIERS[variable];
+    const expectedValue = toFixedPixel(baseRadius * BORDER_RADIUS_MULTIPLIERS[variable], style);
     return Math.abs(value - expectedValue) >= EPSILON;
+}
+
+export function toFixedPixel(remValue, htmlStyle) {
+    const pxValue = convertNumericToUnit(remValue, "rem", "px", htmlStyle);
+    const roundedPxValue = Math.round(pxValue * 10) / 10;
+    return convertNumericToUnit(roundedPxValue, "px", "rem", htmlStyle);
 }
