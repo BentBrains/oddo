@@ -5,6 +5,7 @@ import {
     getCSSVariableValue,
     getHtmlStyle,
 } from "@html_editor/utils/formatting";
+import { onMounted, signal } from "@odoo/owl";
 
 export const BORDER_RADIUS_MULTIPLIERS = {
     "border-radius": 1,
@@ -18,6 +19,8 @@ export class ThemeRoundnessOption extends BaseOptionComponent {
     static template = "website.ThemeRoundnessOption";
     static dependencies = ["customizeWebsite"];
 
+    rootRef = signal.ref();
+
     setup() {
         super.setup();
         this.state = useDomState(() => ({
@@ -26,6 +29,13 @@ export class ThemeRoundnessOption extends BaseOptionComponent {
                 "border-radius-lg": isBorderRadiusCustomized("border-radius-lg", this.document),
             },
         }));
+        this.borderRadiusToShow = this.env.borderRadiusToShow;
+
+        onMounted(() => {
+            if (this.borderRadiusToShow) {
+                this.rootRef().scrollIntoView({ behavior: "instant", block: "center" });
+            }
+        });
     }
 }
 

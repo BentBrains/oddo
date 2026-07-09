@@ -10,7 +10,14 @@
                     <BuilderSelect>
                         <t t-foreach="this.borderRadiusOptions" t-as="option" t-key="option.label">
                             <BuilderSelectItem classAction="option.class">
-                                <t t-out="option.label"/>
+                                <div class="d-flex">
+                                    <div class="o-hb-border-radius-text" t-out="option.label"/>
+                                    <a
+                                        title="Edit"
+                                        class="fa fa-pencil btn o-hb-border-radius-button"
+                                        t-on-click="this.getOnEditButtonClick(option.variable)"
+                                    />
+                                </div>
                             </BuilderSelectItem>
                         </t>
                         <BuilderSelectItem
