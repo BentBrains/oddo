@@ -967,6 +967,21 @@ export class PosOrder extends PosOrderAccounting {
             line.delete();
         }
     }
+    refundedServiceFeeRatio(refundApplicableLines) {
+        const originalOrder = this.refunded_order_id;
+        if (!originalOrder) {
+            return 0;
+        }
+        const untaxedBase = (lines) =>
+            lines.reduce((sum, line) => sum + (line.prices?.total_excluded || 0), 0);
+        const originalBase = untaxedBase(
+            originalOrder.getOrderlines().filter((line) => line.isServiceFeeApplicable())
+        );
+        if (!originalBase) {
+            return 0;
+        }
+        return untaxedBase(refundApplicableLines) / originalBase;
+    }
     recomputeServiceFees() {
         const taxKey = (taxIds) =>
             taxIds
@@ -978,12 +993,18 @@ export class PosOrder extends PosOrderAccounting {
             return;
         }
 
-        if (!this.preset_id?.service_fee) {
+        // Refund orders carry no preset of their own (see pos_store.createNewOrder),
+        // yet the service fee must be given back in proportion to the goods being
+        // returned. Fall back to the refunded order's preset so the fee is mirrored
+        // onto the refund. A percentage fee comes out correctly signed from the
+        // (negative) refund basket on its own; a fixed fee is scaled below.
+        const preset = this.isRefund ? this.refunded_order_id?.preset_id : this.preset_id;
+
+        if (!preset?.service_fee) {
             this.removeAllServiceFeeLines();
             return;
         }
 
-        const preset = this.preset_id;
         const serviceFeeProduct = preset?.service_fee_product_id;
 
         const lines = this.getOrderlines();
@@ -994,8 +1015,11 @@ export class PosOrder extends PosOrderAccounting {
             return;
         }
 
+        // Recompute owns the service fee lines: any order change re-applies the
+        // preset's fee. Key the existing fee lines by tax group to reconcile them.
+        const feeLines = this.serviceFeeLines || [];
         const serviceFeeLinesMap = {};
-        (this.serviceFeeLines || []).forEach((line) => {
+        feeLines.forEach((line) => {
             const key = taxKey(line.tax_ids);
             serviceFeeLinesMap[key] = line;
         });
@@ -1006,6 +1030,19 @@ export class PosOrder extends PosOrderAccounting {
                 line.prepareBaseLineForTaxesComputationExtraValues()
             )
         );
+        // A global discount line carries computation_key "global_discount" in its
+        // extra_tax_data. Reduction groups by {tax_ids, computation_key}, so keeping
+        // that key would split the fee base into two reduced lines with the same
+        // tax_ids (one for products, one for the discount). recomputeServiceFees keys
+        // its reconciliation map on tax_ids alone, collapsing them and creating a
+        // duplicate fee line on every recompute. Strip the key so the discount merges
+        // with the products under one tax group and yields a single net fee line.
+        baseLines.forEach((line) => {
+            line.computation_key = null;
+            if (line.extra_tax_data) {
+                line.extra_tax_data.computation_key = undefined;
+            }
+        });
 
         let priceUnit;
         if (preset.service_fee_based_on === "pre_discount") {
@@ -1016,9 +1053,16 @@ export class PosOrder extends PosOrderAccounting {
 
         accountTaxHelpers.add_tax_details_in_base_lines(baseLines, this.company_id);
         accountTaxHelpers.round_base_lines_tax_details(baseLines, this.company_id);
+        const feeQty =
+            preset.service_fee_type === "fixed" && feeLines.length === 1 ? feeLines[0].qty || 1 : 1;
         let amount = preset.service_fee_amount;
         if (preset.service_fee_type === "percent") {
             amount *= 100;
+        } else {
+            amount *= feeQty;
+            if (this.isRefund) {
+                amount *= this.refundedServiceFeeRatio(serviceFeeApplicableLines);
+            }
         }
         const serviceFeeBaseLines = accountTaxHelpers.reduce_base_lines_to_target_amount(
             baseLines,
@@ -1032,15 +1076,38 @@ export class PosOrder extends PosOrderAccounting {
                 }),
             }
         );
+        accountTaxHelpers.fix_base_lines_tax_details_on_manual_tax_amounts(
+            serviceFeeBaseLines,
+            this.company_id
+        );
 
         for (const baseLine of serviceFeeBaseLines) {
-            const extraTaxData = accountTaxHelpers.export_base_line_extra_tax_data(baseLine);
             const key = taxKey(baseLine.tax_ids);
+            if (feeQty > 1) {
+                // Spread the scaled total back over `feeQty` units. The exact
+                // per-tax totals travel with extra_tax_data (manual_tax_amounts),
+                // so the line total stays exact regardless of per-unit rounding.
+                baseLine.quantity = feeQty;
+                baseLine.price_unit = baseLine.price_unit / feeQty;
+            }
+            const extraTaxData = accountTaxHelpers.export_base_line_extra_tax_data(baseLine);
             const existingLine = serviceFeeLinesMap[key];
 
             if (existingLine) {
                 existingLine.extra_tax_data = extraTaxData;
                 existingLine.price_unit = baseLine.price_unit;
+                existingLine.price_type = "automatic";
+                // Reset the quantity to the target (1, except a fixed fee whose
+                // quantity the cashier scaled): switching a fixed fee preset to a
+                // percentage one must drop the old quantity, not multiply by it.
+                if (existingLine.qty !== feeQty) {
+                    existingLine.qty = feeQty;
+                }
+                // Keep the fee pinned to the last course (pos_restaurant) so it
+                // stays at the bottom of the order as courses come and go.
+                if (this.hasCourses?.()) {
+                    existingLine.course_id = this.getLastCourse();
+                }
                 delete serviceFeeLinesMap[key];
             } else {
                 priceUnit = baseLine.price_unit;
@@ -1050,8 +1117,8 @@ export class PosOrder extends PosOrderAccounting {
                     price_unit: priceUnit,
                     tax_ids: [["link", ...baseLine.tax_ids]],
                     product_tmpl_id: serviceFeeProduct.product_tmpl_id,
-                    qty: 1,
-                    price_type: "manual",
+                    qty: feeQty,
+                    price_type: "automatic",
                     // course_id is only available when pos_restaurant is installed
                     course_id: this.hasCourses?.() ? this.getLastCourse() : undefined,
                     extra_tax_data: extraTaxData,

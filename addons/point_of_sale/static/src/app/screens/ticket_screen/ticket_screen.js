@@ -284,6 +284,15 @@ export class TicketScreen extends Component {
     onClickOrderline(orderline) {
         const order = this.getSelectedOrder();
         if (this.isOrderSynced) {
+            if (orderline.isServiceFeeLine()) {
+                this.dialog.add(AlertDialog, {
+                    title: _t("Service fee"),
+                    body: _t(
+                        "The service fee cannot be refunded on its own. It is refunded automatically, in proportion to the refunded products."
+                    ),
+                });
+                return;
+            }
             // A refund line (one that already refunds another line) must not
             // be refunded again, so a refund order cannot itself be refunded.
             const refundableLine = orderline.combo_parent_id || orderline;
@@ -455,6 +464,10 @@ export class TicketScreen extends Component {
         // Set the partner to the destinationOrder.
         this.setPartnerToRefundOrder(partner, destinationOrder);
         destinationOrder.refunded_order_id = order;
+        // The refund order has no preset of its own, so recompute reads the service
+        // fee config from the refunded order and mirrors the fee (proportionally for
+        // partial refunds) onto the refund. See pos_order.recomputeServiceFees.
+        destinationOrder.recomputeServiceFees();
         this.pos.setOrder(destinationOrder);
         await this.addAdditionalRefundInfo(order, destinationOrder);
 
