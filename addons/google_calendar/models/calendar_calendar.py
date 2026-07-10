@@ -28,6 +28,9 @@ class CalendarCalendar(models.Model):
         return {google_field: getattr(self, odoo_field) for odoo_field, google_field in
             self._get_google_synced_fields_map().items()}
 
+    def _google_patch_values(self):
+        return {'summaryOverride': self.name}
+
     def write(self, vals):
         synced_fields = self._get_google_synced_fields_map().keys() | {'active'}
         if 'need_sync' not in vals and vals.keys() & synced_fields and not self.env.user.google_synchronization_stopped:
@@ -51,7 +54,7 @@ class CalendarCalendar(models.Model):
         if self.env.user._get_google_sync_status() == "sync_active":
             google_service = GoogleCalendarService(self.env['google.service'])
             for record in self:
-                if record.need_sync and record.google_id and record.active and self.env.user in record.owners:
+                if record.need_sync and record.google_id and record.active:
                     record._google_calendar_patch(google_service)
 
         return result
@@ -118,7 +121,7 @@ class CalendarCalendar(models.Model):
         if existing_calendar_user:
             command = Command.update(existing_calendar_user.id, {
                 'access_role': google_record.accessRole or existing_calendar_user.access_role,
-                'label': google_record.summary or existing_calendar_user.label,
+                'label': google_record.summaryOverride or google_record.summary or existing_calendar_user.label,
             })
         else:
             command = Command.create({
@@ -126,7 +129,7 @@ class CalendarCalendar(models.Model):
                 'access_role': google_record.accessRole or 'freeBusyReader',
                 'is_filter_active': True,
                 'is_filter_checked': True,
-                'label': google_record.summary,
+                'label': google_record.summaryOverride or google_record.summary,
             })
 
         return {
@@ -140,7 +143,13 @@ class CalendarCalendar(models.Model):
             if not token:
                 return
             try:
-                calendar_service.patch_calendar(self.get_google_path(), self._google_values(), token=token)
+                if self.user_access_role == 'owner':
+                    # Rename the calendar object directly directly
+                    calendar_service.patch_calendar(self.get_google_path(), self._google_patch_values(), token=token)
+                else:
+                    # To update the label override for a calendar we do not own, we use the calendarList endpoint
+                    # which does not support the /primary path -> we always use the calendar id in the path.
+                    calendar_service.patch_calendar_list_entry(quote(self.google_id, safe=''), self._google_patch_values(), token=token)
                 self.exists().with_context(dont_notify=True).need_sync = False
             except HTTPError as e:
                 if e.response.status_code in (400, 403):

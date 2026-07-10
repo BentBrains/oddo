@@ -62,6 +62,14 @@ class GoogleCalendarService:
         self.google_service._do_request(url, json.dumps(values), headers=headers, method='PATCH', timeout=timeout)
 
     @requires_auth_token
+    def patch_calendar_list_entry(self, calendar, values, token, timeout=TIMEOUT):
+        """For non-owned calendars, we want to update the per-user label - summaryOverride.
+        We have to use the users/me/calendarList endpoint to access this field."""
+        url = "/calendar/v3/users/me/calendarList/%s" % calendar
+        headers = {'Content-type': 'application/json', 'Authorization': 'Bearer %s' % token}
+        self.google_service._do_request(url, json.dumps(values), headers=headers, method='PATCH', timeout=timeout)
+
+    @requires_auth_token
     def get_events(self, sync_token=None, token=None, event_id=None, calendar=None, search_params=None, timeout=TIMEOUT):
         url = f"/calendar/v3/calendars/{calendar.get_google_path() if calendar else 'primary'}/events"
         headers = {'Content-type': 'application/json'}

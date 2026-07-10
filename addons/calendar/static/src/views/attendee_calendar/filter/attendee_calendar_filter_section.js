@@ -103,7 +103,7 @@ export class AttendeeCalendarFilterSection extends CalendarFilterSection {
         return {
             title: _t("Warning"),
             body: _t(
-                "If you are the only person using this calendar, all of it's events will be deleted.\n" +
+                "If you are the only person using this calendar, all of it's events will be deleted." +
                 "Are you sure you want to proceed?\n\n" +
                 "This action cannot be reversed."
             ),
