@@ -1,14 +1,9 @@
 import re
 
-from odoo.tools.translate import LazyTranslate
-
-_lt = LazyTranslate(__name__, default_lang="en_US")
-
 # Website configurator
 
 SHOP_PAGE_STYLE_MAPPING = {
     "classic_grid": {
-        "title": _lt("Classic Grid"),
         "img_src": "/website_sale/static/src/img/configurator/shop/classic_grid.webp",
         "views": {"enable": [], "disable": []},
         "website_fields": {
@@ -34,7 +29,6 @@ SHOP_PAGE_STYLE_MAPPING = {
         },
     },
     "modern_grid": {
-        "title": _lt("Modern Grid"),
         "img_src": "/website_sale/static/src/img/configurator/shop/modern_grid.webp",
         "views": {
             "enable": [
@@ -73,7 +67,6 @@ SHOP_PAGE_STYLE_MAPPING = {
         },
     },
     "showcase": {
-        "title": _lt("Showcase"),
         "img_src": "/website_sale/static/src/img/configurator/shop/showcase.webp",
         "views": {
             "enable": [
@@ -111,7 +104,6 @@ SHOP_PAGE_STYLE_MAPPING = {
         },
     },
     "chips_contained": {
-        "title": _lt("Minimal Cards"),
         "img_src": "/website_sale/static/src/img/configurator/shop/chips_contained.webp",
         "views": {
             "enable": [
@@ -149,7 +141,6 @@ SHOP_PAGE_STYLE_MAPPING = {
         },
     },
     "condensed_list": {
-        "title": _lt("Condensed List"),
         "img_src": "/website_sale/static/src/img/configurator/shop/condensed_list.webp",
         "views": {
             "enable": [
@@ -179,7 +170,6 @@ SHOP_PAGE_STYLE_MAPPING = {
         },
     },
     "cards": {
-        "title": _lt("Visual Cards"),
         "img_src": "/website_sale/static/src/img/configurator/shop/cards.webp",
         "views": {
             "enable": [
@@ -218,13 +208,11 @@ SHOP_PAGE_STYLE_MAPPING = {
 }
 PRODUCT_PAGE_STYLE_MAPPING = {
     "classic": {
-        "title": _lt("Classic"),
         "img_src": "/website_sale/static/src/img/configurator/product/classic.webp",
         "views": {"enable": [], "disable": []},
         "website_fields": {"product_page_image_roundness": "medium"},
     },
     "image_grid": {
-        "title": _lt("Image Grid"),
         "img_src": "/website_sale/static/src/img/configurator/product/image_grid.webp",
         "views": {"enable": [], "disable": []},
         "website_fields": {
@@ -237,7 +225,6 @@ PRODUCT_PAGE_STYLE_MAPPING = {
         },
     },
     "large_grid": {
-        "title": _lt("Showcase Grid"),
         "img_src": "/website_sale/static/src/img/configurator/product/large_grid.webp",
         "views": {
             "enable": [
@@ -260,7 +247,6 @@ PRODUCT_PAGE_STYLE_MAPPING = {
         },
     },
     "focused": {
-        "title": _lt("Focused"),
         "img_src": "/website_sale/static/src/img/configurator/product/focused.webp",
         "views": {
             "enable": [
@@ -282,7 +268,6 @@ PRODUCT_PAGE_STYLE_MAPPING = {
         },
     },
     "functional": {
-        "title": _lt("Functional"),
         "img_src": "/website_sale/static/src/img/configurator/product/functional.webp",
         "views": {
             "enable": [
@@ -303,7 +288,6 @@ PRODUCT_PAGE_STYLE_MAPPING = {
         },
     },
     "large_image": {
-        "title": _lt("Large Image"),
         "img_src": "/website_sale/static/src/img/configurator/product/large_image.webp",
         "views": {
             "enable": [

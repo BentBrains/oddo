@@ -338,7 +338,7 @@ class Website(models.Model):
         :rtype: list[dict]
         """
         return [
-            {"option": option, "img_src": config["img_src"], "title": config["title"]}
+            {"option": option, "img_src": config["img_src"]}
             for option, config in const.SHOP_PAGE_STYLE_MAPPING.items()
         ]
 
@@ -350,7 +350,7 @@ class Website(models.Model):
         :rtype: list[dict]
         """
         return [
-            {"option": option, "img_src": config["img_src"], "title": config["title"]}
+            {"option": option, "img_src": config["img_src"]}
             for option, config in const.PRODUCT_PAGE_STYLE_MAPPING.items()
         ]
 
