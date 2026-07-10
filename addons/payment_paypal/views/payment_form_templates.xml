@@ -19,6 +19,9 @@
                     currency, partner_id, token_sudo.payment_method_id.code
                 ) if provider_sudo.code == 'paypal' else None
             </attribute>
+            <attribute name="t-att-data-payment-method-code">
+                token_sudo.payment_method_id.code if provider_sudo.code == 'paypal' else None
+            </attribute>
         </input>
     </template>
 

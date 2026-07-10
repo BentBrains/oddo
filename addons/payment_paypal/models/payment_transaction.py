@@ -1,5 +1,7 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
+from urllib.parse import urlencode
+
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools import urls
@@ -46,7 +48,22 @@ class PaymentTransaction(models.Model):
             self._set_error(str(e))
             return {}
 
-        return {"order_id": order_data["id"]}
+        specific_processing_values = {"order_id": order_data["id"]}
+
+        if self.token_id:
+            if order_data.get("status") in PAYMENT_STATUS_MAPPING["done"]:
+                self._record(paypal_utils.normalize_paypal_payment_data(order_data))
+            elif payer_action_url := next(
+                (
+                    link["href"]
+                    for link in order_data.get("links", [])
+                    if link.get("rel") == "payer-action"
+                ),
+                None,
+            ):
+                specific_processing_values["payer_action_url"] = payer_action_url
+
+        return specific_processing_values
 
     def _paypal_prepare_order_payload(self):
         """Prepare the payload for the Paypal create order request.
@@ -91,6 +108,7 @@ class PaymentTransaction(models.Model):
     def _paypal_get_payment_source(self, invoice_address_vals, has_shipping):
         base_url = self.provider_id.get_base_url()
         return_url = urls.urljoin(base_url, PaypalController._return_url)
+        return_url = f"{return_url}?{urlencode({'reference': self.reference})}"
         payment_method_data = {
             "experience_context": {
                 "return_url": return_url,
@@ -108,19 +126,32 @@ class PaymentTransaction(models.Model):
         return {self.payment_method_code: payment_method_data}
 
     def _paypal_add_card_data(self, payment_method_data, invoice_address_vals):
+        payment_method_data["attributes"] = {"verification": {"method": "SCA_WHEN_REQUIRED"}}
+
+        if self.token_id:
+            payment_method_data.update({
+                "vault_id": self.token_id.provider_ref,
+                "stored_credential": {
+                    "payment_initiator": "CUSTOMER",
+                    "payment_type": "ONE_TIME",
+                    "usage": "SUBSEQUENT",
+                },
+            })
+            return payment_method_data
+
         payment_method_data.update({
             "name": self.partner_name,
             "billing_address": invoice_address_vals.get("address", {}),
-            "stored_credential": {
-                "payment_initiator": "CUSTOMER",
-                "payment_type": "ONE_TIME",
-                "usage": "FIRST",
-            },
-            "attributes": {
-                "verification": {"method": "SCA_WHEN_REQUIRED"},
-                "vault": {"store_in_vault": "ON_SUCCESS"},
-            },
         })
+        if self.tokenize:
+            payment_method_data.update({
+                "stored_credential": {
+                    "payment_initiator": "CUSTOMER",
+                    "payment_type": "ONE_TIME",
+                    "usage": "FIRST",
+                }
+            })
+            payment_method_data["attributes"]["vault"] = {"store_in_vault": "ON_SUCCESS"}
         return payment_method_data
 
     def _paypal_add_paypal_data(self, payment_method_data, invoice_address_vals):
@@ -173,9 +204,8 @@ class PaymentTransaction(models.Model):
         self.provider_reference = txn_id
         self.paypal_type = txn_type
 
-        # Force PayPal as the payment method if it exists.
-        self.payment_method_id = (
-            self.provider_id._get_pm_from_code("paypal") or self.payment_method_id
+        self.payment_method_id = self.payment_method_id or self.provider_id._get_pm_from_code(
+            "paypal"
         )
 
         # Update the payment state.
@@ -215,7 +245,7 @@ class PaymentTransaction(models.Model):
         vault = (
             payment_data
             .get("payment_source", {})
-            .get("paypal", {})
+            .get(self.payment_method_code, {})
             .get("attributes", {})
             .get("vault", {})
         )
@@ -231,13 +261,10 @@ class PaymentTransaction(models.Model):
             return {}
 
         if self.payment_method_code == "card":
-            captures_id = (
-                payment_data
-                .get("pruchase_units", {})
-                .get("payments", {})
-                .get("captures", {})
-                .get("id")
+            captures = (
+                payment_data.get("purchase_units", [{}])[0].get("payments", {}).get("captures", [])
             )
+            captures_id = captures[0].get("id") if captures else None
             if not captures_id:
                 _logger.warning("Tried to tokenize with missing captures_id (%s)", captures_id)
                 return {}
@@ -245,6 +272,9 @@ class PaymentTransaction(models.Model):
                 "provider_ref": vault_id,
                 "paypal_customer_id": customer_id,
                 "paypal_captures_id": captures_id,
+                "payment_details": (
+                    payment_data.get("payment_source", {}).get("card", {}).get("last_digits")
+                ),
             }
 
         return {"provider_ref": vault_id, "paypal_customer_id": customer_id}

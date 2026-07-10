@@ -804,7 +804,6 @@ class PaymentProvider(models.Model):
     def _find_available_payment_methods(
         self,
         partner_id,
-        amount,  # noqa: ARG002
         *,
         currency_id=None,
         force_tokenization=False,

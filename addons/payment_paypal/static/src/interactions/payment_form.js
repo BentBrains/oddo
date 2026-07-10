@@ -76,9 +76,6 @@ patch(PaymentForm.prototype, {
 
         if (paymentMethodCode !== 'card') {
             this.env.bus.trigger('hidePaymentButton');
-        } else {
-            // TODO LEKEr check if this "elsE" is necessary, for ex when we change payment methods
-            this.env.bus.trigger('showPaymentButton');
         }
 
         if (flow !== 'token') {
@@ -110,9 +107,6 @@ patch(PaymentForm.prototype, {
             let paypalColor = 'blue';
             if (radio) {
                 const rawInlineFormValues = radio.dataset['paypalInlineFormValues'];
-                console.log('[paypal] _prepareInlineForm', {
-                    flow, paymentMethodCode, paymentOptionId, rawInlineFormValues,
-                });
                 if (!rawInlineFormValues) {
                     console.error(
                         '[paypal] Missing data-paypal-inline-form-values on the selected radio.'
@@ -126,18 +120,13 @@ patch(PaymentForm.prototype, {
                 inlineFormValues = JSON.parse(rawInlineFormValues);
                 paypalColor = radio.dataset['paypalColor'] || 'blue';
             }
-            console.log('[paypal] inlineFormValues', inlineFormValues);
 
             const paypalSDKURL = this._paypalGetSdkUrl(inlineFormValues);
                 this.paypalData[paymentOptionId]['sdkURL'] = paypalSDKURL;
-                console.log('[paypal] loading SDK', {
-                    paypalSDKURL, userIdToken: inlineFormValues.user_id_token,
-                });
                 await this.waitFor(this._paypalLoadSDK(paypalSDKURL, inlineFormValues.user_id_token));
-                console.log('[paypal] SDK loaded');
 
             if (paymentMethodCode === 'card') {
-                if (paypal.CardFields !== undefined) {
+                if (flow !== 'token' && paypal.CardFields !== undefined) {
                     const cardField = paypal.CardFields({
                         style: {
                             "input": {
@@ -156,6 +145,7 @@ patch(PaymentForm.prototype, {
                             return this.paypalData[paymentOptionId].paypalOrderId;
                         },
                         onApprove: this._paypalOnApprove.bind(this),
+                        onError: this._paypalOnError.bind(this),
                     });
 
                     this.paypalData[paymentOptionId].cardField = cardField;
@@ -236,18 +226,9 @@ patch(PaymentForm.prototype, {
                     },
                 };
                 const activeConfig = METHOD_CONFIG[paymentMethodCode] || METHOD_CONFIG['paypal'];
-                console.log('[paypal] rendering buttons', {
-                    activeConfig,
-                    enabledContainers: document.querySelectorAll('[id^="o_paypal_enabled_button"]').length,
-                    disabledContainers: document.querySelectorAll('[id^="o_paypal_disabled_button"]').length,
-                });
 
                 this.paypalData[paymentOptionId]['enabledButtons'] = [];
                 document.querySelectorAll('[id^="o_paypal_enabled_button"]').forEach(domButton => {
-                    console.log('[paypal] loop: creating button for', domButton.id, {
-                        visible: domButton.offsetParent !== null,
-                        display: getComputedStyle(domButton).display,
-                    });
                     let enabledButton;
                     try {
                         enabledButton = paypal.Buttons({
@@ -268,12 +249,9 @@ patch(PaymentForm.prototype, {
                         console.error('[paypal] paypal.Buttons() threw', error);
                         return;
                     }
-                    console.log('[paypal] loop: isEligible =', enabledButton.isEligible());
                     try {
                         const renderPromise = enabledButton.render(`#${domButton.id}`);
-                        console.log('[paypal] loop: render() called for', domButton.id);
                         renderPromise.then(
-                            () => console.log('[paypal] loop: rendered in', domButton.id),
                             error => console.error('[paypal] loop: render rejected for', domButton.id, error),
                         );
                     } catch (error) {
@@ -339,9 +317,6 @@ patch(PaymentForm.prototype, {
      */
     async _paypalLoadSDK(paypalSDKURL, userIdToken) {
         const existingScript = document.querySelector(`script[src="${paypalSDKURL}"]`);
-        console.log('[paypal] _paypalLoadSDK', {
-            alreadyLoaded: !!existingScript, hasUserIdToken: !!userIdToken,
-        });
         if (existingScript) {
             return; // The SDK is already loaded; its attributes were set when it was injected.
         }
@@ -376,7 +351,7 @@ patch(PaymentForm.prototype, {
      */
     async _paypalOnClick() {
         await this.waitFor(this.submitForm(new Event("PayPalClickEvent")));
-        return this.paypalData[this.selectedOptionId].paypalOrderId;
+        return this.paypalData[this.selectedOptionId]?.paypalOrderId;
     },
 
     _processDirectFlow(providerCode, paymentOptionId, paymentMethodCode, processingValues) {
@@ -400,11 +375,13 @@ patch(PaymentForm.prototype, {
     },
 
     /**
-     * Process the payment made with a vaulted PayPal account.
+     * Process the payment made with a saved card (or vaulted PayPal account).
      *
-     * A returning customer pays through the SDK button too, so the order is handled exactly like in
-     * the direct flow: the order id is stored so the button's `createOrder` callback
-     * (`_paypalOnClick`) can hand it back to the SDK, and `_paypalOnApprove` can then complete it.
+     * The order is created and charged server-side when its processing values are fetched. If PayPal
+     * requires 3D Secure, it returns a `payer_action_url` the buyer must be redirected to in order to
+     * authenticate; PayPal then redirects back to the return URL, which captures the order. When 3DS
+     * is not required, the payment is already captured and recorded, so the buyer heads straight to
+     * the status page.
      *
      * @override method from @payment/js/payment_form
      * @private
@@ -419,8 +396,14 @@ patch(PaymentForm.prototype, {
             super._processTokenFlow(...arguments);
             return;
         }
+        this.paypalData[paymentOptionId] ??= {};
         this.paypalData[paymentOptionId].paypalOrderId = processingValues['order_id'];
         this.paypalData[paymentOptionId].paypalTxRef = processingValues['reference'];
+        if (processingValues['payer_action_url']) {
+            window.location = processingValues['payer_action_url'];
+        } else {
+            window.location = '/payment/status';
+        }
     },
 
     /**
@@ -473,8 +456,6 @@ patch(PaymentForm.prototype, {
     _paypalOnError(error) {
         const message = error.message;
         this._enableButton();
-        // Paypal throws an error if the popup is closed before it can load;
-        // this case should be treated as an onCancel event.
         if (message !== "Detected popup close" && !(error instanceof RPCError)) {
             this._displayErrorDialog(_t("Payment processing failed"), message);
         }
