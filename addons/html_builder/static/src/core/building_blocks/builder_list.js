@@ -3,23 +3,18 @@ import { BuilderComponent } from "@html_builder/core/building_blocks/builder_com
 import { BuilderListDialog } from "@html_builder/core/building_blocks/builder_list_dialog";
 import { useBuilderComponent, useInputBuilderComponent } from "@html_builder/core/utils";
 import { isSmallInteger } from "@html_builder/utils/utils";
-import {
-    Component,
-    onWillUpdateProps,
-    onWillRender,
-    onPatched,
-    props,
-    t,
-    xml,
-    proxy,
-} from "@odoo/owl";
+import { Component, onWillUpdateProps, onPatched, props, t, xml, proxy } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { SelectMenu } from "@web/core/select_menu/select_menu";
 import { useSortable } from "@web/core/utils/sortable_owl";
 import { useService } from "@web/core/utils/hooks";
 import { useThrottleForAnimation } from "@web/core/utils/timing";
 import { localeCompare } from "@web/core/l10n/utils";
-import { dispatchReorderKey, useReorderFocusRestore } from "@html_builder/utils/keyboard_reorder";
+import {
+    computeReorderMove,
+    dispatchReorderKey,
+    useReorderFocusRestore,
+} from "@html_builder/utils/keyboard_reorder";
 
 /**
  * Focus the last added input item to a list container.
@@ -127,30 +122,6 @@ export class BuilderList extends Component {
         onWillUpdateProps((props) => {
             this.allRecords = this.formatRawValue(props.records);
         });
-
-        // Subscribe this component to `state.value` so a keyboard-triggered
-        // reorder actually re-renders the list. Drag-and-drop gets away without
-        // this because the sortable library moves the <tr> nodes itself; a
-        // keyboard reorder only mutates `state.value` via commit(), so without
-        // an explicit read the list would not repaint and focus could not move.
-        onWillRender(() => {
-            void this.state.value;
-        });
-
-        // After a keyboard-triggered reorder, move focus to the drag-handle
-        // button now sitting at the moved row's new index. We restore by index
-        // (not by _id): for DOM-backed lists the action's getValue() omits _id,
-        // so formatRawValue reassigns _id by position and t-key stays stable,
-        // meaning Owl reuses the <tr> nodes in place — the focused button never
-        // moves with its content. The reorder may re-create this component, so
-        // the pending index is persisted by editing element (see the hook).
-        this.reorderFocus = useReorderFocusRestore({
-            getPersistKey: () => this.env.getEditingElement?.(),
-            getHandle: (index) =>
-                this.tableRef.el
-                    ?.querySelectorAll(".o_row_draggable")
-                    [index]?.querySelector(".o_handle_cell button"),
-        });
     }
 
     get cappedItems() {
@@ -162,6 +133,26 @@ export class BuilderList extends Component {
     }
 
     setupSortable() {
+        // After a keyboard-triggered reorder, move focus to the drag-handle
+        // button now sitting at the moved row's new index. We restore by index
+        // (not by _id): for DOM-backed lists the action's getValue() omits _id,
+        // so formatRawValue reassigns _id by position and t-key stays stable,
+        // meaning Owl reuses the <tr> nodes in place — the focused button never
+        // moves with its content. The reorder may re-create this component, so
+        // the pending index is persisted by editing element (see the hook).
+        //
+        // Registered here rather than in setup() so the hook lands on the
+        // SortableContainer scope (this method runs from its setup): the rows
+        // are its slot content, so it — not BuilderList — is the component that
+        // re-renders when `state.value` changes and gets patched once the moved
+        // row is in the DOM.
+        this.reorderFocus = useReorderFocusRestore({
+            getPersistKey: () => this.env.getEditingElement?.(),
+            getHandle: (index) =>
+                this.tableRef.el
+                    ?.querySelectorAll(".o_row_draggable")
+                    [index]?.querySelector(".o_handle_cell button"),
+        });
         if (this.props.sortable) {
             useSortable({
                 enable: () => this.props.sortable,
@@ -210,15 +201,13 @@ export class BuilderList extends Component {
             return;
         }
         const siblings = [...trEl.parentElement.children];
-        const index = siblings.indexOf(trEl);
-        const newIndex = index + direction;
-        if (newIndex < 0 || newIndex >= siblings.length) {
+        // reorderItem(id, previousId) inserts the row *after* previousId.
+        const move = computeReorderMove(siblings, siblings.indexOf(trEl), direction);
+        if (!move) {
             return;
         }
-        const previousEl =
-            direction === -1 ? (index >= 2 ? siblings[index - 2] : null) : siblings[index + 1];
-        this.reorderFocus.setPendingFocus(newIndex);
-        this.reorderItem(itemId, previousEl?.dataset.id);
+        this.reorderFocus.setPendingFocus(move.newIndex);
+        this.reorderItem(itemId, move.prev?.dataset.id);
     }
 
     loadMoreItems() {

@@ -44,6 +44,42 @@ export function dispatchReorderKey(ev, { onMove, onNest } = {}) {
     handler(direction);
 }
 
+/**
+ * Computes a single-step (±1) keyboard move over an ordered list, returning the
+ * target index and both neighbors of the moved item's destination slot.
+ * Centralizes the off-by-one/off-by-two neighbor math that every consumer
+ * otherwise re-derives by hand.
+ *
+ * The caller picks the neighbor its reorder primitive consumes:
+ *   - `prev`: the element the moved item ends up right *after* (`null` => it
+ *     becomes first). e.g. reorderItem(id, prevId), _moveMenu({ previous }).
+ *   - `next`: the element the moved item ends up right *before* (`undefined` =>
+ *     it becomes last). e.g. reorderSocialMediaLink({ elementAfter }),
+ *     moveMedia(nextPlatform).
+ *
+ * @param {Array} list Ordered items (DOM nodes, ids, platforms — anything).
+ * @param {number} index Current index of the moved item; `< 0` => not found.
+ * @param {-1|1} direction -1 = up/prev, +1 = down/next.
+ * @returns {{ newIndex: number, prev: any, next: any }|null} `null` when the
+ *   move would fall out of bounds (or the item was not found), so callers can
+ *   early-return.
+ */
+export function computeReorderMove(list, index, direction) {
+    if (index < 0) {
+        return null;
+    }
+    const newIndex = index + direction;
+    if (newIndex < 0 || newIndex >= list.length) {
+        return null;
+    }
+    // Neighbors of the moved item at its destination slot:
+    //   prev = element it ends up right after  (null      => becomes first)
+    //   next = element it ends up right before (undefined => becomes last)
+    const prev = direction === -1 ? (newIndex > 0 ? list[newIndex - 1] : null) : list[newIndex];
+    const next = direction === -1 ? list[newIndex] : list[newIndex + 1];
+    return { newIndex, prev, next };
+}
+
 // Pending focus tokens for reorders that destroy/re-create the component. Keyed
 // by a stable object (e.g. the editing element) provided via `getPersistKey`.
 const pendingFocusByKey = new WeakMap();

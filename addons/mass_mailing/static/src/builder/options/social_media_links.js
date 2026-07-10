@@ -6,7 +6,11 @@ import { useSortable } from "@web/core/utils/sortable_owl";
 import { user } from "@web/core/user";
 import { ResCompanyUpdateDialog } from "../components/company_update_dialog";
 import { registry } from "@web/core/registry";
-import { dispatchReorderKey, useReorderFocusRestore } from "@html_builder/utils/keyboard_reorder";
+import {
+    computeReorderMove,
+    dispatchReorderKey,
+    useReorderFocusRestore,
+} from "@html_builder/utils/keyboard_reorder";
 
 export class SocialMediaLinks extends BaseOptionComponent {
     static id = "social_media_links";
@@ -167,18 +171,15 @@ export class SocialMediaLinks extends BaseOptionComponent {
      */
     moveMediaByKeyboard(platform, direction) {
         const platforms = this.domState.medias.map(([mediaPlatform]) => mediaPlatform);
-        const index = platforms.indexOf(platform);
-        const newIndex = index + direction;
-        if (index === -1 || newIndex < 0 || newIndex >= platforms.length) {
+        // moveMedia inserts before `nextPlatform` (undefined => appended).
+        const move = computeReorderMove(platforms, platforms.indexOf(platform), direction);
+        if (!move) {
             return;
         }
-        // moveMedia inserts before `nextPlatform` (undefined => appended).
-        const nextPlatform = direction === -1 ? platforms[index - 1] : platforms[index + 2];
-
         // The moved link keeps its stable platform, so its handle can be
         // re-focused after the list rebuilds.
         this.reorderFocus.setPendingFocus(platform);
-        this.moveMedia(platform, nextPlatform);
+        this.moveMedia(platform, move.next);
     }
 
     updateCompany() {

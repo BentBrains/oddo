@@ -11,7 +11,11 @@ import { AddPageDialog } from "@website/components/dialog/add_page_dialog";
 import { isAbsoluteURLInCurrentDomain } from "@html_editor/utils/url";
 import { useDebounced } from "@web/core/utils/timing";
 import { KeepLast } from "@web/core/utils/concurrency";
-import { dispatchReorderKey, useReorderFocusRestore } from "@html_builder/utils/keyboard_reorder";
+import {
+    computeReorderMove,
+    dispatchReorderKey,
+    useReorderFocusRestore,
+} from "@html_builder/utils/keyboard_reorder";
 
 function urlToCheck(url) {
     let relativeUrl = false;
@@ -356,19 +360,14 @@ export class EditMenuDialog extends Component {
             return;
         }
         const siblings = [...liEl.parentElement.children];
-        const index = siblings.indexOf(liEl);
-        const newIndex = index + direction;
-        if (newIndex < 0 || newIndex >= siblings.length) {
+        // _moveMenu places `element` *after* `previous` in the target parent.
+        const move = computeReorderMove(siblings, siblings.indexOf(liEl), direction);
+        if (!move) {
             return;
         }
         const parentLi = liEl.parentElement.closest("li") || null;
-        // _moveMenu places `element` *after* `previous` in the target parent.
-        // ↑ (direction=-1): slot newIndex means "after siblings[newIndex-1]" (or first if none).
-        // ↓ (direction=+1): we leapfrog siblings[newIndex], so previous = that element.
-        const previous =
-            direction === -1 ? (newIndex > 0 ? siblings[newIndex - 1] : null) : siblings[newIndex];
         this.reorderFocus.setPendingFocus(menuId);
-        this._moveMenu({ element: liEl, parent: parentLi, previous });
+        this._moveMenu({ element: liEl, parent: parentLi, previous: move.prev });
         // _moveMenu only updates the data model; unlike drag-and-drop there is
         // no sortable library to move the DOM, and reassigning `children`
         // doesn't repaint the tree, so force a re-render to reorder the rows.

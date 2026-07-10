@@ -4,7 +4,11 @@ import { useDomState } from "@html_builder/core/utils";
 import { onWillStart, proxy } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useSortable } from "@web/core/utils/sortable_owl";
-import { dispatchReorderKey, useReorderFocusRestore } from "@html_builder/utils/keyboard_reorder";
+import {
+    computeReorderMove,
+    dispatchReorderKey,
+    useReorderFocusRestore,
+} from "@html_builder/utils/keyboard_reorder";
 
 export class SocialMediaLinks extends BaseOptionComponent {
     static id = "social_media_links";
@@ -160,19 +164,16 @@ export class SocialMediaLinks extends BaseOptionComponent {
         const editingElement = this.env.getEditingElement();
         const links = [...editingElement.querySelectorAll(":scope > a[href]")];
         const element = this.idsElMap.get(item.id);
-        const index = element ? links.indexOf(element) : -1;
-        const newIndex = index + direction;
-        if (index === -1 || newIndex < 0 || newIndex >= links.length) {
-            return;
-        }
         // reorderSocialMediaLink inserts `element` before `elementAfter`
         // (undefined => appended, i.e. becomes the last link).
-        const elementAfter = direction === -1 ? links[index - 1] : links[index + 2];
-
+        const move = computeReorderMove(links, element ? links.indexOf(element) : -1, direction);
+        if (!move) {
+            return;
+        }
         this.dependencies.socialMediaOptionPlugin.reorderSocialMediaLink({
             editingElement,
             element,
-            elementAfter,
+            elementAfter: move.next,
         });
         this.dependencies.history.commit();
 
