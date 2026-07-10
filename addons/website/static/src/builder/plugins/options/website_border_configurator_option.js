@@ -31,8 +31,8 @@ export class WebsiteBorderConfigurator extends BorderConfigurator {
         return ["--box-border-radius", "border-radius"].includes(this.radiusActionParam.mainParam);
     }
 
-    getOnEditButtonClick(variable) {
-        return () => this.env.editBorderRadius(variable);
+    getOnEditButtonClick(option) {
+        return () => this.env.editThemeOption(option);
     }
 }
 registry.category("website-options").add(WebsiteBorderConfigurator.id, WebsiteBorderConfigurator);

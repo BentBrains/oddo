@@ -266,9 +266,7 @@ export class Builder extends Component {
             editor: this.editor,
             editorBus: this.editorBus,
             triggerDomUpdated: this.triggerDomUpdated.bind(this),
-            editColorCombination: this.editColorCombination.bind(this),
-            editShadow: this.editShadow.bind(this),
-            editBorderRadius: this.editBorderRadius.bind(this),
+            editThemeOption: this.editThemeOption.bind(this),
         });
         onWillDestroy(() => {
             this.resizeObserver?.disconnect();
@@ -301,10 +299,12 @@ export class Builder extends Component {
      * Called when clicking on a tab. Sets the active tab to the given tab.
      *
      * @param {String} tab the tab to set
-     * @param {Number | null} presetId the color preset expanding on "theme" tab
-     * open.
+     * @param {Object} options specifies which option to expand on "theme" tab open. It can be one of the following:
+     * - { presetId: Number } to expand the color preset with the given id
+     * - { shadowSize: Number } to expand the shadow size with the given size
+     * - { borderRadius: Number } to expand the border radius with the given radius
      */
-    onTabClick(tab, { presetId = null, shadowSize = null, borderRadius = null } = {}) {
+    onTabClick(tab, options = {}) {
         if (this.state.activeTab === tab) {
             // If the tab is already active, do nothing.
             return;
@@ -312,9 +312,7 @@ export class Builder extends Component {
         this.setTab(tab);
         // Deactivate the options when clicking on the "BLOCKS" or "THEME" tabs.
         if (tab === "theme" || tab === "blocks") {
-            this.colorPresetToShow = presetId;
-            this.shadowSizeToShow = shadowSize;
-            this.borderRadiusToShow = borderRadius;
+            this.options = options;
             this.activeTargetEl = this.activeTargetEl || this.getActiveTarget();
             this.editor.shared.builderOptions.deactivateContainers();
         } else if (this.activeTargetEl) {
@@ -357,16 +355,8 @@ export class Builder extends Component {
         return this.editor.resources["lower_panel_entries"] ?? [];
     }
 
-    editColorCombination(presetId) {
-        this.onTabClick("theme", { presetId });
-    }
-
-    editShadow(shadowSize) {
-        this.onTabClick("theme", { shadowSize });
-    }
-
-    editBorderRadius(borderRadius) {
-        this.onTabClick("theme", { borderRadius });
+    editThemeOption(options) {
+        this.onTabClick("theme", options);
     }
 
     getActiveTarget() {
