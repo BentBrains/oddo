@@ -9,7 +9,7 @@ from markupsafe import Markup
 
 from odoo import _, api, exceptions, models, tools
 from odoo.fields import Domain
-from odoo.tools import parse_contact_from_email
+from odoo.tools import format_list, parse_contact_from_email
 from odoo.tools.mail import email_normalize, email_split_and_format
 
 from odoo.addons.mail.tools.alias_error import AliasError
@@ -805,7 +805,42 @@ class Base(models.AbstractModel):
         """
         return []
 
-    def _find_value_from_field_path(self, field_path):
+    def _find_field_from_field_path(self, field_path, field_types=None):
+        """ Get an ir.model.fields m2o based on a field_path. Return empty
+        recordset in case of failure. """
+        if not field_path:
+            return False, self.env['ir.model.fields']
+
+        # find last field / last model when having chained fields
+        # e.g. 'partner_id.country_id.state' -> ['partner_id.country_id', 'state']
+        field_path_models = field_path.rsplit('.', 1)
+        if len(field_path_models) > 1:
+            target_model_path, target_fname = field_path_models
+            target_model = self.mapped(target_model_path)
+            try:
+                target_model = self.mapped(target_model_path)
+            except Exception as err:  # noqa: BLE001
+                return False, self.env['ir.model.fields']
+        else:
+            target_model, target_fname = self, field_path
+        target_field = target_model._fields[target_fname]
+        try:
+            target_field = target_model._fields[target_fname]
+        except KeyError:
+            return False, self.env['ir.model.fields']
+
+        # optional additional limitation on field type (e.g. limit m2o)
+        if field_types and target_field.type not in field_types:
+            raise exceptions.UserError(
+                _(
+                    "%(model_name)s.%(field_path)s is not among allowed field types (%(types)s)",
+                    model_name=self._name, field_path=field_path,
+                    types=format_list(self.env, field_types, style="standard"),
+                )
+            )
+        return target_model, self.env['ir.model.fields']._get(target_model._name, target_fname)
+
+    def _find_value_from_field_path(self, field_path, field_types=None):
         """Get the value of field, returning display_name(s) if the field is a
         model. Can be called on a void recordset, in which case it mainly serves
         as a field path validation."""
@@ -832,19 +867,12 @@ class Base(models.AbstractModel):
             tz = (self and self._mail_get_timezone()) or self.env.user.tz or 'UTC'
             return ' '.join([f"{tools.format_datetime(self.env, value, tz=tz)} {tz}"
                              for value in field_value if value and isinstance(value, datetime)])
-        # find last field / last model when having chained fields
-        # e.g. 'partner_id.country_id.state' -> ['partner_id.country_id', 'state']
-        field_path_models = field_path.rsplit('.', 1)
-        if len(field_path_models) > 1:
-            last_model_path, last_fname = field_path_models
-            last_model = self.mapped(last_model_path)
-        else:
-            last_model, last_fname = self, field_path
-        last_field = last_model._fields[last_fname]
+
+        target_model, target_field = self._find_field_from_field_path(field_path, field_types=field_types)
         # if selection -> return value, not the key
-        if last_field.type == 'selection':
+        if target_field.ttype == 'selection':
             return ' '.join(
-                last_field.convert_to_export(value, last_model)
+                target_field.convert_to_export(value, target_model)
                 for value in field_value
             )
         return ' '.join(str(value if value is not False and value is not None else '') for value in field_value)
