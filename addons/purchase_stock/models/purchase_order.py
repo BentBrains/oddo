@@ -172,6 +172,13 @@ class PurchaseOrder(models.Model):
 
         po_lines_commands = []
         subtotal_delta = 0.0
+        lines_by_product = self._get_product_catalog_record_lines(
+            products.ids, child_field='order_line'
+        )
+        new_line_sequence = None
+        if section_id := ctx.get('section_id'):
+            new_line_sequence = self._get_new_line_sequence('order_line', section_id)
+
         for product in products:
             suggest_line = self.env['purchase.order.line']._prepare_purchase_order_line(
                 product,
@@ -181,13 +188,10 @@ class PurchaseOrder(models.Model):
                 self.partner_id,
                 self
             )
-            existing_lines = self.order_line.filtered(lambda pol: pol.product_id == product)
-            if section_id := ctx.get("section_id"):
-                section = self.order_line.browse(section_id)
-                existing_lines = existing_lines.filtered(lambda pol: pol.is_in_section(section))
-                suggest_line["sequence"] = self._get_new_line_sequence("order_line", section_id)
-            else:
-                existing_lines = existing_lines.filtered(lambda pol: not pol.parent_id)  # lines with no sections
+            existing_lines = lines_by_product[product.id]
+
+            if new_line_sequence:
+                suggest_line['sequence'] = new_line_sequence
 
             old_subtotal = sum(existing_lines.mapped('price_subtotal'))
             new_subtotal = suggest_line['price_unit'] * suggest_line['product_qty'] if product.suggested_qty > 0 else 0.0

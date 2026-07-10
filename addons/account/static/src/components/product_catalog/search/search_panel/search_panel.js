@@ -246,7 +246,6 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             {
                 child_field: this.env.model.config.context.child_field,
                 section_id: section.id,
-                parent_id: section.parent_id,
             }
         );
 

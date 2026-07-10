@@ -211,7 +211,7 @@ class SaleOrderLine(models.Model):
         check_company=True,
         domain="[('type_tax_use', '=', 'sale'), ('country_id', '=', tax_country_id)]",
     )
-    document_tax_mode = fields.Selection(related='order_id.document_tax_mode')
+    document_tax_mode = fields.Selection(related="order_id.document_tax_mode")
 
     # Tech field caching pricelist rule used for price & discount computation
     pricelist_item_id = fields.Many2one(
@@ -744,7 +744,9 @@ class SaleOrderLine(models.Model):
         price = line._get_display_price()
         product_taxes = line.product_id.taxes_id._filter_taxes_by_company(line.company_id)
         price_unit = line.product_id._get_tax_included_unit_price_from_price(
-            price, product_taxes=product_taxes, fiscal_position=line.order_id.fiscal_position_id,
+            price,
+            product_taxes=product_taxes,
+            fiscal_position=line.order_id.fiscal_position_id,
             document_tax_mode=line.document_tax_mode,
         )
         price_unit = line.product_id._adapt_price_unit_to_document_tax_mode(
@@ -1973,20 +1975,6 @@ class SaleOrderLine(models.Model):
             ]
         return res or [{"tax_labels": [], "price_subtotal": 0.0, "price_total": 0.0}]
 
-    def is_in_section(self, section):
-        """Check if line belongs to given section or subsection in catalog."""
-        self.ensure_one()
-
-        if not section:
-            # If the caller did not pass a section, return True only for lines that are not
-            # inside any section.
-            return not self.parent_id
-
-        return section._is_line_in_section(self)
-
-    def get_section_subtotal(self):
-        return self._get_section_totals("price_subtotal")
-
     def _get_section_totals(self, totals_field):
         """Return the total/subtotal amount sale order lines linked to section."""
         self.ensure_one()
@@ -2013,18 +2001,6 @@ class SaleOrderLine(models.Model):
     def _get_section_lines(self):
         self.ensure_one()
         return self.order_id.order_line.filtered(self._is_line_in_section)
-
-    def _is_line_in_section(self, line):
-        """Return whether the line is a direct or indirect child of the section."""
-        self.ensure_one()
-        is_direct_child = line.parent_id == self
-        is_indirect_child = (
-            self.display_type == "line_section"
-            and line.parent_id
-            and line.parent_id.display_type == "line_subsection"
-            and line.parent_id.parent_id == self
-        )
-        return is_direct_child or is_indirect_child
 
     # === CORE METHODS OVERRIDES ===#
 

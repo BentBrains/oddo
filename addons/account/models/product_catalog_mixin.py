@@ -81,13 +81,13 @@ class ProductCatalogMixin(models.AbstractModel):
                 if line.id == parent_id:
                     section_found = True
 
-            order[child_field] = [
+            self[child_field] = [
                 Command.update(line.id, {'sequence': line.sequence + 1})
                 for line in lines.filtered_domain([('sequence', '>=', sequence)])
             ]
 
-        section = order.env[line_model].create({
-            parent_field: order.id,
+        section = self.env[line_model].create({
+            parent_field: self.id,
             'name': name,
             'display_type': 'line_subsection' if parent_id else 'line_section',
             'sequence': sequence,
@@ -149,10 +149,10 @@ class ProductCatalogMixin(models.AbstractModel):
                 "currency_id": self.currency_id.id,
                 "name": self.name,
             },
-            "sections": self.get_sections(child_field),
+            "sections": self._get_sections(child_field),
         }
 
-    def get_sections(self, child_field, **kwargs) -> list[dict]:  # noqa: ARG002
+    def _get_sections(self, child_field, **kwargs) -> list[dict]:  # noqa: ARG002
         """Return section data for the product catalog display.
 
         :param str child_field: name of the one2many field holding the catalog lines.
@@ -160,13 +160,22 @@ class ProductCatalogMixin(models.AbstractModel):
         :return: List of section dicts with 'id', 'name', 'sequence', and 'line_count'.
         """
         self = self.with_company(self.company_id)
-
-        sections = {}
-        no_section_count = 0
         lines = self[child_field]
         qty_field = lines._get_quantity_field()
+        subtotal_field = lines._get_subtotal_field()
+
+        sections = {
+            False: {
+                'id': False,
+                'name': self.env._("No Section"),
+                'sequence': lines[0].sequence - 1 if lines else 0,
+                'line_count': 0,
+                'subtotal': 0.0,
+            }
+        }
         section_id = False
         for line in lines.sorted('sequence'):
+            # TODO ASK BOJE what should we do with optional (sub)sections ?
             if line.display_type in ('line_section', 'line_subsection'):
                 section_id = line.id
                 sections[line.id] = {
@@ -175,27 +184,34 @@ class ProductCatalogMixin(models.AbstractModel):
                     'sequence': line.sequence,
                     'parent_id': line.parent_id.id if line.parent_id else False,
                     'display_type': line.display_type,
-                    'subtotal': line.get_section_subtotal(),
+                    'subtotal': 0.0,
+                    'line_count': 0,
                 }
             elif (
+                # TODO ASK BOJE, should we count product lines not displayed in the catalog
+                # in the section total (e.g. delivery line)
                 line._consider_in_catalog(parent_record=self, section_id=section_id)
                 and line[qty_field] > 0
+                and section_id in sections
             ):
-                if section_id and section_id in sections:
-                    sections[section_id]['line_count'] += 1
-                else:
-                    no_section_count += 1
+                sections[section_id]['line_count'] += 1
+                sections[section_id]['subtotal'] += line[subtotal_field]
 
-        if no_section_count > 0 or not sections:
-            # If there are products outside of a section or no section at all
-            sections[False] = {
-                'id': False,
-                'name': self.env._("No Section"),
-                'sequence': lines[0].sequence - 1 if lines else 0,
-                'line_count': no_section_count,
-            }
+        if sections[False]['line_count'] == 0 and len(sections) != 1:
+            # There are no lines outside of a section (and there are sections),
+            # so there is no need to display the 'No Section' section.
+            sections.pop(False)
 
         return sorted(sections.values(), key=lambda x: x['sequence'])
+
+    def _get_section_lines(self, child_field, section_id=None):
+        self.ensure_one()
+        lines = self[child_field]
+        if not section_id:
+            return lines.filtered(lambda line: not line.parent_id)
+
+        section = lines.browse(section_id)
+        return lines.filtered(section._is_line_in_section)
 
     def resequence_sections(self, child_field, moved_section_id, new_parent_section_id, insert_before_section_sequence, **kwargs):  # noqa: ARG002
         """Resequence the order content based on the new sequence order.
@@ -252,7 +268,7 @@ class ProductCatalogMixin(models.AbstractModel):
 
         order[child_field].invalidate_recordset(["parent_id"])
 
-    def duplicate_section(self, child_field, section_id, *, parent_id=None):
+    def duplicate_section(self, child_field, section_id):
         """Duplicate the given section with all its children.
 
         :param string child_field: The field name of the lines in the order model.
@@ -271,7 +287,7 @@ class ProductCatalogMixin(models.AbstractModel):
         # to keep them together.
         anchor = section_lines[-1]
 
-        ordered_lines = lines.sorted(lambda l: (l.sequence, l.id))
+        ordered_lines = lines.sorted(lambda line: (line.sequence, line.id))
 
         anchor_index = ordered_lines.ids.index(anchor.id)
 
@@ -300,7 +316,7 @@ class ProductCatalogMixin(models.AbstractModel):
         new_lines = (order[child_field] - lines).sorted("sequence")
 
         return {
-            "sections": order.get_sections(child_field),
+            "sections": order._get_sections(child_field),
             "duplicated_section_id": new_lines[0].id,
         }
 
