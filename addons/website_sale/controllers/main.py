@@ -625,7 +625,9 @@ class WebsiteSale(payment_portal.PaymentPortal):
                 order="attribute_id",
                 aggregates=["id:recordset"],
             )
-            pavs_per_attribute.update({attribute: pavs.sorted() for attribute, pavs in grouped_pavs})
+            pavs_per_attribute.update({
+                attribute: pavs.sorted() for attribute, pavs in grouped_pavs
+            })
             # Return attributes as recordset of `product.attribute`
             attributes = ProductAttribute.union(pavs_per_attribute.keys())
         else:
@@ -1795,6 +1797,11 @@ class WebsiteSale(payment_portal.PaymentPortal):
                 return request.redirect(redirect)
 
             order_sudo._validate_order()
+
+        if order_sudo._is_awaiting_split_payment():
+            # Only part of the order was paid through a split payment method; keep the cart and
+            # redirect to payment page.
+            return request.redirect("/shop/payment")
 
         # clean context and session, then redirect to the confirmation page
         self.env.website.sale_reset()

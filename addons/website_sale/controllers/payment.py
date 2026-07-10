@@ -66,11 +66,12 @@ class PaymentPortal(payment_portal.PaymentPortal):
             "currency_id": order_sudo.currency_id.id,
             "sale_order_id": order_id,  # Include the SO to allow Subscriptions to tokenize the tx
         })
+        remaining_amount = order_sudo.amount_total - order_sudo.amount_paid
         if not kwargs.get("amount"):
-            kwargs["amount"] = order_sudo.amount_total
-
+            kwargs["amount"] = remaining_amount
         compare_amounts = order_sudo.currency_id.compare_amounts
-        if compare_amounts(kwargs["amount"], order_sudo.amount_total):
+        # TODO-PDA partial coverage of previous behavior, only if we reduced the quantities
+        if compare_amounts(kwargs["amount"], remaining_amount) > 0:
             raise ValidationError(self.env._("The cart has been updated. Please refresh the page."))
         if compare_amounts(order_sudo.amount_paid, order_sudo.amount_total) == 0:
             raise UserError(self.env._("The cart has already been paid. Please refresh the page."))

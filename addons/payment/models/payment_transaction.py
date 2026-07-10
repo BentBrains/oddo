@@ -254,7 +254,7 @@ class PaymentTransaction(models.Model):
             })
 
             # Include provider-specific create values
-            values.update(self._get_specific_create_values(provider.code, values))  # TODO-PDA
+            values.update(self._get_specific_create_values(provider.code, values))
 
         txs = super().create(vals_list)
 
@@ -840,7 +840,7 @@ class PaymentTransaction(models.Model):
             "provider_id": self.provider_id.id,
             "payment_method_id": self.payment_method_id.id,
             "reference": self._compute_reference(self.provider_code, prefix=reference_prefix),
-            "amount": amount,  # TODO-PDA compute amount - already paid (child)
+            "amount": amount,
             "currency_id": self.currency_id.id,
             "token_id": self.token_id.id,
             "operation": operation,

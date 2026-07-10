@@ -118,6 +118,12 @@ export class PaymentForm extends Interaction {
         // Block the entire UI to prevent fiddling with other interactions.
         this._disableButton(true);
 
+        // Use the amount entered by the customer for payment methods that support split payments.
+        const amountField = this._getAmountInput(checkedRadio)?.querySelector('input');
+        if (amountField) {
+            this.paymentContext.amount = amountField.value;
+        }
+
         // Initiate the payment flow of the selected payment option.
         const flow = this.paymentContext.flow = this._getPaymentFlow(checkedRadio);
         const paymentOptionId = this.paymentContext.paymentOptionId = this._getPaymentOptionId(

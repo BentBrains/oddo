@@ -280,10 +280,9 @@ class CustomerPortal(payment_portal.PaymentPortal):
                 amount = payment_amount
             else:
                 amount = order_sudo._get_prepayment_required_amount()
-        elif order_sudo.state == "sale":
-            amount = payment_amount or order_sudo.amount_total
         else:
-            amount = order_sudo.amount_total
+            # TODO-PDA double check simplification. When do we receive payment_amount (portal)
+            amount = payment_amount or (order_sudo.amount_total - order_sudo.amount_paid)
 
         # Prepare the portal page values
         company_mismatch = not payment_portal.PaymentPortal._can_partner_pay_in_company(
