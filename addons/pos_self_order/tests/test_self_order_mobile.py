@@ -1,7 +1,7 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 import odoo.tests
-from odoo import http
+from odoo import Command, http
 
 from urllib.parse import urlparse
 from odoo.addons.pos_self_order.tests.self_order_common_test import SelfOrderCommonTest
@@ -444,3 +444,18 @@ class TestSelfOrderMobile(SelfOrderCommonTest):
             'cash_control': False,
         })
         self.start_tour(f"/pos/ui/{other_pos.id}", 'test_self_order_mobile_not_visible_in_other_config', login="pos_admin")
+
+    def test_self_order_availability_toggle(self):
+        """Verify that toggling the Self Order option updates the product's visibility in the self-order interface."""
+        self.pos_admin.write({
+            'group_ids': [Command.link(self.env.ref('base.group_system').id)],
+        })
+        self.pos_config.write({
+            'self_ordering_mode': 'mobile',
+        })
+
+        desk_organizer = self.env['product.template'].search([('name', '=', 'Desk Organizer')], limit=1)
+        self.assertTrue(desk_organizer.self_order_available)
+
+        self.start_tour('/pos/ui?config_id=%d' % self.pos_config.id, 'test_self_order_availability_toggle', login="pos_admin")
+        self.assertFalse(desk_organizer.self_order_available)
