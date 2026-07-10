@@ -76,7 +76,10 @@ class MailingMailingTest(models.TransientModel):
                     'email_from': mailing.email_from,
                     'subject': mailing.subject,
                     'body': mailing.body_html,
+                    'reply_to_force_new': mailing.reply_to_mode == 'new',
                 }
+                if mailing.reply_to_mode == 'new':
+                    composer_values['reply_to'] = mailing.reply_to
                 composer = self.env['mail.compose.message'].with_context(
                     default_email_from=mailing.email_from,
                 ).new(composer_values)
