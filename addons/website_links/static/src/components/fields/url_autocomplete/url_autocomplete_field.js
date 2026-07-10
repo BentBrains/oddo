@@ -1,3 +1,4 @@
+import { proxy } from "@odoo/owl";
 import { AutoComplete } from "@web/core/autocomplete/autocomplete";
 import { browser } from "@web/core/browser/browser";
 import { rpc } from "@web/core/network/rpc";
@@ -15,16 +16,13 @@ export class UrlAutoCompleteField extends CharField {
 
     setup() {
         super.setup();
+        this.state = proxy({ value: this.props.record.data[this.props.name] || "" });
         this.inputRef = useChildRef();
         useInputField({
-            getValue: () => this.value,
+            getValue: () => this.state.value,
             parse: (v) => this.parse(v),
             ref: this.inputRef,
         });
-    }
-
-    get value() {
-        return this.props.record.data[this.props.name] || "";
     }
 
     get sources() {
@@ -63,8 +61,19 @@ export class UrlAutoCompleteField extends CharField {
         ];
     }
 
+    update(value) {
+        this.state.value = value;
+        this.props.record.update({ [this.props.name]: value });
+    }
+
     onSelect(value) {
-        this.props.record.update({ [this.props.name]: browser.location.origin + value });
+        const val = browser.location.origin + value;
+        this.update(val);
+    }
+    onInput({ inputValue }) {
+        if (!this.state.value || this.state.value !== inputValue) {
+            this.update(inputValue);
+        }
     }
 }
 

@@ -532,7 +532,9 @@ export class Many2XAutocomplete extends Component {
             label: label
                 ? highlightText(request, odoomark(label), "text-primary fw-bold")
                 : _t("Unnamed"),
-            onSelect: () => this.props.update([record]),
+            onSelect: () => {
+                this.props.update([record]);
+            },
         };
     }
 

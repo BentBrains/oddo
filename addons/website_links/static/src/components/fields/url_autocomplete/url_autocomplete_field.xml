@@ -5,11 +5,12 @@
             <AutoComplete
                 id="this.props.id"
                 input="this.inputRef"
-                value="this.value"
+                value="this.state.value"
                 sources="this.sources"
                 placeholder="this.props.placeholder"
                 autoSelect="this.props.autoSelect"
                 autofocus="this.props.autofocus"
+                onInput="this.onInput.bind(this)"
             />
             <span class="o_dropdown_button" />
         </div>
