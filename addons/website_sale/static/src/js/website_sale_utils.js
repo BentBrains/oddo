@@ -85,14 +85,60 @@ function updateQuickReorderSidebar(data) {
     }
 }
 
+/**
+ * Replace the content of the current element with the content of the element
+ * matching `selector` inside `newRoot`. No-op if either side of the swap
+ * can't be found.
+ *
+ * @param {Element} newRoot - root element containing the freshly fetched markup
+ * @param {string} selector - selector of the element to read from `newRoot`
+ * @param {boolean} [addWrapper=false] - if outer div is needed as a wrapper
+ * @param {function(Element): void} [additionalStep] - callback to alter the
+ *  current element once its content has been updated.
+ * @param {string} [oldSelector] - selector of the current element, if
+ *  different from `selector`
+ * @return {void}
+ */
+function updateElementContent(
+    newRoot, selector, addWrapper = false, additionalStep = () => { }, oldSelector = null
+) {
+    let newEl = newRoot.querySelector(selector);
+    const currentSelector = oldSelector ?? selector;
+    const currentEl = document.querySelector(currentSelector);
+    if (newEl && currentEl) {
+        setElementContent(currentEl, markup(newEl.innerHTML));
+        additionalStep(currentEl);
+    }
+}
+
+/**
+ * Re-apply the "expanded" state of the accordion buttons that were open before the update.
+ *
+ * @param {Element} sidebar
+ * @return {void}
+ */
+function restoreExpandedAccordions(sidebar, expandedTargets) {
+    const buttonsToExpand = [...sidebar.querySelectorAll(".accordion-button")].filter(
+        (button) => expandedTargets.has(button.dataset.bsTarget)
+    );
+    for (const button of buttonsToExpand) {
+        button.ariaExpanded = true;
+        button.classList.remove("collapsed");
+        sidebar.querySelector(button.dataset.bsTarget)?.classList.add("show");
+    }
+}
+
 async function updateShopContent(interaction, {
     url,
     searchParams,
 }) {
     const targetUrl = `${url.pathname}?${searchParams.toString()}`;
-
-    const productGridWrapper = document.querySelector('.o_wsale_products_grid_table_wrapper');
-    productGridWrapper?.classList?.add('opacity-50');
+    const expandedTargets = new Set(
+        [...document.querySelectorAll(".accordion-item .accordion-button[aria-expanded=true]")]
+            .map((el) => el.dataset.bsTarget)
+    );
+    const productGridWrapper = document.querySelector(".o_wsale_products_grid_table_wrapper");
+    productGridWrapper?.classList?.add("opacity-50");
 
     try {
         const paramsObject = Object.fromEntries(searchParams.entries());
@@ -100,46 +146,52 @@ async function updateShopContent(interaction, {
         if (headerEl) {
             paramsObject.category = headerEl.dataset.categoryId;
         }
-        const data = await interaction.waitFor(rpc('/shop/reload', paramsObject));
-        const updatedShopPage = document.createElement('div');
-        setElementContent(updatedShopPage, markup(data.html));
-        const shopPageEl = document.querySelector('.o_wsale_products_page');
-        interaction.services['public.interactions'].stopInteractions(shopPageEl);
+        const data = await interaction.waitFor(rpc("/shop/reload", paramsObject));
+        const updatedShopPage = createElementWithContent("div", markup(data.html));
+        const shopPageEl = document.querySelector(".o_wsale_products_page");
+        interaction.services["public.interactions"].stopInteractions(shopPageEl);
 
-        const newSidebar = updatedShopPage.querySelector('#products_grid_before');
-        const currentSidebar = document.querySelector('#products_grid_before');
-        if (newSidebar && currentSidebar) {
-            const newSidebarDiv = createElementWithContent("div", markup(newSidebar.innerHTML));
-            setElementContent(currentSidebar, markup(newSidebarDiv.innerHTML));
-        }
+        updateElementContent(
+            updatedShopPage,
+            "#products_grid_before",
+            true,
+            (el) => restoreExpandedAccordions(el, expandedTargets)
+        );
 
-        let newGrid = updatedShopPage.querySelector('.o_wsale_products_grid_table_wrapper');
-        const gridClassList = [];
-        if (!newGrid) {
-            newGrid = updatedShopPage.querySelector('#o_wsale_empty_products_grid');
-            gridClassList.concat(["text-center", "mt128", "mb256"]);
-        }
-        const newGridDiv = createElementWithContent("div", markup(newGrid.innerHTML));
-        newGridDiv.classList.add(gridClassList);
-        const currentGrid = document.querySelector('.o_wsale_products_grid_table_wrapper');
-        setElementContent(currentGrid, markup(newGridDiv.innerHTML));
+        const productGridSelector = ".o_wsale_products_grid_table_wrapper";
+        const isEmptyGrid = !updatedShopPage.querySelector(productGridSelector);
+        const gridSelector = isEmptyGrid ? "#o_wsale_empty_products_grid" : productGridSelector;
+        const addClassList = (newEl) => {
+            if (isEmptyGrid) {
+                newEl.classList.add("text-center", "mt128", "mb256");
+            }
+        };
+        updateElementContent(
+            updatedShopPage,
+            gridSelector,
+            isEmptyGrid,
+            addClassList,
+            productGridSelector,
+        );
 
-        const newPager = updatedShopPage.querySelector('.products_pager');
-        const currentPager = document.querySelector('.products_pager');
-        setElementContent(currentPager, markup(newPager.innerHTML));
+        updateElementContent(updatedShopPage, ".products_pager");
+        updateElementContent(
+            updatedShopPage,
+            ".o_website_offcanvas",
+            false,
+            (el) => restoreExpandedAccordions(el, expandedTargets),
+        );
 
-        const newOffcanvas = updatedShopPage.querySelector('.o_website_offcanvas');
-        const currentOffcanvas = document.querySelector('.o_website_offcanvas');
-        setElementContent(currentOffcanvas, markup(newOffcanvas.innerHTML));
-
-        const applyBtn = document.querySelector('#o_wsale_offcanvas_product_count');
+        const applyBtn = document.querySelector("#o_wsale_offcanvas_product_count");
         if (applyBtn) {
             setElementContent(applyBtn, data.product_count);
         }
-        history.pushState({}, '', targetUrl);
-        interaction.services['public.interactions'].startInteractions(shopPageEl);
-        productGridWrapper?.classList.remove('opacity-50');
-    } catch {
+        history.pushState({}, "", targetUrl);
+        interaction.services["public.interactions"].startInteractions(shopPageEl);
+        productGridWrapper?.classList.remove("opacity-50");
+    } catch (error) {
+        debugger;
+        console.log(error);
         redirect(targetUrl);
     }
 }
