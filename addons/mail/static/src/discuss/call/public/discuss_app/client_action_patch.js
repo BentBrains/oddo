@@ -22,10 +22,18 @@ patch(DiscussClientAction.prototype, {
         }
         await this.joinCallWithDefaultSettings();
     },
-    closeWelcomePage() {
-        super.closeWelcomePage(...arguments);
+    async closeWelcomePage() {
         if (this.store.discuss.thread.channel.default_display_mode === "video_full_screen") {
-            this.joinCallWithDefaultSettings();
+            await this.requestJoinCallWithDefaultSettings();
+        } else {
+            super.closeWelcomePage(...arguments);
         }
+    },
+    async requestJoinCallWithDefaultSettings() {
+        if (this.rtc.channel && !(await this.rtc.askCallSwitchConfirmation())) {
+            return;
+        }
+        super.closeWelcomePage(...arguments);
+        this.joinCallWithDefaultSettings();
     },
 });
