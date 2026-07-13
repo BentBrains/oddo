@@ -201,9 +201,13 @@ class MailingTrace(models.Model):
         })
         return traces
 
-    def set_failed(self, domain=None, failure_type=False):
+    def set_failed(self, domain=None, failure_reason=False, failure_type=False):
         traces = self + (self.search(domain) if domain else self.env['mailing.trace'])
-        traces.write({'trace_status': 'error', 'failure_type': failure_type})
+        traces.write({
+            'failure_reason': failure_reason,
+            'failure_type': failure_type,
+            'trace_status': 'error',
+        })
         return traces
 
     def set_canceled(self, domain=None):
