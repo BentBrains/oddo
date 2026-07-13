@@ -1,6 +1,5 @@
-import { Component, onPatched } from "@odoo/owl";
+import { Component, onPatched, props, signal, t } from "@odoo/owl";
 import { getActiveHotkey } from "@web/core/hotkeys/hotkey_service";
-import { useRef } from "@web/owl2/utils";
 import { SectionDropdown } from "../section_dropdown/section_dropdown";
 
 export class SectionRow extends Component {
@@ -8,19 +7,21 @@ export class SectionRow extends Component {
 
     static components = { SectionRow, SectionDropdown };
 
-    static props = {
-        isSubsection: Boolean,
-        section: Object,
-        state: Object,
-        selectedSection: Object,
-    };
+    props = props({
+        isSubsection: t.boolean(),
+        section: t.object(),
+        state: t.object(),
+        selectedSectionId: t.number(),
+        filtered: t.boolean(),
+    });
+
+    InputRef = signal(null);
 
     setup() {
-        this.InputRef = useRef("InputRef");
-
         onPatched(() => {
             if (this.props.state.addingSectionTarget || this.props.state.renamingSectionId) {
-                this.InputRef.el?.focus();
+                console.log("FOCUS");
+                this.InputRef()?.focus();
             }
         });
     }
@@ -30,14 +31,14 @@ export class SectionRow extends Component {
     }
 
     get isSelected() {
-        return this.props.selectedSection.sectionId == this.props.section.id;
+        return this.props.selectedSectionId === this.props.section.id;
     }
 
     onSectionLabelKeydown(ev) {
         const hotkey = getActiveHotkey(ev);
         if (hotkey === "Enter" || hotkey === " ") {
             ev.preventDefault();
-            this.env.setSelectedSection(this.props.section.id, this.props.selectedSection.filtered);
+            this.env.setSelectedSection(this.props.section.id, this.props.filtered);
         }
     }
 }

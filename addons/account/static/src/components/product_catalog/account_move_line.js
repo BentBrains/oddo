@@ -4,5 +4,6 @@ export class ProductCatalogAccountMoveLine extends ProductCatalogOrderLine {
     static props = {
         ...ProductCatalogOrderLine.props,
         min_qty: { type: Number, optional: true },
+        subtotal: { type: Number, optional: true },
     };
 }

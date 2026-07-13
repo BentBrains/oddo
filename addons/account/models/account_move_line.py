@@ -3895,14 +3895,6 @@ class AccountMoveLine(models.Model):
             'display_type': 'product',
         }]
 
-    def get_section_subtotal(self):
-        section_lines = self._get_section_lines()
-        return sum(section_lines.mapped('price_subtotal'))
-
-    def get_section_total(self):
-        section_lines = self._get_section_lines()
-        return sum(section_lines.mapped('price_total'))
-
     def _get_section_lines(self):
         self.ensure_one()
         return self.move_id.invoice_line_ids.filtered(self._is_line_in_section)

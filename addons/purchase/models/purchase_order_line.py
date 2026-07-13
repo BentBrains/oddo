@@ -828,6 +828,6 @@ class PurchaseOrderLine(models.Model):
         self.ensure_one()
         return self.uom_id.rounding
 
-    def _get_section_totals(self):
-        section_lines = self.order_id.order_line.filtered(self._is_line_in_section)
-        return sum(section_lines.mapped('price_subtotal'))
+    def _get_section_lines(self):
+        self.ensure_one()
+        return self.order_id.order_line.filtered(self._is_line_in_section)

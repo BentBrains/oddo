@@ -125,11 +125,11 @@
         </xpath>
         <!-- if b2c we still wants the latam subtotal -->
         <!-- In the parent implementation, when company_price_include == 'tax_include',
-        get_section_total is used instead. However, this is not adapted for AR localization,
+        _get_section_totals('price_total') is used instead. However, this is not adapted for AR localization,
         which intentionally keeps the LATAM subtotal logic here. -->
         <xpath expr="//t[@t-set='section_subtotal']" position="attributes">
             <attribute name="t-value">
-                line.get_section_subtotal() + l10n_ar_values['price_subtotal']
+                line._get_section_totals('price_subtotal') + l10n_ar_values['price_subtotal']
             </attribute>
         </xpath>
         <xpath expr="//t/tr/t[@t-set='line_colspan']" position="attributes">

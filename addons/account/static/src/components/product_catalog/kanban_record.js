@@ -7,8 +7,6 @@ patch(ProductCatalogKanbanRecord.prototype, {
     setup() {
         super.setup();
 
-        this.productSubtotal = this.productCatalogData.quantity * this.productCatalogData.price;
-
         useSubEnv({
             ...this.env,
             selectedSectionId: this.env.searchModel.selectedSection.sectionId,
@@ -37,20 +35,17 @@ patch(ProductCatalogKanbanRecord.prototype, {
         super.addProduct(qty);
     },
 
-    updateQuantity(quantity) {
-        this.oldSubtotal = this.productCatalogData.quantity * this.productCatalogData.price;
-        super.updateQuantity(quantity);
-    },
+    _updateProductCatalogData(result) {
+        super._updateProductCatalogData(result);
 
-    async _onQuantityChange() {
-        await super._onQuantityChange();
+        if (result.subtotal !== undefined) {
+            const parsedSubtotal = parseFloat(result.subtotal);
+            const subtotalDelta = parsedSubtotal - this.productCatalogData.subtotal;
+            this.productCatalogData.subtotal = parsedSubtotal;
 
-        const newSubtotal = this.productCatalogData.quantity * this.productCatalogData.price;
-        const subtotalDelta = newSubtotal - (this.productSubtotal || 0);
-        this.productSubtotal = newSubtotal;
-
-        if (subtotalDelta) {
-            this.notifySectionSubtotalChange(subtotalDelta);
+            if (subtotalDelta) {
+                this.notifySectionSubtotalChange(subtotalDelta);
+            }
         }
     },
 

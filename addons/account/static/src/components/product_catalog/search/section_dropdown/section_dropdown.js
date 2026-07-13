@@ -1,4 +1,4 @@
-import { Component } from "@odoo/owl";
+import { Component, props, t } from "@odoo/owl";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { _t } from "@web/core/l10n/translation";
@@ -7,7 +7,7 @@ export class SectionDropdown extends Component {
     static template = "account.SectionDropdown";
     static components = { Dropdown, DropdownItem };
 
-    static props = { section: Object };
+    props = props({ section: t.object() });
 
     get dropdownItems() {
         const items = [

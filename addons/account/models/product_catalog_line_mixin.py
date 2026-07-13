@@ -37,5 +37,17 @@ class ProductCatalogLineMixin(models.AbstractModel):
         )
         return is_direct_child or is_indirect_child
 
-    def _get_subtotal_field(self) -> str:
-        return 'price_subtotal'
+    def _get_product_catalog_lines_data(self, parent_record, **kwargs) -> dict:
+        """Override of `product` to add the subtotal."""
+        vals = super()._get_product_catalog_lines_data(parent_record, **kwargs)
+
+        if parent_record._has_sections():
+            vals["subtotal"] = sum(self.mapped("price_subtotal"))
+
+        return vals
+
+    def _get_section_totals(self, totals_field):
+        """Return the total/subtotal amount lines linked to section."""
+        self.ensure_one()
+        section_lines = self._get_section_lines()
+        return sum(section_lines.mapped(totals_field))

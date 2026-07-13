@@ -209,10 +209,10 @@ class TestPurchaseProductCatalog(AccountTestInvoicingCommon, HttpCase):
             supplier_info.product_tmpl_id.product_variant_ids[0]
         )
         self.assertEqual(catalog_info['price'], 100.0)
-        catalog_price = purchase_order._update_order_line_info(
+        vals = purchase_order._update_order_line_info(
             product=product_template.product_variant_ids[0],
             quantity=0,
             uom=self.uom_pack_6,
             child_field='order_line',
         )
-        self.assertEqual(catalog_price, 100.0)
+        self.assertEqual(vals['price'], 100.0)

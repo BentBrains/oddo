@@ -1,4 +1,4 @@
-import { onPatched, onWillStart, proxy } from "@odoo/owl";
+import { onPatched, onWillStart, proxy, signal } from "@odoo/owl";
 import { formatCurrency } from "@web/core/currency";
 import { getActiveHotkey } from "@web/core/hotkeys/hotkey_service";
 import { useBus, useService } from "@web/core/utils/hooks";
@@ -11,8 +11,15 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
     static template = "account.ProductCatalogSearchPanel";
     static components = { ...SearchPanel.components, SectionRow };
 
+    sectionInputRef = signal(null);
+
     setup() {
         super.setup();
+
+        this.showSections = this.env.model.config.context.show_sections;
+        this.orderModel = this.env.model.config.context.product_catalog_order_model;
+        this.childField = this.env.model.config.context.child_field;
+        this.orderId = this.env.model.config.context.order_id;
 
         this.orm = useService("orm");
 
@@ -36,9 +43,12 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             onSectionInputKeydown: this.onSectionInputKeydown.bind(this),
             duplicateSection: this.duplicateSection.bind(this),
             deleteSection: this.deleteSection.bind(this),
+            toggleSection: this.toggleSection.bind(this),
         });
 
-        useBus(this.env.searchModel, "section-subtotal-change", this.updateSectionSubtotal);
+        useBus(this.env.searchModel, "section-subtotal-change", ({ detail }) => {
+            this.updateSectionSubtotal(detail.sectionId, detail.subtotalDelta);
+        });
 
         onWillStart(async () => {
             if (!this.showSections) {
@@ -46,11 +56,11 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             }
 
             const { order_details, sections } = await this.orm.call(
-                this.env.model.config.context.product_catalog_order_model,
-                "get_catalog_data",
-                [this.env.model.config.context.order_id],
+                this.orderModel,
+                "get_catalog_section_data",
+                [this.orderId],
                 {
-                    child_field: this.env.model.config.context.child_field,
+                    child_field: this.childField,
                 }
             );
 
@@ -67,11 +77,10 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
         });
 
         this.sectionTreeRef = useRef("sectionTreeRef");
-        this.sectionInputRef = useRef("sectionInputRef");
 
         onPatched(() => {
             if (this.state.addingSectionTarget) {
-                this.sectionInputRef.el?.focus();
+                this.sectionInputRef()?.focus();
             }
         });
 
@@ -95,6 +104,8 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
                 return Boolean(node.parent_id) === Boolean(targetParentId);
             },
 
+            preventDrag: () => this.state.renamingSectionId,
+
             onDragStart: () => {
                 this.state.dragging = true;
             },
@@ -110,10 +121,6 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
     updateActiveValues() {
         super.updateActiveValues();
         this.state.sidebarExpanded ||= this.showSections;
-    }
-
-    get showSections() {
-        return this.env.model.config.context.show_sections;
     }
 
     get selectedSection() {
@@ -155,13 +162,14 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
     }
 
     setSelectedSection(sectionId = null, filtered = false) {
-        this.env.searchModel.setSelectedSection(sectionId, filtered);
-        if (sectionId) {
-            const section = this._findSectionById(sectionId);
-            if (section.children.length) {
-                section.isOpen = !section.isOpen;
-            }
+        this.toggleSection(sectionId);
+
+        const { sectionId: currentId, filtered: currentFiltered } = this.selectedSection;
+        if (currentId === sectionId && currentFiltered === filtered) {
+            return;
         }
+
+        this.env.searchModel.setSelectedSection(sectionId, filtered);
     }
 
     async createSection(parentId = null) {
@@ -171,16 +179,11 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             return;
         }
 
-        const section = await this.orm.call(
-            this.env.model.config.context.product_catalog_order_model,
-            "create_section",
-            [this.env.model.config.context.order_id],
-            {
-                child_field: this.env.model.config.context.child_field,
-                name: sectionName,
-                parent_id: parentId,
-            }
-        );
+        const section = await this.orm.call(this.orderModel, "create_section", [this.orderId], {
+            child_field: this.childField,
+            name: sectionName,
+            parent_id: parentId,
+        });
 
         if (section) {
             const newNode = {
@@ -207,15 +210,10 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
     }
 
     async deleteSection(section) {
-        await this.orm.call(
-            this.env.model.config.context.product_catalog_order_model,
-            "delete_section",
-            [this.env.model.config.context.order_id],
-            {
-                child_field: this.env.model.config.context.child_field,
-                section_id: section.id,
-            }
-        );
+        await this.orm.call(this.orderModel, "delete_section", [this.orderId], {
+            child_field: this.childField,
+            section_id: section.id,
+        });
 
         if (section.parent_id) {
             const parent = this._findSectionById(section.parent_id);
@@ -224,10 +222,7 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             this.state.sections = this.state.sections.filter((s) => s.id !== section.id);
         }
 
-        this.env.searchModel.trigger("section-subtotal-change", {
-            sectionId: section.parent_id || section.id,
-            subtotalDelta: -section.subtotal,
-        });
+        this.updateSectionSubtotal(section.parent_id || section.id, -section.subtotal);
 
         const { sectionId, filtered } = this.selectedSection;
 
@@ -240,11 +235,11 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
 
     async duplicateSection(section) {
         const { sections, duplicated_section_id } = await this.orm.call(
-            this.env.model.config.context.product_catalog_order_model,
+            this.orderModel,
             "duplicate_section",
-            [this.env.model.config.context.order_id],
+            [this.orderId],
             {
-                child_field: this.env.model.config.context.child_field,
+                child_field: this.childField,
                 section_id: section.id,
             }
         );
@@ -260,16 +255,11 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             return;
         }
 
-        await this.orm.call(
-            this.env.model.config.context.product_catalog_order_model,
-            "rename_section",
-            [this.env.model.config.context.order_id],
-            {
-                child_field: this.env.model.config.context.child_field,
-                section_id: sectionId,
-                new_name: name,
-            }
-        );
+        await this.orm.call(this.orderModel, "rename_section", [this.orderId], {
+            child_field: this.childField,
+            section_id: sectionId,
+            new_name: name,
+        });
 
         const section = this._findSectionById(sectionId);
         if (section) {
@@ -290,9 +280,19 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
         const insertBeforeSectionSequence = next ? parseInt(next.dataset.sequence) : null;
         const insertBeforeSectionId = next ? parseInt(next.dataset.id) : null;
 
-        const node = this._extractNode(movedSectionId);
+        const node = this._findSectionById(movedSectionId);
         if (!node) {
             return;
+        }
+
+        // Remove the node from its current location before inserting it into the new one.
+        if (node.parent_id) {
+            const parent = this._findSectionById(node.parent_id);
+            const idx = parent.children.findIndex((c) => c.id === movedSectionId);
+            parent.children.splice(idx, 1);
+        } else {
+            const idx = this.state.sections.findIndex((s) => s.id === movedSectionId);
+            this.state.sections.splice(idx, 1);
         }
 
         node.parent_id = newParentSectionId;
@@ -310,20 +310,22 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             parentNode.isOpen = true;
         }
 
-        await this.orm.call(
-            this.env.model.config.context.product_catalog_order_model,
-            "resequence_sections",
-            [this.env.model.config.context.order_id],
-            {
-                child_field: this.env.model.config.context.child_field,
-                moved_section_id: movedSectionId,
-                new_parent_section_id: newParentSectionId,
-                insert_before_section_sequence: insertBeforeSectionSequence,
-            }
-        );
+        await this.orm.call(this.orderModel, "resequence_sections", [this.orderId], {
+            child_field: this.childField,
+            moved_section_id: movedSectionId,
+            new_parent_section_id: newParentSectionId,
+            insert_before_section_sequence: insertBeforeSectionSequence,
+        });
     }
 
-    updateSectionSubtotal({ detail: { sectionId, subtotalDelta } }) {
+    toggleSection(sectionId) {
+        const section = this._findSectionById(sectionId);
+        if (section?.children.length) {
+            section.isOpen = !section.isOpen;
+        }
+    }
+
+    updateSectionSubtotal(sectionId, subtotalDelta) {
         this.state.totalUntaxedAmount += subtotalDelta;
 
         const section = this._findSectionById(sectionId);
@@ -373,20 +375,6 @@ export class AccountProductCatalogSearchPanel extends SearchPanel {
             const child = sec.children.find((c) => c.id === id);
             if (child) {
                 return child;
-            }
-        }
-        return null;
-    }
-
-    _extractNode(id) {
-        const rootIdx = this.state.sections.findIndex((n) => n.id === id);
-        if (rootIdx !== -1) {
-            return this.state.sections.splice(rootIdx, 1)[0];
-        }
-        for (const section of this.state.sections) {
-            const idx = section.children.findIndex((n) => n.id === id);
-            if (idx !== -1) {
-                return section.children.splice(idx, 1)[0];
             }
         }
         return null;

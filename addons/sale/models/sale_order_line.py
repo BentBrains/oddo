@@ -1975,12 +1975,6 @@ class SaleOrderLine(models.Model):
             ]
         return res or [{"tax_labels": [], "price_subtotal": 0.0, "price_total": 0.0}]
 
-    def _get_section_totals(self, totals_field):
-        """Return the total/subtotal amount sale order lines linked to section."""
-        self.ensure_one()
-        section_lines = self._get_section_lines()
-        return sum(section_lines.mapped(totals_field))
-
     def _get_combo_totals(self, totals_field):
         """Return the total/subtotal amount sale order lines linked to combo."""
         self.ensure_one()
