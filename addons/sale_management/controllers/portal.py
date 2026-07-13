@@ -52,3 +52,6 @@ class CustomerPortal(portal.CustomerPortal):
             [order_line._fields["discount"], order_line._fields["price_unit"]], order_line
         ):
             order_line.product_uom_qty = quantity
+
+        if self.env['ir.config_parameter'].sudo().get_param('sale.enable_sale_update') and order_sudo.has_active_pricelist:
+            order_line.price_unit = order_line._get_display_price()

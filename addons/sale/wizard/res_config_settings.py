@@ -45,6 +45,10 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='sale.default_invoice_email_template',
         help="Email sent to the customer once the invoice is available.",
     )
+    sale_update = fields.Boolean(
+        string="Sale Update",
+        config_parameter="sale.enable_sale_update",
+        readonly=False)
     quotation_validity_days = fields.Integer(
         related='company_id.quotation_validity_days',
         readonly=False)
