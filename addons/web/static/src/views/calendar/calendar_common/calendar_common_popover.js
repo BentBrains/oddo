@@ -1,56 +1,17 @@
 import { _t } from "@web/core/l10n/translation";
 import { is24HourFormat } from "@web/core/l10n/time";
 import { useService } from "@web/core/utils/hooks";
-import { exprToBoolean } from "@web/core/utils/strings";
-import { createElement, parseXML } from "@web/core/utils/xml";
-import { Card } from "@web/views/card/card";
 import { CARD_ATTRIBUTE } from "@web/views/card/card_arch_parser";
-import { CardRenderer } from "@web/views/card/card_renderer";
+import { buildCardPopover, CardPopoverCard } from "@web/views/card/card_popover/card_popover";
+import { parseXML } from "@web/core/utils/xml";
 import { getColor, getFormattedDateSpan } from "@web/views/calendar/utils";
-import { useViewButtons } from "@web/views/view_button/view_button_hook";
 
-import { Component, onWillStart, useRef, useListener } from "@odoo/owl";
-
-export const BODY_ATTRIBUTE = "popover-body";
-export const FOOTER_ATTRIBUTE = "popover-footer";
-export const HEADER_ATTRIBUTE = "popover-header";
-
-class CalendarCardRenderer extends CardRenderer {
-    static template = "web.CalendarCardRenderer";
-    static BODY_ATTRIBUTE = BODY_ATTRIBUTE;
-    static FOOTER_ATTRIBUTE = FOOTER_ATTRIBUTE;
-    static HEADER_ATTRIBUTE = HEADER_ATTRIBUTE;
-
-    setup() {
-        super.setup();
-        this.showMenu = false;
-    }
-}
-
-class CalendarCard extends Card {
-    static components = { ...Card.components, CardRenderer: CalendarCardRenderer };
-    static props = [...Card.props, "afterButtonClicked"];
-
-    setup() {
-        super.setup();
-        const rootRef = useRef("root");
-        useViewButtons(rootRef, {
-            reload: () => this.props.afterButtonClicked(),
-        });
-    }
-
-    get rendererProps() {
-        return {
-            ...super.rendererProps,
-            slots: this.props.slots,
-        };
-    }
-}
+import { Component, onWillStart, useListener } from "@odoo/owl";
 
 export class CalendarCommonPopover extends Component {
     static template = "web.CalendarCommonPopover";
     static defaultFooterButtonsTemplate = "web.CalendarCommonPopover.DefaultFooterButtons";
-    static components = { CalendarCard };
+    static components = { CardPopoverCard };
     static props = [
         "close",
         "model",
@@ -77,9 +38,18 @@ export class CalendarCommonPopover extends Component {
         this.uiService = useService("ui");
 
         onWillStart(async () => {
-            const { xmlDoc, fields } = await this.buildCard();
+            const { meta } = this.props.model;
+            const { xmlDoc, fields, displayDefaultFooter } = await buildCardPopover({
+                popover: meta.popover,
+                fields: meta.fields,
+                resModel: this.props.model.resModel,
+                context: this.props.context,
+                viewService: this.viewService,
+                getDefaultBody: () => this.getDefaultPopoverBody(),
+            });
             this.cardXmlDoc = xmlDoc;
             this.cardFields = fields;
+            this.displayDefaultFooter = displayDefaultFooter;
         });
 
         useListener(
@@ -94,11 +64,6 @@ export class CalendarCommonPopover extends Component {
         );
 
         this.computeDateTimeAndDuration();
-
-        const footer = this.props.model.meta.popover.templates[FOOTER_ATTRIBUTE];
-        this.displayDefaultFooter =
-            !footer ||
-            (footer.hasAttribute("replace") && !exprToBoolean(footer.getAttribute("replace")));
     }
 
     get title() {
@@ -171,60 +136,6 @@ export class CalendarCommonPopover extends Component {
             .toFormat(`d '${_t("days")}'`);
     }
 
-    async buildCard() {
-        const templates = { ...this.props.model.meta.popover.templates };
-        let fields = this.props.model.meta.fields;
-        const fieldNames = new Set(this.props.model.meta.popover.fields);
-
-        const cardId = this.props.model.meta.popover.cardId;
-        if (cardId && !(BODY_ATTRIBUTE in templates)) {
-            const { fields: cardFields, views } = await this.viewService.loadViews({
-                resModel: this.props.model.resModel,
-                views: [[cardId, "card"]],
-                context: this.props.context,
-            });
-            fields = { ...fields, ...cardFields };
-            const fetchedDoc = parseXML(views.card.arch);
-            for (const child of fetchedDoc.children) {
-                if (child.tagName === "templates") {
-                    for (const templateChild of child.children) {
-                        const tName = templateChild.getAttribute("t-name");
-                        if (tName && !(tName in templates)) {
-                            templates[tName] = templateChild;
-                        }
-                    }
-                } else if (child.tagName === "field") {
-                    fieldNames.add(child.getAttribute("name"));
-                }
-            }
-        }
-
-        if (BODY_ATTRIBUTE in templates) {
-            const bodyTemplate = templates[BODY_ATTRIBUTE];
-            bodyTemplate.setAttribute("t-name", CARD_ATTRIBUTE);
-            templates[CARD_ATTRIBUTE] = bodyTemplate;
-            delete templates[BODY_ATTRIBUTE];
-        }
-
-        if (!templates[CARD_ATTRIBUTE]) {
-            templates[CARD_ATTRIBUTE] = this.getDefaultPopoverBody();
-            if (!templates[HEADER_ATTRIBUTE]) {
-                templates[HEADER_ATTRIBUTE] = this.getDefaultPopoverHeader();
-            }
-        }
-
-        const cardXmlDoc = createElement("card");
-        const templatesNode = createElement("templates");
-        for (const fieldName of fieldNames) {
-            templatesNode.appendChild(createElement("field", { name: fieldName }));
-        }
-        for (const template in templates) {
-            templatesNode.appendChild(templates[template]);
-        }
-        cardXmlDoc.appendChild(templatesNode);
-        return { xmlDoc: cardXmlDoc, fields };
-    }
-
     getDefaultPopoverBody() {
         const items = [];
         if (this.date) {
@@ -273,12 +184,8 @@ export class CalendarCommonPopover extends Component {
         return parseXML(`<t t-name="${CARD_ATTRIBUTE}" class="gap-3">${items.join("")}</t>`);
     }
 
-    getDefaultPopoverHeader() {
-        return parseXML(`<t t-name="${HEADER_ATTRIBUTE}"><field name="display_name"/></t>`);
-    }
-
     get cardProps() {
-        const { resModel } = this.props.model.meta;
+        const { resModel } = this.props.model;
         return {
             card: this.cardXmlDoc,
             context: this.props.context,
