@@ -1,7 +1,7 @@
 import { redo, undo } from "@html_editor/../tests/_helpers/user_actions";
 import { expectElementCount } from "@html_editor/../tests/_helpers/ui_expectations";
-import { beforeEach, describe, expect, press, queryOne, test, waitFor } from "@odoo/hoot";
-import { animationFrame, edit } from "@odoo/hoot-dom";
+import { after, beforeEach, describe, expect, press, queryOne, test, waitFor } from "@odoo/hoot";
+import { animationFrame, edit, queryAllTexts } from "@odoo/hoot-dom";
 import {
     contains,
     defineModels,
@@ -64,9 +64,15 @@ patch(webModels.IrModel.prototype, {
 defineWebsiteModels();
 
 test("change action of form changes available options", async () => {
+    onRpc("get_authorized_fields", () => ({}));
+    const formActionsRegistry = registry.category("website.form_editor_actions");
+    after(() => {
+        formActionsRegistry.remove("apply_job");
+        formActionsRegistry.remove("create_customer");
+    });
+
     // reduced version of form_editor_actions
-    registry
-        .category("website.form_editor_actions")
+    formActionsRegistry
         .add("apply_job", {
             formFields: [
                 { type: "char", name: "partner_name", fillWith: "name", string: "Your Name" },
@@ -242,6 +248,7 @@ test("selection field discards empty entries", async () => {
 });
 
 test("Set 'Message' as form success action and show/hide the message preview", async () => {
+    onRpc("get_authorized_fields", () => ({}));
     await setupWebsiteBuilderWithSnippet("s_website_form");
     await contains(":iframe section.s_website_form").click();
     expect(".options-container[data-container-title='Form']").toHaveCount(1);
@@ -477,6 +484,7 @@ test("Changing max files number option updates file input 'multiple' attribute",
 });
 
 test("Form using the Outgoing Mails model includes hidden email_to field", async () => {
+    onRpc("get_authorized_fields", () => ({}));
     onRpc("res.company", "read", () => [{ email: "company@mail.com" }]);
     await setupWebsiteBuilder(
         `<section class="s_website_form">
@@ -1261,4 +1269,99 @@ test("snippets that can't be dropped in forms", async () => {
     dragUtils = await contains("#snippet_content [name='Countdown'] .o_snippet_thumbnail").drag();
     expect(":iframe .s_website_form_rows .oe_drop_zone").toHaveCount(0);
     await dragUtils.cancel();
+});
+
+test("change action of form keeps the fields modified by the user and replaces the rest", async () => {
+    onRpc("get_authorized_fields", () => ({}));
+    const formActionsRegistry = registry.category("website.form_editor_actions");
+    after(() => formActionsRegistry.remove("apply_job"));
+
+    formActionsRegistry.add("apply_job", {
+        formFields: [
+            {
+                type: "char",
+                modelRequired: true,
+                fillWith: "name",
+                name: "partner_name",
+                string: "Your Name",
+            },
+            {
+                type: "email",
+                modelRequired: true,
+                fillWith: "email",
+                name: "email_from",
+                string: "Your Email",
+            },
+        ],
+    });
+
+    await setupWebsiteBuilderWithSnippet("s_website_form");
+
+    await contains(":iframe section").click();
+    await contains("button[title='Add a new field at the end']").click();
+    expect(":iframe input[name='Custom Text']").toHaveCount(1);
+
+    await contains(":iframe span.s_website_form_label_content:contains('Your Name')").click();
+    await contains("[data-action-id='setLabelText'] input").edit("Full Name");
+    await contains(":iframe span.s_website_form_label_content:contains('Phone Number')").click();
+    await contains("[data-action-id='setLabelText'] input").edit("Mobile");
+
+    await contains(":iframe section").click();
+    await contains(".hb-row[data-label='Action'] button").click();
+    await contains("div.o-dropdown-item:contains('Apply for a Job')").click();
+    await animationFrame();
+
+    expect(":iframe form").toHaveAttribute("data-model_name", "hr.applicant");
+    expect(queryAllTexts(":iframe .s_website_form_label_content")).toEqual([
+        "Full Name",
+        "Mobile",
+        "Your Email",
+        "Custom Text",
+    ]);
+
+    // The modified "Your Name" field was superseded by the "partner_name"
+    // field of the new action, but keeps the label set by the user.
+    expect(
+        ":iframe .s_website_form_field:has(input[name='partner_name']) .s_website_form_label_content"
+    ).toHaveText("Full Name");
+    expect(":iframe .s_website_form_field:has(input[name='partner_name'])").toHaveClass(
+        "s_website_form_model_required"
+    );
+    expect(":iframe input[name='name']").toHaveCount(0);
+    // The unmodified "Your Email" field was superseded by the matching field
+    // of the new action.
+    expect(":iframe input[name='email_from']").toHaveCount(1);
+    expect(":iframe input[name='email_to']").toHaveCount(0);
+});
+
+test("change action of form to a model without registered fields adds the model's required fields", async () => {
+    onRpc("get_authorized_fields", () => ({
+        name: { name: "name", string: "Name", type: "char", required: true },
+        email: { name: "email", string: "Email", type: "char" },
+    }));
+
+    await setupWebsiteBuilder(
+        `<section class="s_website_form">
+            <form data-model_name="mail.mail">
+                <div class="s_website_form_submit">
+                    <div class="s_website_form_label"/>
+                    <a>Submit</a>
+                </div>
+            </form>
+        </section>`
+    );
+
+    await contains(":iframe section").click();
+    await contains(".hb-row[data-label='Action'] button").click();
+    await contains("div.o-dropdown-item:contains('Create a Customer')").click();
+    await animationFrame();
+
+    expect(":iframe form").toHaveAttribute("data-model_name", "res.partner");
+    // Only the fields required by the model are added, flagged as
+    // model-required so that they cannot be removed.
+    expect(":iframe .s_website_form_field").toHaveCount(1);
+    expect(":iframe .s_website_form_field").toHaveClass("s_website_form_model_required");
+    expect(":iframe .s_website_form_field .s_website_form_label_content").toHaveText("Name");
+    expect(":iframe input[name='name']").toHaveAttribute("required");
+    expect(":iframe input[name='email']").toHaveCount(0);
 });
