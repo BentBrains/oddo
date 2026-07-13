@@ -68,16 +68,21 @@ class MercadoPagoPaymentController(http.Controller):
         return request.redirect("/payment/status")
 
     @http.route(
-        f"{const.WEBHOOK_ROUTE}/<path:reference>",
+        [f"{const.WEBHOOK_ROUTE}/<path:reference>", const.WEBHOOK_ROUTE],
         type="http",
         auth="public",
         methods=["POST"],
         csrf=False,
     )
-    def mercado_pago_webhook(self, reference, **_kwargs):
-        """Process the payment data sent by Mercado Pago to the webhook.
+    def mercado_pago_webhook(self, reference=None, **_kwargs):
+        """Process the notification sent by Mercado Pago to the webhook.
 
-        :param str reference: The transaction reference embedded in the webhook URL.
+        Payment notifications embed the transaction reference in the URL, while order notifications
+        are configured at the application level and thus reach a fixed URL without a reference; the
+        order is then identified by its id, stored as the transaction's provider reference upon
+        creation.
+
+        :param str reference: The transaction reference embedded in the webhook URL, if any.
         :param dict _kwargs: The extra query parameters.
         :return: An empty string to acknowledge the notification.
         :rtype: str
@@ -90,7 +95,9 @@ class MercadoPagoPaymentController(http.Controller):
         # information. Therefore, we filter the notifications we receive based on the 'action'
         # (type of event) key as it is not populated for IPNs, and we don't want to process the
         # other types of events.
-        if data.get("action") in ("payment.created", "payment.updated"):
+        if data.get("type") == "order":
+            self._verify_and_process_order(data.get("data", {}).get("id"))
+        elif data.get("action") in ("payment.created", "payment.updated"):
             self._verify_and_process({
                 "external_reference": reference,
                 "payment_id": data.get("data", {}).get("id"),
@@ -119,5 +126,38 @@ class MercadoPagoPaymentController(http.Controller):
         else:
             if tx_sudo.reference != verified_data["external_reference"]:
                 _logger.warning("Received payment data with incorrect reference")
-                raise Forbidden()
+                raise Forbidden
+            tx_sudo._record(verified_data)
+
+    @staticmethod
+    def _verify_and_process_order(order_id):
+        """Verify and process the order data sent by Mercado Pago.
+
+        :param str order_id: The id of the order to verify and process.
+        :return: None
+        """
+        if not order_id:
+            return
+
+        tx_sudo = (
+            request
+            .env["payment.transaction"]
+            .sudo()
+            .search(
+                [("provider_code", "=", "mercado_pago"), ("provider_reference", "=", order_id)],
+                limit=1,
+            )
+        )
+        if not tx_sudo:
+            _logger.warning("No transaction found matching order %s.", order_id)
+            return
+
+        try:
+            verified_data = tx_sudo._send_api_request("GET", f"/v1/orders/{order_id}")
+        except ValidationError:
+            _logger.error("Unable to verify the order data")
+        else:
+            if tx_sudo.reference != verified_data.get("external_reference"):
+                _logger.warning("Received order data with incorrect reference")
+                raise Forbidden
             tx_sudo._record(verified_data)

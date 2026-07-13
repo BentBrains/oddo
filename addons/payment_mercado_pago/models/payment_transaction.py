@@ -158,14 +158,20 @@ class PaymentTransaction(models.Model):
 
     def _mercado_pago_get_api_url(self, response_content):
         if self.payment_method_code == "pix":
-            if response_content["status"] == "action_required":
-                return response_content["transactions"]["payments"][0]["payment_method"][
-                    "ticket_url"
-                ]
-        else:
-            return response_content[
-                "init_point" if self.provider_id.is_live else "sandbox_init_point"
-            ]
+            self.provider_reference = response_content["id"]
+            ticket_url = (
+                response_content
+                .get("transactions", {})
+                .get("payments", [{}])[0]
+                .get("payment_method", {})
+                .get("ticket_url")
+            )
+            if not ticket_url:
+                self._set_pending()
+                ticket_url = urljoin(self.provider_id.get_base_url(), "/payment/status")
+            return ticket_url
+
+        return response_content["init_point" if self.provider_id.is_live else "sandbox_init_point"]
 
     def _send_payment_request(self):
         """Override of `payment` to send a payment request to Mercado Pago.
@@ -238,6 +244,10 @@ class PaymentTransaction(models.Model):
             super()._apply_updates(payment_data)
             return
 
+        if "transactions" in payment_data:
+            self._mercado_pago_apply_order_updates(payment_data)
+            return
+
         # Update the provider reference.
         payment_id = payment_data.get("id")
         if not payment_id:
@@ -290,10 +300,43 @@ class PaymentTransaction(models.Model):
             )
             self._set_error(self.env._("Received data with invalid status: %s.", payment_status))
 
+    def _mercado_pago_apply_order_updates(self, order_data):
+        """Update the transaction based on the order data received from Mercado Pago.
+
+        :param dict order_data: The order data sent by the provider.
+        :return: None
+        """
+        payment_status = order_data.get("status")
+        if not payment_status:
+            self._set_error(self.env._("Received data with missing status."))
+            return
+
+        if payment_status in const.ORDER_STATUS_MAPPING["pending"]:
+            self._set_pending()
+        elif payment_status in const.ORDER_STATUS_MAPPING["done"]:
+            self._set_done()
+        elif payment_status in const.ORDER_STATUS_MAPPING["canceled"]:
+            self._set_canceled()
+        else:
+            _logger.warning(
+                "Received data for transaction %s with invalid order status: %s.",
+                self.reference,
+                payment_status,
+            )
+            self._set_error(self.env._("Received data with invalid status: %s.", payment_status))
+
     def _extract_amount_data(self, payment_data):
         """Override of payment to extract the amount and currency from the payment data."""
         if self.provider_code != "mercado_pago":
             return super()._extract_amount_data(payment_data)
+
+        if "transactions" in payment_data:  # Orders API (Pix) response.
+            # The Orders API response doesn't include the currency; Pix is restricted to BRL.
+            return {
+                "amount": float(payment_data["total_amount"]),
+                "currency_code": self.currency_id.name,
+                "precision_digits": const.CURRENCY_DECIMALS.get(self.currency_id.name),
+            }
 
         if self.operation in ("online_redirect", "online_direct"):
             amount = payment_data.get("additional_info", {}).get("items", [{}])[0].get("unit_price")
