@@ -2,9 +2,11 @@ from unittest.mock import patch
 
 from odoo.addons.google_calendar.models.res_users import ResUsers
 from odoo.addons.google_calendar.tests.test_sync_common import TestSyncGoogle, patch_api
+from odoo.addons.google_calendar.utils.google_calendar import GoogleCalendar
 from odoo.addons.google_calendar.utils.google_calendar_service import GoogleCalendarService
 from odoo.addons.google_calendar.utils.google_event import GoogleEvent
-from odoo.tests.common import tagged
+from odoo.exceptions import AccessError
+from odoo.tests.common import tagged, new_test_user
 
 
 @patch.object(ResUsers, "_get_google_calendar_token", lambda user: "dummy-token")
@@ -65,3 +67,50 @@ class TestMultiCalendarSync(TestSyncGoogle):
         self.organizer_user.primary_calendar.need_sync = False
         self.env["calendar.calendar"].with_user(self.organizer_user)._restart_google_sync()
         self.assertTrue(self.organizer_user.primary_calendar.need_sync)
+
+    def test_shared_calendar_access(self):
+        """
+        Both owners and writers should be able to create and read all events in a shared calendar.
+        Readers cannot create events in the calendar and can only see public events.
+        This matches the behavior of Google calendar.
+        """
+        owner_user = new_test_user(self.env, login='owner-user')
+        writer_user = new_test_user(self.env, login='writer-user')
+        reader_user = new_test_user(self.env, login='reader-user')
+
+        # Calendar was shared on Google, all users now sync it to odoo with their respective access roles
+        google_calendars = GoogleCalendar([{'id': 'gid1', 'summary': 'Shared calendar', 'accessRole': 'owner'}])
+        owner_user.calendar_ids.with_user(owner_user)._sync_calendars_google2odoo(google_calendars)
+        google_calendars = GoogleCalendar([{'id': 'gid1', 'summary': 'Shared calendar', 'accessRole': 'writer'}])
+        writer_user.calendar_ids.with_user(writer_user)._sync_calendars_google2odoo(google_calendars)
+        google_calendars = GoogleCalendar([{'id': 'gid1', 'summary': 'Shared calendar', 'accessRole': 'reader'}])
+        reader_user.calendar_ids.with_user(reader_user)._sync_calendars_google2odoo(google_calendars)
+
+        # Check that the calendar was created with the correct membership records
+        shared_calendar = self.env['calendar.calendar'].search([('google_id', '=', 'gid1')], limit=1)
+        self.assertTrue(shared_calendar)
+        self.assertEqual(len(shared_calendar.calendar_users), 3)
+        owner_record = shared_calendar.with_user(owner_user).calendar_user
+        writer_record = shared_calendar.with_user(writer_user).calendar_user
+        reader_record = shared_calendar.with_user(reader_user).calendar_user
+        self.assertEqual(owner_record.access_role, 'owner')
+        self.assertEqual(writer_record.access_role, 'writer')
+        self.assertEqual(reader_record.access_role, 'reader')
+
+        # Both the owner and writer should be able to create events in the calendar
+        public_event = self.env['calendar.event'].with_user(writer_user).create({'name': 'Event2', 'calendar_id': shared_calendar.id, 'privacy': 'public'})
+        private_event = self.env['calendar.event'].with_user(owner_user).create({'name': 'Event1', 'calendar_id': shared_calendar.id, 'privacy': 'private'})
+
+        with self.assertRaises(AccessError):
+            self.env['calendar.event'].with_user(reader_user).create({'name': 'Event3', 'calendar_id': shared_calendar.id})
+
+        # Reader should see all public events in the calendar
+        public_query = self.env['calendar.event'].with_user(reader_user)._read_group([('id', '=', public_event.id)], groupby=['name'])
+        private_query = self.env['calendar.event'].with_user(reader_user)._read_group([('id', '=', private_event.id)], groupby=['name'])
+        self.assertTrue(public_query, "Reader should be able to read public events")
+        self.assertFalse(private_query, "Reader should not be able to read private events")
+        # Owners and writers should see all events in the calendar, even private ones
+        public_writer_query = self.env['calendar.event'].with_user(writer_user)._read_group([('id', '=', public_event.id)], groupby=['name'])
+        private_writer_query = self.env['calendar.event'].with_user(writer_user)._read_group([('id', '=', private_event.id)], groupby=['name'])
+        self.assertTrue(public_writer_query, "Writers and owners should be able to read all events in the calendar")
+        self.assertTrue(private_writer_query, "Writers and owners should be able to read all events in the calendar")

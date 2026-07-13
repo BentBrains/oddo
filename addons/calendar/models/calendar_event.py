@@ -31,7 +31,7 @@ from odoo.tools.intervals import intervals_overlap
 from odoo.tools.translate import _
 from odoo.tools.misc import get_lang, babel_locale_parse
 from odoo.tools import html2plaintext, html_sanitize, is_html_empty, single_email_re
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import UserError, ValidationError, AccessError
 
 _logger = logging.getLogger(__name__)
 
@@ -161,6 +161,15 @@ class CalendarEvent(models.Model):
             for model in self.env['ir.model'].sudo().search(
                 [('is_mail_thread', '=', True), ('abstract', '=', False), ('transient', '=', False)])
         ]
+
+    @api.constrains('calendar_id')
+    def _check_calendar_id_access(self):
+        for event in self:
+            if (event.calendar_id
+                and event.calendar_id not in event.available_calendar_ids
+                and not self.env.user.has_group('base.group_system')):
+                raise AccessError(_("You don't have sufficient access to calendar %s to link events to it.",
+                                    event.calendar_id.display_name))
 
     # description
     name = fields.Char('Meeting Subject', required=True)
@@ -394,14 +403,6 @@ class CalendarEvent(models.Model):
     @api.depends_context('uid')
     def _compute_user_can_edit(self):
         for event in self:
-            # Attendee write rights are checked using the guests_readonly flag on an event
-            # If the user is not in the attendee list, and they weren't granted write access to the calendar,
-            # they cannot edit the event.
-            if (self.env.user.partner_id not in event.partner_ids
-                    and event.calendar_id
-                    and not event.calendar_id.user_has_write_access):
-                event.user_can_edit = False
-                continue
             # By default, only current attendees and the organizer can edit the event.
             editor_candidates = set(event.partner_ids.user_ids + event.user_id)
             # Right before saving the event, old partners must be able to save changes.
@@ -1055,9 +1056,10 @@ class CalendarEvent(models.Model):
         """ Checks if the event is private, returning True if the conditions match and False otherwise. """
         self.ensure_one()
         event_is_private = self.privacy == 'private'
-        calendar_is_private = not self.privacy and self.sudo().calendar_id.calendar_default_privacy == 'private'
+        calendar_is_private = not self.privacy and self.calendar_id and self.sudo().calendar_id.calendar_default_privacy == 'private'
         user_is_not_partner = self.user_id.id != self.env.uid and self.env.user.partner_id not in self.partner_ids
-        return (event_is_private or calendar_is_private) and user_is_not_partner
+        user_has_calendar_access = self.calendar_id and self.calendar_id.user_has_write_access
+        return (event_is_private or calendar_is_private) and user_is_not_partner and not user_has_calendar_access
 
     @api.depends('privacy', 'user_id')
     def _compute_display_name(self):
@@ -1255,7 +1257,8 @@ class CalendarEvent(models.Model):
         # Sub query user settings from calendars that are not private ('public' and 'confidential').
         public_calendars = self.env['calendar.calendar'].sudo()._search([('calendar_default_privacy', '!=', 'private')])
         # display public, confidential events and events with default privacy when owner's default privacy is not private
-        return ['|', '|',
+        return ['|', '|', '|',
+            ('calendar_id', 'in', self.env.user.writable_calendar_ids.ids),
             ('privacy', 'in', ['public', 'confidential']),
             ('user_id', '=', self.env.user.id),
             '&',

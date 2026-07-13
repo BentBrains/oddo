@@ -2019,7 +2019,7 @@ class TestSyncGoogle2Odoo(TestSyncGoogle):
             },
         }
 
-        self.env['calendar.event'].with_user(user)._sync_google2odoo(GoogleEvent([values]), self.env.user.primary_calendar)
+        self.env['calendar.event'].with_user(user)._sync_google2odoo(GoogleEvent([values]), user.primary_calendar)
         event = self.env['calendar.event'].search([('google_id', '=', values.get('id'))])
         self.assertEqual(2, len(event.partner_ids), "Two attendees and two partners should be associated to the event")
         self.assertGoogleAPINotCalled()
