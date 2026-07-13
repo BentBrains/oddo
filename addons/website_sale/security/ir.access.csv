@@ -34,5 +34,7 @@ product_feed_comp_rule,Product feed (company rule),product.feed,,crud,"[('websit
 product_wishlist_rule,See own wishlists,product.wishlist,base.group_portal,crud,"[('partner_id','=', user.partner_id.id)]"
 product_wishlist_rule_1,See own wishlists,product.wishlist,base.group_user,crud,"[('partner_id','=', user.partner_id.id)]"
 all_product_wishlist_rule,See all wishlists,product.wishlist,sales_team.group_sale_manager,crud,
+access_withdrawal_request_sale_salesman,withdrawal.request salesman,withdrawal.request,sales_team.group_sale_salesman,r,
+access_withdrawal_request_sale_manager,withdrawal.request sale manager,withdrawal.request,sales_team.group_sale_manager,crud,
 access_product_attribute_category_public_public,product.attribute.category public,product.attribute.category,base.group_everyone,r,
 access_product_attribute_category_public_saleman,product.attribute.category sale manager,product.attribute.category,sales_team.group_sale_manager,crud,
