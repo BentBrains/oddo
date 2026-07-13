@@ -144,6 +144,11 @@ class SaleOrderLine(models.Model):
     name = fields.Text(
         string="Description", compute="_compute_name", store=True, readonly=False, precompute=True
     )
+    product_and_description = fields.Text(
+        string="Product & Description",
+        compute="_compute_product_and_description",
+        inverse="_set_description",
+    )
 
     product_uom_qty = fields.Float(
         string="Quantity",
@@ -582,6 +587,25 @@ class SaleOrderLine(models.Model):
                 )
 
         return name
+
+    @api.depends("product_id", "name")
+    def _compute_product_and_description(self):
+        for line in self:
+            if line.product_id and line.name:
+                line.product_and_description = line.product_id.display_name + "\n" + line.name
+            elif line.product_id and not line.name:
+                line.product_and_description = line.product_id.display_name
+            else:
+                line.product_and_description = line.name
+
+    def _set_description(self):
+        for line in self:
+            if line.product_id:
+                line.name = line.product_and_description.removeprefix(
+                    line.product_id.display_name
+                ).removeprefix("\n")
+            else:
+                line.name = line.product_and_description
 
     @api.depends("display_type", "product_id")
     def _compute_product_uom_qty(self):
