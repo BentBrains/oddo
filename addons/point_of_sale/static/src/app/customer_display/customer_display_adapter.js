@@ -60,7 +60,9 @@ export class CustomerDisplayPosAdapter {
             amountTaxes: order.prices.taxDetails.has_tax_groups && order.currencyAmountTaxes,
             change: order.change && formatCurrency(order.change, order.currency),
             paymentLines: order.payment_ids.map((pl) => this.getPaymentData(pl)),
-            lines: order.lines.map((l) => this.getOrderlineData(l)),
+            // Skip orphaned lines whose order_id was detached during an order sync/merge,
+            // their currency-dependent getters would throw (reading currency of undefined).
+            lines: order.lines.filter((l) => l.order_id).map((l) => this.getOrderlineData(l)),
             qrPaymentData: this.getQrPaymentData(order),
             displayScreenSaver: false,
         };
