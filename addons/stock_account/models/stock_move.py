@@ -175,7 +175,8 @@ class StockMove(models.Model):
         moves_out = moves_out.exists()
         moves_in = moves.filtered(lambda m: m.is_in or m.is_dropship)
         moves_in.with_context(std_price_incremental_recompute=not moves_out)._set_value()
-        moves._create_account_move()
+        # Moves in 'done' state (ex: scrap from a validated picking) aren't in super()'s result
+        (moves | self.filtered(lambda m: not m.account_move_id and m._should_create_account_move()))._create_account_move()
         # Update standard price on outgoing fifo or lot valuated average products
         moves_out.product_id.filtered(lambda p: p.cost_method == 'fifo' or (p.cost_method == 'average' and p.lot_valuated))._update_standard_price()
         (moves_in | moves_out).sudo()._create_analytic_move()
