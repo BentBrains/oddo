@@ -1,7 +1,7 @@
 import { useRef } from "@web/owl2/utils";
 import { Component, onMounted, onWillStart, onWillUnmount, status, useEffect, proxy } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
-import { FavoritePreview } from "./favorite_preview";
+import { FavoritePreview } from "./template_preview";
 import { useThrottleForAnimation } from "@web/core/utils/timing";
 import { KeepLast } from "@web/core/utils/concurrency";
 import { _t } from "@web/core/l10n/translation";
