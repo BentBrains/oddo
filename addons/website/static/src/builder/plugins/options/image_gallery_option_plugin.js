@@ -46,6 +46,7 @@ export class ImageGalleryOptionPlugin extends Plugin {
         reorder_items_processors: this.reorderGalleryItems.bind(this),
         on_will_remove_handlers: this.onWillRemove.bind(this),
         on_removed_handlers: this.onRemoved.bind(this),
+        clean_for_save_processors: this.cleanForSave.bind(this),
         on_media_replaced_handlers: ({ newMediaEl }) => this.updateCarouselThumbnail(newMediaEl),
         on_image_updated_handlers: ({ imageEl }) => this.updateCarouselThumbnail(imageEl),
         on_image_saved_handlers: ({ imageEl }) => this.updateCarouselThumbnail(imageEl),
@@ -457,6 +458,17 @@ export class ImageGalleryOptionPlugin extends Plugin {
             this.setImages(this.imageRemovedGalleryElement, mode, images);
             this.imageRemovedGalleryElement = undefined;
         }
+    }
+
+    cleanForSave(rootEl) {
+        // A gallery emptied through "Remove all" is kept during edition (to let
+        // the user add images back) but must not be saved as an empty snippet.
+        for (const galleryEl of rootEl.querySelectorAll(".s_image_gallery")) {
+            if (!this.getImages(galleryEl).length) {
+                galleryEl.remove();
+            }
+        }
+        return rootEl;
     }
 
     updateCarouselThumbnail(mediaEl) {
