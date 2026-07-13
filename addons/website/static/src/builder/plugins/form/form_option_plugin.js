@@ -159,6 +159,7 @@ export class FormOptionPlugin extends Plugin {
             ToggleEndMessageAction,
             FormToggleRecaptchaLegalAction,
             // Field actions
+            FormFieldAction,
             CustomFieldAction,
             ExistingFieldAction,
             LinkStateToCountryAction,
@@ -194,6 +195,11 @@ export class FormOptionPlugin extends Plugin {
         ].map((selector) => `.s_website_form form ${selector}`),
         clean_for_save_processors: (rootEl) => {
             this.removeSuccessMessagePreviews(rootEl);
+            // The "modified by the user" marker only lives within the edit
+            // session.
+            for (const fieldEl of selectElements(rootEl, "[data-user-modified]")) {
+                delete fieldEl.dataset.userModified;
+            }
             return rootEl;
         },
         on_will_save_handlers: async (rootEl) => {
@@ -333,6 +339,12 @@ export class FormOptionPlugin extends Plugin {
         const formEl = el.closest("form");
         const formKey = activeForm?.website_form_key;
         const formInfo = this.getRegistryFormInfo(formKey);
+        if (!formInfo.formFields && activeForm) {
+            // The action has no registered form fields (e.g. models made
+            // available through "More Models"): add the fields that are
+            // mandatory on the model so the form can be submitted.
+            formInfo.formFields = await this.fetchModelRequiredFields(activeForm.model);
+        }
         if (formInfo.formFields) {
             const formatInfo = getDefaultFormat(el);
             await Promise.all(
@@ -346,6 +358,24 @@ export class FormOptionPlugin extends Plugin {
         }
         await this.fetchFormInfoFields(formInfo);
         return formInfo;
+    }
+    /**
+     * Returns the mandatory fields of the given model as form fields. They
+     * are marked as required by the model so that they cannot be removed
+     * from the form.
+     *
+     * @param {string} modelName
+     * @returns {Promise<Object[]>}
+     */
+    async fetchModelRequiredFields(modelName) {
+        const authorizedFields = await this.authorizedFieldsCache.read({
+            cacheKey: modelName,
+            model: modelName,
+            propertyOrigins: {},
+        });
+        return Object.entries(authorizedFields)
+            .filter(([, field]) => field.required)
+            .map(([name, field]) => ({ ...omit(field, "required"), name, modelRequired: true }));
     }
     /**
      * Add a hidden field to the form
@@ -385,12 +415,49 @@ export class FormOptionPlugin extends Plugin {
      */
     async applyFormModel(el, activeForm, modelId, formInfo) {
         let oldFormInfo;
+        const supersededFieldEls = new Map();
         if (modelId) {
             const oldFormKey = activeForm.website_form_key;
             if (oldFormKey) {
                 oldFormInfo = this.getRegistryFormInfo(oldFormKey);
             }
+            // Only keep the fields the user modified: the others are
+            // leftovers of the previous action and are removed. A field
+            // matching a field of the new action (by name, or by "fillWith"
+            // for equivalent fields under a different name) is superseded by
+            // it, in place, when the new fields are rendered; a modified one
+            // additionally keeps its label.
+            const newFields = formInfo?.formFields || [];
             for (const fieldEl of el.querySelectorAll(".s_website_form_field")) {
+                const fieldName = getFieldName(fieldEl);
+                const isDnone = fieldEl.classList.contains("s_website_form_dnone");
+                const isModified = fieldEl.dataset.userModified === "true";
+                const fillWith = fieldEl.querySelector(".s_website_form_input")?.dataset.fillWith;
+                const newField =
+                    !isDnone &&
+                    (newFields.find((field) => field.name === fieldName) ||
+                        (fillWith && newFields.find((field) => field.fillWith === fillWith)));
+
+                if (newField && !supersededFieldEls.has(newField.name)) {
+                    supersededFieldEls.set(newField.name, { fieldEl, isModified });
+                    continue;
+                }
+
+                if (
+                    isModified &&
+                    !isDnone &&
+                    !fieldEl.classList.contains("s_website_form_model_required")
+                ) {
+                    continue;
+                }
+
+                // The field is not re-added: drop the visibility conditions
+                // that depend on it.
+                for (const dependentEl of el.querySelectorAll(
+                    `[data-visibility-dependency="${CSS.escape(fieldName)}"]`
+                )) {
+                    deleteConditionalVisibility(dependentEl);
+                }
                 fieldEl.remove();
             }
             activeForm = this.getModelsCache(el).find((model) => model.id === modelId);
@@ -422,10 +489,34 @@ export class FormOptionPlugin extends Plugin {
                 // mutations to the original field stored in the registry
                 const _field = { ...field };
                 _field.formatInfo = formatInfo;
-                const locationEl = el.querySelector(
-                    ".s_website_form_submit, .s_website_form_recaptcha"
-                );
-                locationEl.insertAdjacentElement("beforebegin", renderField(_field));
+                const superseded = supersededFieldEls.get(_field.name);
+                if (superseded?.isModified) {
+                    // Keep the label the user modified on the superseded
+                    // field.
+                    const labelText = superseded.fieldEl.querySelector(
+                        ".s_website_form_label_content"
+                    )?.textContent;
+                    if (labelText !== undefined) {
+                        _field.string = labelText;
+                        delete _field.string_in_website_lang;
+                    }
+                }
+                const newFieldEl = renderField(_field);
+                if (superseded?.isModified) {
+                    markFieldAsUserModified(newFieldEl);
+                }
+                if (superseded) {
+                    // Replace the superseded field in place so that it keeps
+                    // its position, and let replaceFieldElement drop the
+                    // visibility conditions depending on it if its type
+                    // changed.
+                    replaceFieldElement(superseded.fieldEl, newFieldEl);
+                } else {
+                    const locationEl = el.querySelector(
+                        ".s_website_form_submit, .s_website_form_recaptcha"
+                    );
+                    locationEl.insertAdjacentElement("beforebegin", newFieldEl);
+                }
             });
             // Special case: handle hidden fields separately.
             // In some forms (e.g., contact forms), the "email_to" field must be included as hidden.
@@ -529,6 +620,7 @@ export class FormOptionPlugin extends Plugin {
         const field = getCustomField("char", this.website_t("Custom Text"));
         field.formatInfo = getDefaultFormat(formEl);
         const fieldEl = renderField(field);
+        markFieldAsUserModified(fieldEl);
         let locationEl = formEl.querySelector(".s_website_form_submit, .s_website_form_recaptcha");
         if (!locationEl) {
             locationEl = formEl.querySelector(".s_website_form_rows");
@@ -548,6 +640,7 @@ export class FormOptionPlugin extends Plugin {
             field.formatInfo.optionalMark = isOptionalMark(formEl);
             field.formatInfo.mark = getMark(formEl);
             newSnippetEl = renderField(field);
+            markFieldAsUserModified(newSnippetEl);
         } else {
             newSnippetEl = document.createElement("div");
             newSnippetEl.className =
@@ -1207,13 +1300,42 @@ export class FormToggleRecaptchaLegalAction extends BuilderAction {
     }
 }
 // Field actions
-export class CustomFieldAction extends BuilderAction {
+/**
+ * Marks the field of the given element as modified by the user, so that it is
+ * kept when the action of the form changes. The marker only lives within the
+ * edit session (see "clean_for_save_processors").
+ *
+ * @param {HTMLElement} el - The field element or one of its descendants.
+ */
+function markFieldAsUserModified(el) {
+    const fieldEl = el.closest(".s_website_form_field");
+    if (fieldEl) {
+        fieldEl.dataset.userModified = "true";
+    }
+}
+/**
+ * Base class for the actions modifying a single field of the form: the field
+ * is marked as modified by the user. Subclasses must call super.apply() from
+ * apply(), and call markFieldAsUserModified() themselves from clean() if they
+ * define one: the base class cannot provide clean(), as its mere presence on
+ * the prototype chain would make BuilderAction.has("clean") true for every
+ * subclass and change how the framework un-applies the ones without it.
+ */
+class FormFieldAction extends BuilderAction {
+    static id = "markFieldAsUserModified";
+
+    apply({ editingElement }) {
+        markFieldAsUserModified(editingElement);
+    }
+}
+export class CustomFieldAction extends FormFieldAction {
     static id = "customField";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, value, loadResult: fields }) {
+        super.apply(...arguments);
         this.dependencies.websiteFormOption.clearValidationDataset(fieldEl);
         delete fieldEl.dataset.requirementComparator;
         const oldLabelText = fieldEl.querySelector(".s_website_form_label_content").textContent;
@@ -1244,13 +1366,14 @@ export class CustomFieldAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class ExistingFieldAction extends BuilderAction {
+export class ExistingFieldAction extends FormFieldAction {
     static id = "existingField";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, value, loadResult: fields }) {
+        super.apply(...arguments);
         const field = fields[value];
         setActiveProperties(fieldEl, field);
         this.dependencies.websiteFormOption.replaceField(fieldEl, field, fields);
@@ -1260,13 +1383,14 @@ export class ExistingFieldAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class SelectTypeAction extends BuilderAction {
+export class SelectTypeAction extends FormFieldAction {
     static id = "selectType";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, value, loadResult: fields }) {
+        super.apply(...arguments);
         const field = getActiveField(fieldEl, { fields });
         field.type = value;
         this.dependencies.websiteFormOption.replaceField(fieldEl, field, fields);
@@ -1276,13 +1400,14 @@ export class SelectTypeAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class ExistingFieldSelectTypeAction extends BuilderAction {
+export class ExistingFieldSelectTypeAction extends FormFieldAction {
     static id = "existingFieldSelectType";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, value, loadResult: fields }) {
+        super.apply(...arguments);
         const field = getActiveField(fieldEl, { fields });
         field.type = value;
         this.dependencies.websiteFormOption.replaceField(fieldEl, field, fields);
@@ -1292,7 +1417,7 @@ export class ExistingFieldSelectTypeAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class LinkStateToCountryAction extends BuilderAction {
+export class LinkStateToCountryAction extends FormFieldAction {
     static id = "linkStateToCountry";
     static dependencies = ["websiteFormOption"];
     setup() {
@@ -1300,6 +1425,7 @@ export class LinkStateToCountryAction extends BuilderAction {
     }
 
     async apply({ editingElement: inputEl }) {
+        super.apply(...arguments);
         const fieldEl = inputEl.closest(".s_website_form_field");
         const formEl = fieldEl.closest("form");
         const fields = await this.dependencies.websiteFormOption.prepareFields({
@@ -1315,6 +1441,7 @@ export class LinkStateToCountryAction extends BuilderAction {
     }
 
     clean({ editingElement: inputEl }) {
+        markFieldAsUserModified(inputEl);
         inputEl.dataset.linkStateToCountry = "false";
     }
 
@@ -1322,9 +1449,10 @@ export class LinkStateToCountryAction extends BuilderAction {
         return inputEl.dataset.linkStateToCountry === "true";
     }
 }
-export class MultiCheckboxDisplayAction extends BuilderAction {
+export class MultiCheckboxDisplayAction extends FormFieldAction {
     static id = "multiCheckboxDisplay";
     apply({ editingElement: fieldEl, value }) {
+        super.apply(...arguments);
         const targetEl = getMultipleInputs(fieldEl);
         const isHorizontal = value === "horizontal";
         for (const el of targetEl.querySelectorAll(".checkbox, .radio")) {
@@ -1339,10 +1467,11 @@ export class MultiCheckboxDisplayAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class SetLabelTextAction extends BuilderAction {
+export class SetLabelTextAction extends FormFieldAction {
     static id = "setLabelText";
     static dependencies = ["websiteFormOption"];
     async apply({ editingElement: fieldEl, value }) {
+        super.apply(...arguments);
         const labelEl = fieldEl.querySelector(".s_website_form_label_content");
         labelEl.textContent = value;
         if (isFieldCustom(fieldEl)) {
@@ -1432,13 +1561,14 @@ export class SelectLabelsPositionAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class SetDescriptionAction extends BuilderAction {
+export class SetDescriptionAction extends FormFieldAction {
     static id = "setDescription";
     static dependencies = ["websiteFormOption", "selection"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ isPreviewing, editingElement: fieldEl, loadResult: fields, value }) {
+        super.apply(...arguments);
         const field = getActiveField(fieldEl, { fields });
         // This action is used for two scenarios:
         // 1. The target field is a checkbox: The field description will be set
@@ -1476,7 +1606,7 @@ export class SetDescriptionAction extends BuilderAction {
         }
     }
 }
-export class ToggleAllowEmptyAction extends BuilderAction {
+export class ToggleAllowEmptyAction extends FormFieldAction {
     static id = "toggleAllowEmpty";
     static dependencies = ["websiteFormOption"];
     setup() {
@@ -1486,6 +1616,7 @@ export class ToggleAllowEmptyAction extends BuilderAction {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, loadResult: fields }) {
+        super.apply(...arguments);
         const field = getActiveField(fieldEl, { fields });
         field.allowEmpty = !field.allowEmpty;
         field.records.forEach((rec) => (rec.selected = false));
@@ -1495,13 +1626,14 @@ export class ToggleAllowEmptyAction extends BuilderAction {
         return !!fieldEl.querySelector(".s_website_form_empty_option");
     }
 }
-export class SetEmptyPlaceholderAction extends BuilderAction {
+export class SetEmptyPlaceholderAction extends FormFieldAction {
     static id = "setEmptyPlaceholder";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, loadResult: fields, value }) {
+        super.apply(...arguments);
         const field = getActiveField(fieldEl, { fields });
         field.placeholder = value;
         this.dependencies.websiteFormOption.replaceField(fieldEl, field, fields);
@@ -1510,9 +1642,10 @@ export class SetEmptyPlaceholderAction extends BuilderAction {
         return fieldEl.querySelector(".s_website_form_empty_option")?.textContent;
     }
 }
-export class SelectTextareaValueAction extends BuilderAction {
+export class SelectTextareaValueAction extends FormFieldAction {
     static id = "selectTextareaValue";
     apply({ editingElement: fieldEl, value }) {
+        super.apply(...arguments);
         fieldEl.textContent = value;
         fieldEl.value = value;
     }
@@ -1520,10 +1653,11 @@ export class SelectTextareaValueAction extends BuilderAction {
         return fieldEl.textContent;
     }
 }
-export class ToggleRequiredAction extends BuilderAction {
+export class ToggleRequiredAction extends FormFieldAction {
     static id = "toggleRequired";
     static dependencies = ["websiteFormOption"];
     apply({ editingElement: fieldEl, params: { mainParam: activeValue } }) {
+        super.apply(...arguments);
         fieldEl.classList.add(activeValue);
         fieldEl
             .querySelectorAll("input, select, textarea")
@@ -1531,6 +1665,7 @@ export class ToggleRequiredAction extends BuilderAction {
         this.dependencies.websiteFormOption.setLabelsMark(fieldEl.closest("form"));
     }
     clean({ editingElement: fieldEl, params: { mainParam: activeValue } }) {
+        markFieldAsUserModified(fieldEl);
         fieldEl.classList.remove(activeValue);
         fieldEl
             .querySelectorAll("input, select, textarea")
@@ -1545,10 +1680,11 @@ export class ToggleRequiredAction extends BuilderAction {
 /**
  * Custom error message should be visible or not.
  */
-export class SetRequirementComparatorAction extends BuilderAction {
+export class SetRequirementComparatorAction extends FormFieldAction {
     static id = "setRequirementComparator";
     static dependencies = ["websiteFormOption"];
     apply({ editingElement: fieldEl }) {
+        super.apply(...arguments);
         if (!fieldEl.dataset.requirementComparator) {
             this.dependencies.websiteFormOption.clearValidationDataset(fieldEl);
         } else {
@@ -1564,12 +1700,14 @@ export class SetRequirementComparatorAction extends BuilderAction {
  * TODO this is basically a toggle whose only purpose is to show more options
  * in the sidebar... its status should not be saved in the website DOM...
  */
-export class SetCustomErrorMessageAction extends BuilderAction {
+export class SetCustomErrorMessageAction extends FormFieldAction {
     static id = "setCustomErrorMessage";
     apply({ editingElement: fieldEl }) {
+        super.apply(...arguments);
         fieldEl.dataset.customError = true;
     }
     clean({ editingElement: fieldEl }) {
+        markFieldAsUserModified(fieldEl);
         delete fieldEl.dataset.customError;
     }
     isApplied({ editingElement: fieldEl }) {
@@ -1579,16 +1717,18 @@ export class SetCustomErrorMessageAction extends BuilderAction {
 /**
  * Toggles the character limit on input fields.
  */
-export class ToggleCharacterLimitAction extends BuilderAction {
+export class ToggleCharacterLimitAction extends FormFieldAction {
     static id = "toggleCharacterLimit";
     setup() {
         this.preview = false;
     }
     apply({ editingElement: inputEl }) {
+        super.apply(...arguments);
         inputEl.setAttribute("maxlength", 100);
         inputEl.setAttribute("minlength", 0);
     }
     clean({ editingElement: inputEl }) {
+        markFieldAsUserModified(inputEl);
         inputEl.removeAttribute("maxlength");
         inputEl.removeAttribute("minlength");
     }
@@ -1599,12 +1739,13 @@ export class ToggleCharacterLimitAction extends BuilderAction {
 /**
  * Toggles the restriction of file types on file input fields.
  */
-export class ToggleRestrictFileTypesAction extends BuilderAction {
+export class ToggleRestrictFileTypesAction extends FormFieldAction {
     static id = "toggleRestrictFileTypes";
     setup() {
         this.preview = false;
     }
     apply({ editingElement: inputEl }) {
+        super.apply(...arguments);
         inputEl.toggleAttribute("accept");
     }
     isApplied({ editingElement: inputEl }) {
@@ -1614,12 +1755,13 @@ export class ToggleRestrictFileTypesAction extends BuilderAction {
 /**
  * Restricts to the allowed file types on file input fields.
  */
-export class SetAllowedFileTypesAction extends BuilderAction {
+export class SetAllowedFileTypesAction extends FormFieldAction {
     static id = "setAllowedFileTypes";
     setup() {
         this.preview = false;
     }
     apply({ editingElement: inputEl, params: { mainParam: activeValue } }) {
+        super.apply(...arguments);
         if (activeValue === "application/pdf") {
             inputEl.setAttribute("accept", activeValue);
         } else {
@@ -1632,6 +1774,7 @@ export class SetAllowedFileTypesAction extends BuilderAction {
         }
     }
     clean({ editingElement: inputEl, params: { mainParam: activeValue } }) {
+        markFieldAsUserModified(inputEl);
         let allowedMimeTypes = inputEl.accept ? inputEl.accept.split(",") : [];
         allowedMimeTypes = allowedMimeTypes.filter((mimeType) => mimeType !== activeValue);
         inputEl.setAttribute("accept", allowedMimeTypes.join(","));
@@ -1641,13 +1784,14 @@ export class SetAllowedFileTypesAction extends BuilderAction {
     }
 }
 
-export class SetVisibilityAction extends BuilderAction {
+export class SetVisibilityAction extends FormFieldAction {
     static id = "setVisibility";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareConditionInputs(context);
     }
     apply({ editingElement: fieldEl, value, loadResult: conditionInputs }) {
+        super.apply(...arguments);
         if (value === "conditional") {
             for (const conditionInput of conditionInputs) {
                 if (conditionInput.name) {
@@ -1666,9 +1810,10 @@ export class SetVisibilityAction extends BuilderAction {
         return true;
     }
 }
-export class SetVisibilityDependencyAction extends BuilderAction {
+export class SetVisibilityDependencyAction extends FormFieldAction {
     static id = "setVisibilityDependency";
     apply({ editingElement: fieldEl, value }) {
+        super.apply(...arguments);
         return setVisibilityDependency(fieldEl, value);
     }
     isApplied({ editingElement: fieldEl, value }) {
@@ -1676,13 +1821,14 @@ export class SetVisibilityDependencyAction extends BuilderAction {
         return currentValue === value;
     }
 }
-export class SetFormCustomFieldValueListAction extends BuilderAction {
+export class SetFormCustomFieldValueListAction extends FormFieldAction {
     static id = "setFormCustomFieldValueList";
     static dependencies = ["websiteFormOption"];
     load(context) {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, value, loadResult: fields }) {
+        super.apply(...arguments);
         const valueList = JSON.parse(value);
         const field = getActiveField(fieldEl, { fields });
         field.records = valueList;
@@ -1697,7 +1843,7 @@ export class SetFormCustomFieldValueListAction extends BuilderAction {
     }
 }
 
-export class SetDependencyValueListAction extends BuilderAction {
+export class SetDependencyValueListAction extends FormFieldAction {
     static id = "setDependencyValueList";
     static dependencies = ["websiteFormOption"];
 
@@ -1720,6 +1866,7 @@ export class SetDependencyValueListAction extends BuilderAction {
         }
     }
     apply({ editingElement: fieldEl, value }) {
+        super.apply(...arguments);
         const values = JSON.parse(value);
         const selectedList = values.filter(({ selected }) => selected).map(({ name }) => name);
         fieldEl.dataset.visibilityCondition = selectedList.length
@@ -1787,21 +1934,23 @@ export class SetDependencyValueListAction extends BuilderAction {
     }
 }
 
-export class PropertyAction extends BuilderAction {
+export class PropertyAction extends FormFieldAction {
     static id = "property";
 
     apply({ editingElement, params: { property, format } = {}, value }) {
+        super.apply(...arguments);
         editingElement[property] = format ? format(value) : value;
     }
 }
-export class SetMultipleFilesAction extends BuilderAction {
+export class SetMultipleFilesAction extends FormFieldAction {
     static id = "setMultipleFiles";
     apply({ editingElement }) {
+        super.apply(...arguments);
         editingElement.multiple = editingElement.dataset.maxFilesNumber > 1;
     }
 }
 
-export class ToggleCheckboxLabel extends BuilderAction {
+export class ToggleCheckboxLabel extends FormFieldAction {
     static id = "toggleCheckboxLabel";
     static dependencies = ["websiteFormOption"];
 
@@ -1809,6 +1958,7 @@ export class ToggleCheckboxLabel extends BuilderAction {
         return this.dependencies.websiteFormOption.prepareFields(context);
     }
     apply({ editingElement: fieldEl, loadResult: fields }) {
+        super.apply(...arguments);
         const field = getActiveField(fieldEl, { fields });
         const labelPosition = field.formatInfo.labelPosition;
         const labelInvisible = !field.formatInfo.labelInvisible;
