@@ -12,6 +12,12 @@ import { EmphasizeAnimatedText } from "./emphasize_animated_text";
 import { handleImagesIfDataset } from "@html_builder/utils/image";
 import { applyFunDependOnSelectorAndExclude } from "@html_builder/plugins/utils";
 
+const blockHoverTranslateDirectionClasses = [
+    "o_block_hover_translate_left",
+    "o_block_hover_translate_right",
+    "o_block_hover_translate_bottom",
+];
+
 /**
  * @typedef { Object } AnimateOptionShared
  * @property { AnimateOptionPlugin['forceAnimation'] } forceAnimation
@@ -93,6 +99,11 @@ export class AnimateOptionPlugin extends Plugin {
             5,
             this.onWillSaveMediaDialogHandlers.bind(this)
         ),
+        can_have_hover_effect_predicates: (el) => {
+            if (el.querySelector("input, textarea")) {
+                return false;
+            }
+        },
     };
 
     setup() {
@@ -414,6 +425,26 @@ export class AnimateOptionPlugin extends Plugin {
     cleanForSave(root) {
         for (const el of root.querySelectorAll(".o_animate_preview")) {
             el.classList.remove("o_animate_preview");
+        }
+        for (const el of root.querySelectorAll(".o_block_hover")) {
+            const classes = el.classList;
+            if (
+                classes.contains("o_block_hover_translate") ||
+                classes.contains("o_block_hover_zoom_in") ||
+                classes.contains("o_block_hover_zoom_out")
+            ) {
+                el.style.removeProperty("--anim-color");
+            }
+            if (!classes.contains("o_block_hover_translate")) {
+                el.style.removeProperty("--anim-shift");
+                classes.remove(...blockHoverTranslateDirectionClasses);
+            }
+            if (
+                !classes.contains("o_block_hover_zoom_in") &&
+                !classes.contains("o_block_hover_zoom_out")
+            ) {
+                el.style.removeProperty("--anim-intensity");
+            }
         }
         return root;
     }

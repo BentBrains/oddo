@@ -24,6 +24,11 @@ export class CardOptionPlugin extends Plugin {
             specialCardSelector: SPECIAL_CARD_SELECTOR,
         },
         anchor_allowed_selectors: ".s_card",
+        can_have_hover_effect_predicates: (el) => {
+            if (el.matches(".s_card")) {
+                return true;
+            }
+        },
     };
 }
 

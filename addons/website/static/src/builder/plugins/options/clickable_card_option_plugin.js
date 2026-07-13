@@ -16,6 +16,11 @@ export class ClickableCardOptionPlugin extends Plugin {
                 return true;
             }
         },
+        can_have_hover_effect_predicates: (el) => {
+            if (el.closest(".s_card:has(> .stretched-link)")) {
+                return false;
+            }
+        },
     };
 }
 

@@ -22,11 +22,13 @@ export class AnimateOption extends BaseOptionComponent {
             const hasAnimateClass = editingElement.classList.contains("o_animate");
             this.getDirectionsItems = this.dependencies.animateOption.getDirectionsItems;
             const { getEffectsItems } = this.dependencies.animateOption;
+            const isImageEl = editingElement.tagName === "IMG";
 
             return {
                 isOptionActive: this.isOptionActive(editingElement),
                 hasAnimateClass: hasAnimateClass,
                 canHover: await this.dependencies.animateOption.canHaveHoverEffect(editingElement),
+                isImageEl: isImageEl,
                 isLimitedEffect: this.limitedEffects.some((className) =>
                     editingElement.classList.contains(className)
                 ),
