@@ -1638,7 +1638,11 @@ class AccountMove(models.Model):
 
         kwargs = {
             'price_unit': product_line.price_unit if is_invoice else product_line.amount_currency,
-            'quantity': product_line.quantity if is_invoice else 1.0,
+            'quantity': (
+                product_line.quantity
+                if is_invoice and not product_line._is_zero_qty_customer_credit_note_line()
+                else 1.0
+            ),
             'discount': product_line.discount if is_invoice else 0.0,
             'rate': self._get_product_base_line_currency_rate(product_line),
             'sign': sign,

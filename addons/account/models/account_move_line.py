@@ -11,7 +11,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import RedirectWarning, UserError, ValidationError
 from odoo.fields import Command, Domain
 from odoo.models import Query
-from odoo.tools import SQL, OrderedSet, float_compare, frozendict, groupby
+from odoo.tools import SQL, OrderedSet, float_compare, float_is_zero, frozendict, groupby
 
 from odoo.addons.account.models.account_move import MAX_HASH_VERSION
 from odoo.addons.web.controllers.utils import clean_action
@@ -4029,3 +4029,10 @@ class AccountMoveLine(models.Model):
     def _get_discount_lines(self):
         ''' Return the discount move lines associated with the move line.'''
         return self.filtered(lambda line: line.display_type == 'discount')
+
+    def _is_zero_qty_customer_credit_note_line(self):
+        self.ensure_one()
+        if self.move_type != 'out_refund' or self.display_type != 'product':
+            return False
+        precision_digits = self.env['decimal.precision'].precision_get('Product Unit')
+        return float_is_zero(self.quantity, precision_digits=precision_digits)
