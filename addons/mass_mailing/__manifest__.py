@@ -112,6 +112,7 @@
             # useful scss from /html_editor web.assets_frontend
             # TODO EGGMAIL: could improve load time by splitting scss from JS files
             'html_editor/static/src/public/**/*',
+            'html_editor/static/src/scss/html_editor.common.cc.scss',
             'html_editor/static/src/scss/html_editor.common.scss',
             'html_editor/static/src/scss/html_editor.frontend.scss',
             'html_editor/static/src/scss/base_style.scss',
