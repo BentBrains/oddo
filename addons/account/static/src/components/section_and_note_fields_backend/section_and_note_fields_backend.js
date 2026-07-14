@@ -1,5 +1,5 @@
-import { useExternalListener } from "@web/owl2/utils";
-import { Component, computed, onWillUpdateProps, props, t } from "@odoo/owl";
+import { useExternalListener, useSubEnv } from "@web/owl2/utils";
+import { Component, computed, props, t } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { x2ManyCommands } from "@web/core/orm_plugin";
 import { registry } from "@web/core/registry";
@@ -92,7 +92,6 @@ export class SectionAndNoteListRenderer extends ListRenderer {
         this.copyFields = ["display_type", "collapse_composition", "collapse_prices"];
         this.state.hoveredSectionId = null;
         this.state.focusedSectionId = null;
-        this.patchedRecords = new WeakSet();
         this.sectionQtyClicked = false;
         this.sectionUOMClicked = false;
         this._mouseButtonDown = false;
@@ -100,15 +99,7 @@ export class SectionAndNoteListRenderer extends ListRenderer {
         useExternalListener(document, "pointerdown", () => { this._mouseButtonDown = true; });
         useExternalListener(document, "pointerup", () => { this._mouseButtonDown = false; });
 
-        if (Array.isArray(this.props?.list?.records)) {
-            this.patchRecords(this.props.list.records);
-        }
-
-        onWillUpdateProps((nextProps) => {
-            if (Array.isArray(nextProps?.list?.records)) {
-                this.patchRecords(nextProps.list.records);
-            }
-        });
+        useSubEnv({ updateSectionLinesQty: this.updateSectionLinesQty.bind(this) });
     }
 
     parentSectionMap = computed(() =>
@@ -169,66 +160,20 @@ export class SectionAndNoteListRenderer extends ListRenderer {
         });
     }
 
-    patchRecords(records) {
-        for (const record of records) {
-            if (!this.patchedRecords.has(record)) {
-                this.patchedRecords.add(record);
-                const originalUpdate = record.update.bind(record);
-
-                record.update = async (changes) => {
-                    const isSectionQtyChanged = this.isSection(record) && "section_qty" in changes;
-                    const isSectionUomChanged = this.isSection(record) && "section_uom_id" in changes;
-                    let ratio = 1;
-
-                    if (isSectionQtyChanged) {
-                        const oldQty = record.data.section_qty || 1;
-                        const newQty = changes.section_qty;
-                        if (oldQty && newQty) {
-                            ratio = oldQty !== 0 ? newQty / oldQty : newQty;
-                        }
-                    } else if (isSectionUomChanged) {
-                        const oldUom = record.data.section_uom_id.id;
-                        const newUom = changes.section_uom_id.id
-                        if (oldUom && newUom && oldUom !== newUom) {
-                            ratio = 1 / await this.env.services.orm.call(
-                                "sale.order.line",
-                                "get_uom_ratio",
-                                [],
-                                {
-                                    old_uom_id: oldUom,
-                                    new_uom_id: newUom,
-                                }
-                            );
-                        }
-                    }
-
-                    const result = await originalUpdate(changes);
-
-                    if ((isSectionQtyChanged || isSectionUomChanged) && ratio !== 1) {
-                        const updatePromises = [];
-                        for (const child of getSectionRecords(this.props.list, record).filter(r => r.id !== record.id)) {
-                            if (isSectionQtyChanged && this.isSection(child)) {
-                                // Update subsection_qty visually without retriggering its onchange
-                                updatePromises.push(child._update(
-                                    { section_qty: child.data.section_qty * ratio },
-                                    { withoutParentUpdate: true }
-                                ));
-                            } else if (!this.isSectionOrNote(child)) {
-                                const qtyField = "product_uom_qty" in child.fields ? "product_uom_qty" : "quantity";
-                                updatePromises.push(child._update(
-                                    { [qtyField]: child.data[qtyField] * ratio },
-                                    { withoutParentUpdate: true }
-                                ));
-                            }
-                        }
-                        await Promise.all(updatePromises);
-                        await this.props.list._onUpdate();
-                    }
-
-                    return result;
-                };
-            }
+    async updateSectionLinesQty(record, ratio) {
+        if (!this.isSection(record) || ratio === 1) {
+            return;
         }
+
+        const commands = getSectionRecords(this.props.list, record, this.isSubSection(record))
+            .filter((line) =>
+                line !== record && (this.isSection(line) || !this.isSectionOrNote(line))
+            )
+            .map((line) => [line, this.isSection(line) ? "section_qty" : "product_uom_qty"])
+            .map(([line, qtyField]) => x2ManyCommands.update(
+                line.resId || line._virtualId, { [qtyField]: line.data[qtyField] * ratio }
+            ));
+        await this.props.list.applyCommands(commands);
     }
 
     async onSectionMouseEnter(record) {
@@ -592,29 +537,16 @@ export class SectionAndNoteListRenderer extends ListRenderer {
         return super.getFormattedValue(column, record);
     }
 
-    changeFieldSection(columns, record) {
-        columns = columns.map(col => {
-            if (col.name === "product_uom_qty") {
-                return {
-                    ...col,
-                    name: "section_qty",
-                };
-            }
-            if (col.name === "quantity") {
-                return {
-                    ...col,
-                    name: "section_qty",
-                };
+    changeFieldSection(columns) {
+        return columns.map(col => {
+            if (col.name === "product_uom_qty" || col.name === "quantity") {
+                return { ...this.allColumns.find((col) => col.name === "section_qty") || col };
             }
             if (col.name === "product_uom_id") {
-                return {
-                    ...col,
-                    name: "section_uom_id",
-                };
+                return { ...this.allColumns.find((col) => col.name === "section_uom_id") || col };
             }
             return { ...col };
         });
-        return columns;
     }
 
     getSectionAndNoteColumns(columns, record) {
@@ -624,8 +556,8 @@ export class SectionAndNoteListRenderer extends ListRenderer {
                 || col.name === this.titleField
                 || (this.isSection(record) && this.sectionColumns.includes(col.name))
         );
-        columns = this.changeFieldSection(columns, record);
-        sectionCols = this.changeFieldSection(sectionCols, record);
+        columns = this.changeFieldSection(columns);
+        sectionCols = this.changeFieldSection(sectionCols);
         const showQtyUnit = this.state.hoveredSectionId === record.id || this.state.focusedSectionId === record.id;
         if (showQtyUnit) {
             const isSectionCol = (col) => sectionCols.some((s) => s.id === col.id);

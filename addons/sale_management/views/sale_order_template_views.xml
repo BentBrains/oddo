@@ -102,8 +102,14 @@
                                 <field name="is_optional" column_invisible="True"/>
                                 <field name="collapse_prices" column_invisible="True"/>
                                 <field name="collapse_composition" column_invisible="True"/>
-                                <field name="section_qty" column_invisible="1"/>
-                                <field name="section_uom_id" optional="hide"/>
+                                <field name="section_qty" column_invisible="1" widget="section_qty"/>
+                                <field
+                                    name="section_uom_id"
+                                    column_invisible="2"
+                                    widget="section_uom"
+                                    groups="uom.group_uom"
+                                    options="{'no_open': True, 'no_create': True}"
+                                />
                                 <field name="sequence" widget="handle"/>
                                 <field name="product_id"/>
                                 <field name="name" widget="section_and_note_text"/>

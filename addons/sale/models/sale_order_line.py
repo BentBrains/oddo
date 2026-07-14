@@ -211,7 +211,7 @@ class SaleOrderLine(models.Model):
         check_company=True,
         domain="[('type_tax_use', '=', 'sale'), ('country_id', '=', tax_country_id)]",
     )
-    document_tax_mode = fields.Selection(related='order_id.document_tax_mode')
+    document_tax_mode = fields.Selection(related="order_id.document_tax_mode")
 
     # Tech field caching pricelist rule used for price & discount computation
     pricelist_item_id = fields.Many2one(
@@ -758,7 +758,9 @@ class SaleOrderLine(models.Model):
         price = line._get_display_price()
         product_taxes = line.product_id.taxes_id._filter_taxes_by_company(line.company_id)
         price_unit = line.product_id._get_tax_included_unit_price_from_price(
-            price, product_taxes=product_taxes, fiscal_position=line.order_id.fiscal_position_id,
+            price,
+            product_taxes=product_taxes,
+            fiscal_position=line.order_id.fiscal_position_id,
             document_tax_mode=line.document_tax_mode,
         )
         price_unit = line.product_id._adapt_price_unit_to_document_tax_mode(
@@ -2047,20 +2049,6 @@ class SaleOrderLine(models.Model):
             and line.parent_id.parent_id == self
         )
         return is_direct_child or is_indirect_child
-
-    @api.model
-    def get_uom_ratio(self, old_uom_id, new_uom_id):
-        """Compute the ratio between 2 UoM."""
-        if not old_uom_id or not new_uom_id or old_uom_id == new_uom_id:
-            return 1.0
-
-        old_uom = self.env["uom.uom"].browse(old_uom_id)
-        new_uom = self.env["uom.uom"].browse(new_uom_id)
-
-        if not old_uom._has_common_reference(new_uom):
-            return 1.0
-
-        return old_uom._compute_quantity(1.0, new_uom, round=False)
 
     # === CORE METHODS OVERRIDES ===#
 
