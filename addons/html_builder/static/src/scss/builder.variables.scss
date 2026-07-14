@@ -663,7 +663,7 @@ $o-bg-shapes: (
     border-radius: $o-we-sidebar-content-field-border-radius;
     background-color: var(--o-hb-field-input-bg, #{$o-we-sidebar-content-field-input-bg});
     padding: 0.15rem $o-we-sidebar-content-field-clickable-spacing;
-    color: inherit;
+    color: $o-we-fg-dark;
 
     &:focus, &:focus-within {
         border-color: var(--o-hb-input-active-border, #{$o-we-sidebar-content-field-input-border-color});
