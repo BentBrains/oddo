@@ -50,6 +50,7 @@ class HrEmployee(models.Model):
     display_extra_hours = fields.Boolean(related='company_id.hr_attendance_display_overtime')
 
     ruleset_id = fields.Many2one(readonly=False, related="version_id.ruleset_id", inherited=True, groups="hr.group_hr_manager")
+    show_monthly_hours_button = fields.Boolean(compute='_compute_show_monthly_hours_button')
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -89,6 +90,18 @@ class HrEmployee(models.Model):
                 'check_out': fields.Datetime.now(),
             })
         return res
+
+    def _compute_show_monthly_hours_button(self):
+        if not self.env.user:
+            self.show_monthly_hours_button = False
+            return
+
+        is_attendance_officer = self.env.user.has_group('hr_attendance.group_hr_attendance_officer')
+        has_attendance_user_group = self.env.user.has_group('hr_attendance.group_hr_attendance_user')  # manager implies user
+
+        for employee in self:
+            is_approver = is_attendance_officer and employee.attendance_manager_id and employee.attendance_manager_id == self.env.user
+            employee.show_monthly_hours_button = has_attendance_user_group or is_approver
 
     @api.depends('overtime_ids.manual_duration', 'overtime_ids', 'overtime_ids.status')
     def _compute_total_overtime(self):
