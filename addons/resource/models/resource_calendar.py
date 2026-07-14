@@ -191,7 +191,7 @@ class ResourceCalendar(models.Model):
     @api.depends('hours_per_week', 'full_time_required_hours')
     def _compute_is_fulltime(self):
         for calendar in self:
-            calendar.is_fulltime = float_compare(calendar.full_time_required_hours, calendar.hours_per_week, 3) == 0
+            calendar.is_fulltime = float_compare(calendar.full_time_required_hours, calendar.hours_per_week, 3) <= 0
 
     @api.depends('hours_per_week', 'full_time_required_hours')
     def _compute_work_time_rate(self):
