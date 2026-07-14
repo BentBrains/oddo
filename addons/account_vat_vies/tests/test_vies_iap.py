@@ -48,7 +48,7 @@ class TestViesIAP(HttpCase):
     def test_vies_iap_valid_vat(self):
         self.mock_return_status = "valid"
         with (
-            self.assertLogs('odoo.addons.base_vat.models.res_partner', logging.INFO) as log_catcher,
+            self.assertLogs('odoo.addons.account_vat_vies.models.res_partner', logging.INFO) as log_catcher,
         ):
             self.partner.vat = self.RANDOM_VAT
             self.partner.flush_recordset()  # trigger computes
@@ -59,7 +59,7 @@ class TestViesIAP(HttpCase):
     def test_vies_iap_unassigned_vat(self):
         self.mock_return_status = "unassigned"
         with (
-            self.assertLogs('odoo.addons.base_vat.models.res_partner', logging.INFO) as log_catcher,
+            self.assertLogs('odoo.addons.account_vat_vies.models.res_partner', logging.INFO) as log_catcher,
         ):
             self.partner.vat = self.RANDOM_VAT
             self.partner.flush_recordset()  # trigger computes
@@ -71,7 +71,7 @@ class TestViesIAP(HttpCase):
         """Check test_vies_iap_controller and test_vies_iap_cron"""
         self.mock_return_status = "pending"
         with (
-            self.assertLogs('odoo.addons.base_vat.models.res_partner', logging.INFO) as log_catcher,
+            self.assertLogs('odoo.addons.account_vat_vies.models.res_partner', logging.INFO) as log_catcher,
         ):
             self.partner.vat = self.RANDOM_VAT
             self.partner.flush_recordset()  # trigger computes
@@ -82,7 +82,7 @@ class TestViesIAP(HttpCase):
     def test_vies_iap_fault_vat(self):
         self.mock_return_status = "fault"
         with (
-            self.assertLogs('odoo.addons.base_vat.models.res_partner', logging.INFO) as log_catcher,
+            self.assertLogs('odoo.addons.account_vat_vies.models.res_partner', logging.INFO) as log_catcher,
         ):
             self.partner.vat = self.RANDOM_VAT
             self.partner.flush_recordset()  # trigger computes
@@ -106,10 +106,10 @@ class TestViesIAP(HttpCase):
         self.authenticate(None, None)
         webhook_token_incorrect = hash_sign(self.env, 'fakeee', 'randomm', expiration_hours=24)
         with (
-            self.assertLogs('odoo.addons.base_vat.controllers.webhook', level="WARNING") as log_catcher,
+            self.assertLogs('odoo.addons.account_vat_vies.controllers.webhook', level="WARNING") as log_catcher,
         ):
             self.url_open(
-                '/base_vat/1/webhook_update_vies',
+                '/account_vat_vies/1/webhook_update_vies',
                 data={
                     'webhook_token': webhook_token_incorrect,
                     'status': 'valid',
@@ -121,7 +121,7 @@ class TestViesIAP(HttpCase):
         # Now with the valid webhook token
         webhook_token_correct = hash_sign(self.env, 'vies_check', self.RANDOM_VAT, expiration_hours=24)
         self.url_open(
-            '/base_vat/1/webhook_update_vies',
+            '/account_vat_vies/1/webhook_update_vies',
             data={
                 'webhook_token': webhook_token_correct,
                 'status': 'valid',
@@ -140,5 +140,5 @@ class TestViesIAP(HttpCase):
         self.partner.flush_recordset()  # trigger computes
         self.assertFalse(self.partner.vies_valid)
 
-        self.env.ref('base_vat.vies_iap_check_update').method_direct_trigger()
+        self.env.ref('account_vat_vies.vies_iap_check_update').method_direct_trigger()
         self.assertTrue(self.partner.vies_valid)
