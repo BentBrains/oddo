@@ -74,8 +74,17 @@ export class ColorPlugin extends Plugin {
             // element, so it may be applied directly to block targets such as
             // a whole <td> (background color) or <li> (foreground color).
             applicableToBlocks: true,
-            isFormatted: (node) => {
+            isFormatted: (node, formatProps) => {
                 const el = closestElement(node);
+                // When applying a specific color, the node counts as already
+                // formatted only if it carries that exact color/class -
+                // otherwise a different color must still be applied over an
+                // ancestor's color (e.g. a blue span inside a red list item).
+                // With no color (removal, or toolbar state) fall back to
+                // "has any color".
+                if (formatProps?.color) {
+                    return getColorOrClass(el, mode)?.value === formatProps.color;
+                }
                 return hasColor(el, mode);
             },
             removeStyle: (node) => {
@@ -95,6 +104,14 @@ export class ColorPlugin extends Plugin {
             addStyle: (node, props) => {
                 this.colorElement(node, props.color, mode);
             },
+            // Foreground color is inherited, so removing it from a partial
+            // selection inside a colored ancestor (whose class/style cannot be
+            // split off) requires neutralizing it: wrap the text in an
+            // `o_default_color` element that resets it to the default color.
+            // Background color is not inherited and needs no neutral value.
+            ...(mode === "color" && {
+                addNeutralStyle: (node) => node.classList.add("o_default_color"),
+            }),
             getFormatProps: (node) => {
                 const el = closestElement(node);
                 const value = getColorOrClass(el, mode)?.value;

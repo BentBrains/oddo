@@ -256,7 +256,7 @@ test("should remove color from partially selected list item", async () => {
         contentBefore: '<ol><li style="color: rgb(255, 0, 0);">ab[cd]ef</li></ol>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<ol><li style="color: rgb(255, 0, 0);">ab<font class="o_default_color">[cd]</font>ef</li></ol>',
+            '<ol><li style="color: rgb(255, 0, 0);">ab<span class="o_default_color">[cd]</span>ef</li></ol>',
     });
 });
 
@@ -307,7 +307,7 @@ test("should remove color from partially selected text inside list item", async 
                     <p>abc</p>
                     <ol class="o_default_color">
                         <li class="text-o-color-1">
-                            d<font class="o_default_color">[e]</font>f
+                            d<span class="o_default_color">[e]</span>f
                         </li>
                     </ol>
                 </li>
@@ -379,7 +379,7 @@ test("should change color of subpart of a list item", async () => {
             '<ol><li style="color: rgb(255, 0, 0);">a[b]c</li><li style="color: rgb(255, 0, 0);">ghi</li></ol>',
         stepFunction: setColor("rgb(0, 0, 255)", "color"),
         contentAfter:
-            '<ol><li style="color: rgb(255, 0, 0);">a<font style="color: rgb(0, 0, 255);">[b]</font>c</li><li style="color: rgb(255, 0, 0);">ghi</li></ol>',
+            '<ol><li style="color: rgb(255, 0, 0);">a<span style="color: rgb(0, 0, 255);">[b]</span>c</li><li style="color: rgb(255, 0, 0);">ghi</li></ol>',
     });
 });
 
@@ -389,7 +389,7 @@ test("should change color of subpart of a list item (2)", async () => {
             '<ol><li style="color: rgb(255, 0, 0);">a[bc</li><li style="color: rgb(255, 0, 0);">gh]i</li></ol>',
         stepFunction: setColor("rgb(0, 0, 255)", "color"),
         contentAfter:
-            '<ol><li style="color: rgb(255, 0, 0);">a<font style="color: rgb(0, 0, 255);">[bc</font></li><li style="color: rgb(255, 0, 0);"><font style="color: rgb(0, 0, 255);">gh]</font>i</li></ol>',
+            '<ol><li style="color: rgb(255, 0, 0);">a<span style="color: rgb(0, 0, 255);">[bc</span></li><li style="color: rgb(255, 0, 0);"><span style="color: rgb(0, 0, 255);">gh]</span>i</li></ol>',
     });
 });
 
@@ -410,6 +410,6 @@ test("should apply gradient color style only on font inside list item", async ()
             "color"
         ),
         contentAfter:
-            '<ol><li><font class="text-gradient" style="background-image: linear-gradient(135deg, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%);">[abc]</font></li><li>def</li></ol>',
+            '<ol><li><span class="text-gradient" style="background-image: linear-gradient(135deg, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%);">[abc]</span></li><li>def</li></ol>',
     });
 });

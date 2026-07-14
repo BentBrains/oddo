@@ -30,6 +30,7 @@ import { callbacksForCursorUpdate } from "@html_editor/utils/selection";
 import { withSequence } from "@html_editor/utils/resource";
 import { getFontSizeOrClass, getHtmlStyle } from "@html_editor/utils/formatting";
 import { getColorOrClass } from "@html_editor/utils/color";
+import { isColorGradient } from "@web/core/utils/colors";
 import { baseContainerGlobalSelector } from "@html_editor/utils/base_container";
 import { ListSelector } from "./list_selector";
 import { composeToolbarButton } from "../toolbar/toolbar";
@@ -212,7 +213,13 @@ export class ListPlugin extends Plugin {
                 return li;
             }
         },
-        formattable_node_providers: (node) => {
+        formattable_node_providers: (node, formatName, { formatProps } = {}) => {
+            // A text gradient must wrap the item's text; set on the <li> itself
+            // it would not render over the block and its marker. Let it fall
+            // through to a span inside the item instead.
+            if (formatName === "color" && isColorGradient(formatProps?.color)) {
+                return;
+            }
             const li = closestElement(node, isListItem);
             if (li && this.dependencies.selection.areNodeContentsFullySelected(li)) {
                 return li;
@@ -1136,21 +1143,25 @@ export class ListPlugin extends Plugin {
     }
 
     postFormatAppliedOnList(node, formatName, applyStyle) {
-        if (formatName !== "fontSize") {
+        if (!isListItem(node)) {
             return;
         }
-        const listsSet = new Set();
-        if (isListItem(node)) {
-            const sublists = childNodes(node).filter(isListElement);
+        const sublists = childNodes(node).filter(isListElement);
+        if (formatName === "color") {
+            for (const list of sublists) {
+                if (applyStyle) {
+                    list.classList.add("o_default_color");
+                } else {
+                    removeClass(list, "o_default_color");
+                }
+            }
+        } else if (formatName === "fontSize") {
             for (const list of sublists) {
                 if (applyStyle) {
                     list.classList.add("o_default_font_size");
                 }
             }
-            listsSet.add(node.parentElement);
-        }
-        for (const list of listsSet) {
-            this.adjustListPadding(list);
+            this.adjustListPadding(node.parentElement);
         }
     }
 
