@@ -566,6 +566,7 @@
       },
       "merges": [],
       "cells": {
+<<<<<<< 7b21af65e3de60dc882ab1537279263a7aba9e27
         "A1": "=_t(\"KPI - Income\")",
         "A2": "=_t(\"KPI - Average Invoice\")",
         "A3": "=_t(\"KPI - Invoice Count\")",
@@ -593,6 +594,79 @@
         "C3": "=FORMAT.LARGE.NUMBER(B3)",
         "C10": "=CONCATENATE(FORMAT.LARGE.NUMBER(B10),_t(\" days\"))",
         "C11": "=FORMAT.LARGE.NUMBER(B11)"
+||||||| dca6cd3c67e1f52084a1561b9aecf00254369680
+        "A1": { "content": "=_t(\"KPI - Income\")" },
+        "A2": { "content": "=_t(\"KPI - Average Invoice\")" },
+        "A3": { "content": "=_t(\"KPI - Invoice Count\")" },
+        "A4": { "content": "=_t(\"Current year\")" },
+        "A5": { "content": "=_t(\"Receivable\")" },
+        "A6": { "content": "=_t(\"Income\")" },
+        "A7": { "content": "=_t(\"COGS\")" },
+        "A8": { "content": "=_t(\"Revenue\")" },
+        "A9": { "content": "=_t(\"# days\")" },
+        "A10": { "content": "=_t(\"KPI - DSO\")" },
+        "A11": { "content": "=_t(\"KPI - Unpaid Invoices\")" },
+        "B1": { "content": "=PIVOT.VALUE(5,\"price_subtotal\")" },
+        "B2": { "content": "=IFERROR(PIVOT.VALUE(6,\"price_subtotal\")/B3)" },
+        "B3": { "content": "=PIVOT.VALUE(6,\"move_id\")" },
+        "B4": { "content": "=YEAR(TODAY())" },
+        "B5": {
+          "content": "=ODOO.BALANCE(ODOO.ACCOUNT.GROUP(\"asset_receivable\"),$B$4)"
+        },
+        "B6": {
+          "content": "=-ODOO.BALANCE(ODOO.ACCOUNT.GROUP(\"income\"),$B$4)"
+        },
+        "B7": {
+          "content": "=ODOO.BALANCE(ODOO.ACCOUNT.GROUP(\"expense_direct_cost\"),$B$4)"
+        },
+        "B8": { "content": "=B6-B7" },
+        "B9": { "content": "365" },
+        "B10": { "content": "=ROUND(IFERROR(B5/B8*B9))" },
+        "B11": { "content": "=PIVOT.VALUE(7,\"price_subtotal\")" },
+        "C1": { "content": "=FORMAT.LARGE.NUMBER(B1)" },
+        "C2": { "content": "=FORMAT.LARGE.NUMBER(B2)" },
+        "C3": { "content": "=FORMAT.LARGE.NUMBER(B3)" },
+        "C10": {
+          "content": "=CONCATENATE(FORMAT.LARGE.NUMBER(B10),_t(\" days\"))"
+        },
+        "C11": { "content": "=FORMAT.LARGE.NUMBER(B11)" }
+=======
+        "A1": { "content": "=_t(\"KPI - Income\")" },
+        "A2": { "content": "=_t(\"KPI - Average Invoice\")" },
+        "A3": { "content": "=_t(\"KPI - Invoice Count\")" },
+        "A4": { "content": "=_t(\"Current year\")" },
+        "A5": { "content": "=_t(\"Receivable\")" },
+        "A6": { "content": "=_t(\"Income\")" },
+        "A7": { "content": "=_t(\"COGS\")" },
+        "A8": { "content": "=_t(\"Revenue\")" },
+        "A9": { "content": "=_t(\"# days\")" },
+        "A10": { "content": "=_t(\"KPI - DSO\")" },
+        "A11": { "content": "=_t(\"KPI - Unpaid Invoices\")" },
+        "B1": { "content": "=PIVOT.VALUE(5,\"price_subtotal\")" },
+        "B2": { "content": "=IFERROR(PIVOT.VALUE(6,\"price_subtotal\")/B3)" },
+        "B3": { "content": "=PIVOT.VALUE(6,\"move_id\")" },
+        "B4": { "content": "=YEAR(ODOO.FISCALYEAR.START(TODAY()))" },
+        "B5": {
+          "content": "=ODOO.BALANCE(ODOO.ACCOUNT.GROUP(\"asset_receivable\"),$B$4)"
+        },
+        "B6": {
+          "content": "=-ODOO.BALANCE(ODOO.ACCOUNT.GROUP(\"income\"),$B$4)"
+        },
+        "B7": {
+          "content": "=ODOO.BALANCE(ODOO.ACCOUNT.GROUP(\"expense_direct_cost\"),$B$4)"
+        },
+        "B8": { "content": "=B6-B7" },
+        "B9": { "content": "365" },
+        "B10": { "content": "=ROUND(IFERROR(B5/B8*B9))" },
+        "B11": { "content": "=PIVOT.VALUE(7,\"price_subtotal\")" },
+        "C1": { "content": "=FORMAT.LARGE.NUMBER(B1)" },
+        "C2": { "content": "=FORMAT.LARGE.NUMBER(B2)" },
+        "C3": { "content": "=FORMAT.LARGE.NUMBER(B3)" },
+        "C10": {
+          "content": "=CONCATENATE(FORMAT.LARGE.NUMBER(B10),_t(\" days\"))"
+        },
+        "C11": { "content": "=FORMAT.LARGE.NUMBER(B11)" }
+>>>>>>> e34e254532522841e1346b487b5f8781cabbd862
       },
       "styles": { "C1:C3": 6, "C10:C11": 6 },
       "formats": { "B10": 1 },
