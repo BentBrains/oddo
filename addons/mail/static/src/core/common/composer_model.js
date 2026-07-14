@@ -1,8 +1,8 @@
 import { fields, OR, Record } from "@mail/model/export";
 import {
     convertBrToLineBreak,
-    prepareBodyForEditing,
     generatePartnerMentionElement,
+    prepareBodyForEditing,
     prettifyMessageText,
 } from "@mail/utils/common/format";
 import { getInnerHtml } from "@mail/utils/common/html";

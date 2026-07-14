@@ -53,7 +53,6 @@ export function prettifyMessageText(rawBody, { validMentions = {}, thread, trim 
         return rawBody;
     }
     let body = trim ? htmlTrim(rawBody) : htmlJoin([rawBody]);
-    body = htmlReplace(body, /(\r|\n){2,}/g, () => markup`<br/><br/>`);
     body = htmlReplace(body, /(\r|\n)/g, () => markup`<br/>`);
     body = htmlReplace(body, /&nbsp;/g, () => " ");
     body = trim ? htmlTrim(body) : htmlJoin([body]);
@@ -429,53 +428,40 @@ export function trimEmptyBlocksAround(content) {
     /**
      * @param {Element | null | undefined} element
      * @param {BoundarySide} side
-     * @returns {Element | null}
      */
-    const getBoundaryElement = (element, side) => {
-        if (!element) {
-            return null;
-        }
-        return side === "start" ? element.firstElementChild : element.lastElementChild;
-    };
-
     const trimTextNodes = (element, side) => {
-        let node = getBoundaryChild(element, side);
-        while (node?.nodeType === Node.TEXT_NODE && !node.textContent.trim()) {
-            removeNode(node);
-            node = getBoundaryChild(element, side);
-        }
-    };
-
-    const trimEmptyParagraphs = (side) => {
-        trimTextNodes(body, side);
-        let paragraph = getBoundaryElement(body, side);
-        while (["P", "DIV"].includes(paragraph?.tagName) && isHtmlEmpty(paragraph.innerHTML)) {
-            removeNode(paragraph);
-            trimTextNodes(body, side);
-            paragraph = getBoundaryElement(body, side);
-        }
-    };
-
-    const trimBoundaryParagraph = (side) => {
-        trimEmptyParagraphs(side);
-        const paragraph = getBoundaryElement(body, side);
-        if (!paragraph || !["P", "DIV"].includes(paragraph.tagName)) {
+        const node = getBoundaryChild(element, side);
+        if (!node) {
             return;
         }
-        trimTextNodes(paragraph, side);
-        let node = getBoundaryChild(paragraph, side);
-        while (node?.nodeName === "BR") {
-            removeNode(node);
-            trimTextNodes(paragraph, side);
-            node = getBoundaryChild(paragraph, side);
+        if (node.nodeType === Node.TEXT_NODE) {
+            const trimmed =
+                side === "start" ? node.textContent.trimStart() : node.textContent.trimEnd();
+            if (!trimmed) {
+                removeNode(node);
+                return trimTextNodes(element, side);
+            }
+            if (trimmed !== node.textContent) {
+                node.textContent = trimmed;
+                changed = true;
+            }
+            return;
         }
-        trimEmptyParagraphs(side);
-        if (getBoundaryElement(body, side) !== paragraph) {
-            trimBoundaryParagraph(side);
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            if (node.nodeName === "PRE") {
+                // whitespaces are preserved in PRE tag
+                return;
+            }
+            trimTextNodes(node, side);
+            if (isHtmlEmpty(node.innerHTML)) {
+                removeNode(node);
+                return trimTextNodes(element, side);
+            }
+            return;
         }
     };
-    trimBoundaryParagraph("start");
-    trimBoundaryParagraph("end");
+    trimTextNodes(body, "start");
+    trimTextNodes(body, "end");
     return changed ? getInnerHtml(body) : content;
 }
 
