@@ -431,14 +431,14 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
 
     def test_11_computed_access(self):
         """ test computed fields with access right errors """
-        User = self.env['res.users']
-        user1 = User.create({'name': 'Aaaah', 'login': 'a'})
-        user2 = User.create({'name': 'Boooh', 'login': 'b'})
-        user3 = User.create({'name': 'Crrrr', 'login': 'c'})
+        User = self.env['test_orm.users']
+        user1 = User.create({'name': 'Aaaah'})
+        user2 = User.create({'name': 'Boooh'})
+        user3 = User.create({'name': 'Crrrr'})
         # add a rule to not give access to user2
         self.env['ir.access'].create({
             'name': 'Global access to forbid access to user2',
-            'model_id': self.env['ir.model']._get('res.users').id,
+            'model_id': self.env['ir.model']._get('test_orm.users').id,
             'operation': 'crud',
             'domain': f"[('id', '!=', {user2.id})]",
         })
@@ -452,10 +452,10 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
         users = (user1 + user2 + user3).with_user(self.user_demo)
         user1, user2, user3 = users
         # regression test: a bug invalidated the field's value from cache
-        user1.vat
+        user1.name
         with self.assertRaises(AccessError):
-            user2.vat
-        user3.vat
+            user2.name
+        user3.name
 
     def test_12_recursive(self):
         """ test recursively dependent fields """
@@ -780,9 +780,9 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
     def test_13_inverse_with_unlink(self):
         """ test x2many delete command combined with an inverse field """
 
-        country1 = self.env['res.country'].create({'name': 'test country', 'code': 'ZV'})
-        country2 = self.env['res.country'].create({'name': 'other country', 'code': 'ZX'})
-        company = self.env['res.company'].create({
+        country1 = self.env['test_orm.country'].create({'name': 'test country', 'code': 'ZV'})
+        country2 = self.env['test_orm.country'].create({'name': 'other country', 'code': 'ZX'})
+        company = self.env['test_orm.fields.company'].create({
             'name': 'test company',
             'child_ids': [
                 (0, 0, {'name': 'Child Company 1'}),
@@ -1242,7 +1242,7 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
 
         # one may assign a value
         record_list.state = 'foo'
-        record_call.selection_str = self.env['res.lang'].search([], limit=1).code
+        record_call.selection_str = 'FOO'
 
         # one may assign False or None
         record_list.state = None
@@ -1495,7 +1495,7 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
     def test_26_inherited(self):
         """ test inherited fields. """
         # a bunch of fields are inherited from res_partner
-        for user in self.env['res.users'].search([]):
+        for user in self.env['test_orm.fields.users'].search([]):
             partner = user.partner_id
             for field in ('vat', 'name', 'email', 'country_id'):
                 self.assertEqual(getattr(user, field), getattr(partner, field))
@@ -1683,8 +1683,6 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
 
     def test_27_company_dependent_missing_many2one(self):
         """ Test ORM can handle missing records for many2one company dependent fields """
-        company0 = self.env.ref('base.main_company')  # noqa: F841
-        company1 = self.env['res.company'].create({'name': 'A'})  # noqa: F841
         Model = self.env['test_orm.company']
         record = Model.create({})
         record.tag_id = 1000  # non-existing record id
@@ -3204,7 +3202,7 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
             records.mapped('rare_description')  # fetch that field only
 
     def test_100_rename_custom_field(self):
-        model_record = self.env['ir.model']._get('res.partner')
+        model_record = self.env['ir.model']._get('test_orm.partner')
         FIELD_PARAMS = {
             'boolean': {},
             'many2many': {
@@ -3225,19 +3223,19 @@ class TestFields(TransactionCaseWithUserDemo, TransactionExpressionCase):
                     'ttype': ttype,
                     **field_values,
                 })
-                self.assertEqual(field_record, self.env['ir.model.fields']._get('res.partner', old_name))
+                self.assertEqual(field_record, self.env['ir.model.fields']._get('test_orm.partner', old_name))
 
                 # check the registry after field creation
-                self.assertIn(old_name, self.env['res.partner']._fields)
-                self.assertIn(old_name, self.env['res.users']._fields)
+                self.assertIn(old_name, self.env['test_orm.partner']._fields)
+                self.assertIn(old_name, self.env['test_orm.fields.users']._fields)
 
                 field_record.write({"name": new_name})
 
                 # check the registry after field renaming
-                self.assertNotIn(old_name, self.env['res.partner']._fields)
-                self.assertNotIn(old_name, self.env['res.users']._fields)
-                self.assertIn(new_name, self.env['res.partner']._fields)
-                self.assertIn(new_name, self.env['res.users']._fields)
+                self.assertNotIn(old_name, self.env['test_orm.partner']._fields)
+                self.assertNotIn(old_name, self.env['test_orm.fields.users']._fields)
+                self.assertIn(new_name, self.env['test_orm.partner']._fields)
+                self.assertIn(new_name, self.env['test_orm.fields.users']._fields)
 
     def test_100_rename_custom_field_inherited(self):
         manual_origin = self.env["ir.model.fields"].create({
@@ -3670,26 +3668,26 @@ class TestX2many(TransactionExpressionCase):
             self.assertEqual(len(line.tags), 3)
 
     def test_custom_m2m(self):
-        model_id = self.env['ir.model']._get_id('res.partner')
+        model_id = self.env['ir.model']._get_id('test_orm.partner')
         field = self.env['ir.model.fields'].create({
             'name': 'x_foo',
             'field_description': 'Foo',
             'model_id': model_id,
             'ttype': 'many2many',
-            'relation': 'res.country',
+            'relation': 'test_orm.country',
             'store': False,
         })
         self.assertTrue(field.unlink())
 
     def test_custom_m2m_related(self):
         # this checks the ondelete of a related many2many field
-        model_id = self.env['ir.model']._get_id('res.partner')
+        model_id = self.env['ir.model']._get_id('test_orm.partner')
         field = self.env['ir.model.fields'].create({
             'name': 'x_foo',
             'field_description': 'Foo',
             'model_id': model_id,
             'ttype': 'many2many',
-            'relation': 'res.partner.category',
+            'relation': 'test_orm.partner.category',
             'related': 'category_id',
             'readonly': True,
             'store': True,
