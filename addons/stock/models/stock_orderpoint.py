@@ -316,6 +316,11 @@ class StockWarehouseOrderpoint(models.Model):
             'lead_horizon_date': format_date(self.env, self.lead_horizon_date),
             'qty_to_order': self._get_qty_to_order(),
         }
+        values = self._get_lead_days_values()
+        supplier = values.get('supplierinfo')
+        if supplier:
+            values['supplier_id'] = supplier.id
+            action['context']['values'] = values
         warehouse = self.warehouse_id
         if warehouse:
             action['context']['warehouse_id'] = warehouse.id
