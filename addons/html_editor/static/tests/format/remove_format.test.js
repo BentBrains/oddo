@@ -816,7 +816,7 @@ test("should remove color only from selected text within a heading", async () =>
         contentBefore: '<div><h1 style="color: rgb(255, 0, 0);">a[bc]d</h1></div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<div><h1><font style="color: rgb(255, 0, 0);">a</font>[bc]<font style="color: rgb(255, 0, 0);">d</font></h1></div>',
+            '<div><h1 style="color: rgb(255, 0, 0);">a<span class="o_default_color">[bc]</span>d</h1></div>',
     });
 });
 

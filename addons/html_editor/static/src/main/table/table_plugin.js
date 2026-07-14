@@ -27,7 +27,7 @@ import { getColumnIndex, getRowIndex, getTableCells } from "@html_editor/utils/t
 import { isBrowserFirefox } from "@web/core/browser/feature_detection";
 import { getActiveHotkey } from "@web/core/hotkeys/hotkey_service";
 import { isHtmlContentSupported } from "@html_editor/core/selection_plugin";
-import { BG_CLASSES_REGEX } from "@html_editor/utils/color";
+import { BG_CLASSES_REGEX, hasColor } from "@html_editor/utils/color";
 import { rgbaToHex } from "@web/core/utils/colors";
 
 export const BORDER_SENSITIVITY = 5;
@@ -137,8 +137,24 @@ export class TablePlugin extends Plugin {
                     closestElement(editableSelection.anchorNode, ".o_selected_td") && "compact"
             ),
         ],
-        formattable_node_providers: (node, mode) =>
-            mode === "backgroundColor" && closestElement(node, ".o_selected_td"),
+        formattable_node_providers: (node, formatName, { applyStyle } = {}) => {
+            if (formatName !== "color" && formatName !== "backgroundColor") {
+                return;
+            }
+            const td = closestElement(node, ".o_selected_td");
+            if (!td) {
+                return;
+            }
+            if (applyStyle) {
+                // Applying a background color targets the whole cell; a
+                // foreground color colors the text, not the cell.
+                return formatName === "backgroundColor" ? td : undefined;
+            }
+            // On removal, target the cell only when the color is on the cell
+            // itself, so inner content (e.g. a colored <font>) is still cleared
+            // by the normal flow instead of being shadowed by the cell target.
+            return hasColor(td, formatName) ? td : undefined;
+        },
         color_target_providers: (node) => closestElement(node, ".o_selected_td"),
         overlay_selection_target_rect_providers: this.getTableSelectionRangeRect.bind(this),
         selected_background_color_providers: withSequence(

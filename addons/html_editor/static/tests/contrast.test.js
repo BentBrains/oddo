@@ -226,7 +226,7 @@ test("should apply contrast to color classes with important style and remove it 
             '<p>abc<span class="text-o-color-3" data-original-color="" style="color: rgb(190, 182, 175) !important;">[def]</span></p>',
         stepFunction: setColor("rgb(190, 182, 175)", "color"),
         contentAfterEdit: unformat(`
-            <p>abc<span class="" style="color: rgb(190, 182, 175);">[def]</span></p>
+            <p>abc<span style="color: rgb(190, 182, 175);">[def]</span></p>
         `),
         contentAfter: unformat(`
             <p>abc<span style="color: rgb(190, 182, 175);">[def]</span></p>
