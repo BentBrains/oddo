@@ -11,10 +11,10 @@ import { SearchMessageInput } from "@mail/core/common/search_message_input";
 import { SearchMessageResult } from "@mail/core/common/search_message_result";
 import { Activity } from "@mail/core/web/activity";
 import { FollowerList } from "@mail/core/web/follower_list";
-import { useHover, useOnChange } from "@mail/utils/common/hooks";
+import { useHover } from "@mail/utils/common/hooks";
 import { assignGetter, isDragSourceExternalFile } from "@mail/utils/common/misc";
 
-import { props, status, t } from "@odoo/owl";
+import { props, status, t, untrack, useEffect } from "@odoo/owl";
 
 import { browser } from "@web/core/browser/browser";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -69,17 +69,14 @@ const chatterPatch = {
         });
         this.orm = useService("orm");
         this.keepLastSuggestedRecipientsUpdate = new KeepLast();
-        useOnChange(
-            () => {
-                const record = this.webChatterProps.record;
-                // Track the record identity + all of its field changes.
-                if (record?.data) {
-                    Object.keys(record.data).forEach((field) => record.data[field]);
-                }
-                return [record];
-            },
-            (record) => this.updateRecipients(record)
-        );
+        useEffect(() => {
+            const record = this.webChatterProps.record;
+            // Track the record identity + all of its field changes.
+            if (record?.data) {
+                Object.keys(record.data).forEach((field) => record.data[field]);
+            }
+            untrack(() => this.updateRecipients(record));
+        });
         this.attachmentPopout = usePopoutAttachment({ thread: this.thread });
         Object.assign(this.state, {
             composerType: false,

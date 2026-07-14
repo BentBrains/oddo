@@ -1,10 +1,6 @@
 import { MessagePinDialog } from "@mail/core/common/message_pin_dialog";
 import { fields, Record } from "@mail/model/export";
-import {
-    compareDatetime,
-    effectWithCleanup,
-    nearestGreaterThanOrEqual,
-} from "@mail/utils/common/misc";
+import { compareDatetime, nearestGreaterThanOrEqual } from "@mail/utils/common/misc";
 
 import { _t } from "@web/core/l10n/translation";
 import { formatList } from "@web/core/l10n/utils";
@@ -21,27 +17,65 @@ export class DiscussChannel extends Record {
     static _name = "discuss.channel";
     static _inherits = { "mail.thread": "thread" };
 
-    static new() {
-        /** @type {import("models").DiscussChannel} */
-        const channel = super.new(...arguments);
+    setup() {
+        super.setup();
         // Handles subscriptions for non-members. Subscriptions for channels
         // that the user is a member of are handled by
         // `ir_websocket@_build_bus_channel_list`.
-        channel._registerDisposeFn(
-            effectWithCleanup(() => {
-                const busChannel =
-                    !channel.isTransient &&
-                    !channel.self_member_id &&
-                    channel.shouldSubscribeToBusChannel &&
-                    channel.busChannel;
-                const busService = channel.store.env.services.bus_service;
+        this.onChange(
+            () => [
+                !this.isTransient &&
+                    !this.self_member_id &&
+                    this.shouldSubscribeToBusChannel &&
+                    this.busChannel,
+                this.store.env.services.bus_service,
+            ],
+            function onChangeChannelBusChannel(busChannel, busService) {
                 if (busService && busChannel) {
                     busService.addChannel(busChannel);
                     return () => busService.deleteChannel(busChannel);
                 }
-            })
+            }
         );
-        return channel;
+        this.onChange(
+            () => [this.isDisplayed],
+            function onChangeIsDisplayed(isDisplayed) {
+                if (!this.self_member_id) {
+                    return;
+                }
+                if (!isDisplayed) {
+                    this.self_member_id.new_message_separator_ui =
+                        this.self_member_id.new_message_separator;
+                    this.markedAsUnread = false;
+                }
+            }
+        );
+        this.onChange(
+            () => [
+                this.self_member_id?.memberSince >= this.store.env.services.bus_service.startedAt,
+            ],
+            function onChangeMemberBusSubscription() {
+                this.store.updateBusSubscription();
+            }
+        );
+        this.onChange(
+            () => [this.id, this.isTransient],
+            function onChangeIsTransient(id, isTransient) {
+                const busService = this.store.env.services.bus_service;
+                if (!busService.isActive && id && !isTransient) {
+                    busService.start();
+                }
+            }
+        );
+        this.onChange(
+            () => [this.open_chat_window],
+            function onChangeOpenChatWindow(open_chat_window) {
+                if (open_chat_window) {
+                    this.open_chat_window = undefined;
+                    this.openChatWindow({ focus: true, highlight: this.chatWindow?.isOpen });
+                }
+            }
+        );
     }
 
     /**
@@ -158,12 +192,7 @@ export class DiscussChannel extends Record {
     get hasChatMessages() {
         return this.persistentMessages.some((message) => !message.isNotification);
     }
-    canHide = fields.Attr(false, {
-        compute() {
-            return this._computeCanHide();
-        },
-    });
-    _computeCanHide() {
+    get canHide() {
         return Boolean(this.self_member_id?.is_pinned);
     }
     channel_member_ids = fields.Many("discuss.channel.member", {
@@ -189,7 +218,7 @@ export class DiscussChannel extends Record {
     });
     get channelNotifications() {
         return (
-            this.self_member_id?.custom_notifications || this.store.settings.channel_notifications
+            this.self_member_id?.custom_notifications || this.store.settings.channelNotifications
         );
     }
     get chatChannelTypes() {
@@ -281,14 +310,12 @@ export class DiscussChannel extends Record {
         return Boolean(this.self_member_id);
     }
     last_interest_dt = fields.Datetime();
-    lastInterestDt = fields.Datetime({
-        /** @this {import("models").Thread} */
-        compute() {
-            return compareDatetime(this.self_member_id?.last_interest_dt, this.last_interest_dt) > 0
-                ? this.self_member_id?.last_interest_dt
-                : this.last_interest_dt;
-        },
-    });
+    // Both sources are Datetime fields, so the value is already a DateTime.
+    get lastInterestDt() {
+        return compareDatetime(this.self_member_id?.last_interest_dt, this.last_interest_dt) > 0
+            ? this.self_member_id?.last_interest_dt
+            : this.last_interest_dt;
+    }
     markedAsUnread = false;
     onlineMembers = fields.Many("discuss.channel.member", {
         /** @this {import("models").DiscussChannel} */
@@ -328,30 +355,17 @@ export class DiscussChannel extends Record {
             });
         },
     });
-    hasOtherMembersTyping = fields.Attr(false, {
-        /** @this {import("models").DiscussChannel} */
-        compute() {
-            if (this.self_member_id?.mute_until_dt) {
-                return false;
-            }
-            return this.otherTypingMembers.length > 0;
-        },
-    });
-    hasSeenFeature = fields.Attr(false, {
-        /** @this {import("models").DiscussChannel} */
-        compute() {
-            return this.store.channel_types_with_seen_infos.includes(this.channel_type);
-        },
-    });
+    get hasOtherMembersTyping() {
+        if (this.self_member_id?.mute_until_dt) {
+            return false;
+        }
+        return this.otherTypingMembers.length > 0;
+    }
+    get hasSeenFeature() {
+        return this.store.channel_types_with_seen_infos.includes(this.channel_type);
+    }
     /** @type {number} */
-    id = fields.Attr(undefined, {
-        onUpdate() {
-            const busService = this.store.env.services.bus_service;
-            if (!busService.isActive && !this.isTransient) {
-                busService.start();
-            }
-        },
-    });
+    id;
     get importantCounter() {
         if (
             this.isChatChannel &&
@@ -382,38 +396,23 @@ export class DiscussChannel extends Record {
     }
     invited_member_ids = fields.Many("discuss.channel.member");
     /** ⚠️ {@link AwaitChatHubInit} */
-    isDisplayed = fields.Attr(false, {
-        compute() {
-            return this.computeIsDisplayed();
-        },
-        onUpdate() {
-            if (!this.self_member_id) {
-                return;
+    get isDisplayed() {
+        return Boolean(this.chatWindow?.isOpen);
+    }
+    get lastMessageSeenByAllId() {
+        if (!this.hasSeenFeature) {
+            return undefined;
+        }
+        return this.channel_member_ids.reduce((lastMessageSeenByAllId, member) => {
+            if (member.notEq(this.self_member_id) && member.seen_message_id) {
+                return lastMessageSeenByAllId
+                    ? Math.min(lastMessageSeenByAllId, member.seen_message_id.id)
+                    : member.seen_message_id.id;
+            } else {
+                return lastMessageSeenByAllId;
             }
-            if (!this.isDisplayed) {
-                this.self_member_id.new_message_separator_ui =
-                    this.self_member_id.new_message_separator;
-                this.markedAsUnread = false;
-            }
-        },
-    });
-    lastMessageSeenByAllId = fields.Attr(undefined, {
-        /** @this {import("models").DiscussChannel} */
-        compute() {
-            if (!this.hasSeenFeature) {
-                return;
-            }
-            return this.channel_member_ids.reduce((lastMessageSeenByAllId, member) => {
-                if (member.notEq(this.self_member_id) && member.seen_message_id) {
-                    return lastMessageSeenByAllId
-                        ? Math.min(lastMessageSeenByAllId, member.seen_message_id.id)
-                        : member.seen_message_id.id;
-                } else {
-                    return lastMessageSeenByAllId;
-                }
-            }, undefined);
-        },
-    });
+        }, undefined);
+    }
     lastSelfMessageSeenByEveryone = fields.One("mail.message", {
         /** @this {import("models").DiscussChannel} */
         compute() {
@@ -472,15 +471,7 @@ export class DiscussChannel extends Record {
         },
     });
     /** @type {true|undefined} */
-    open_chat_window = fields.Attr(undefined, {
-        /** @this {import("models").Thread} */
-        onUpdate() {
-            if (this.open_chat_window) {
-                this.open_chat_window = undefined;
-                this.openChatWindow({ focus: true, highlight: this.chatWindow?.isOpen });
-            }
-        },
-    });
+    open_chat_window;
     parent_channel_id = fields.One("discuss.channel", {
         inverse: "sub_channel_ids",
         onDelete() {
@@ -516,12 +507,7 @@ export class DiscussChannel extends Record {
         inverse: "parent_channel_id",
         sort: (a, b) => compareDatetime(b.lastInterestDt, a.lastInterestDt) || b.id - a.id,
     });
-    self_member_id = fields.One("discuss.channel.member", {
-        inverse: "channelAsSelf",
-        onDelete() {
-            this.onPinStateUpdated();
-        },
-    });
+    self_member_id = fields.One("discuss.channel.member", { inverse: "channelAsSelf" });
     storeAsFavoriteChannels = fields.One("Store", {
         compute() {
             return this.self_member_id?.is_favorite ? this.store : null;
@@ -534,17 +520,6 @@ export class DiscussChannel extends Record {
         },
         inverse: "channel",
         onDelete: (r) => r?.delete(),
-    });
-    memberBusSubscription = fields.Attr(false, {
-        /** @this {import("models").Thread} */
-        compute() {
-            return (
-                this.self_member_id?.memberSince >= this.store.env.services.bus_service.startedAt
-            );
-        },
-        onUpdate() {
-            this.store.updateBusSubscription();
-        },
     });
     typingMembers = fields.Many("discuss.channel.member", { inverse: "channelAsTyping" });
     get unknownMembersCount() {
@@ -560,10 +535,6 @@ export class DiscussChannel extends Record {
     });
 
     _onDeleteChatWindow() {}
-
-    computeIsDisplayed() {
-        return this.chatWindow?.isOpen;
-    }
 
     delete() {
         this.chatWindow?.close();
@@ -713,8 +684,6 @@ export class DiscussChannel extends Record {
     async notifyAvatarToServer(data) {
         await rpc("/discuss/channel/update_avatar", { channel_id: this.id, data });
     }
-
-    onPinStateUpdated() {}
 
     /** @param {import("models").Message} message */
     onNewSelfMessage(message) {

@@ -1,3 +1,5 @@
+import { untrack } from "@odoo/owl";
+
 import { registry } from "@web/core/registry";
 
 /** @typedef {import("./record").Record} Record */
@@ -14,7 +16,6 @@ export const OR_SYM = Symbol("or");
 const AND_SYM = Symbol("and");
 export const IS_RECORD_SYM = Symbol("isRecord");
 export const IS_FIELD_SYM = Symbol("isField");
-export const IS_DELETED_SYM = Symbol("isDeleted");
 export const STORE_SYM = Symbol("store");
 
 export function AND(...args) {
@@ -109,8 +110,6 @@ export const fields = {
      *   in the relation.
      * @param {(this: Record, r: import("models").Models[M]) => void} [param1.onDelete] function that is called when a record is removed
      *   from the relation.
-     * @param {(this: Record) => void} [param1.onUpdate] function that is called when the field value is updated.
-     *   This is called at least once at record creation.
      * @returns {import("models").Models[M]}
      */
     One(targetModel, param1) {
@@ -133,8 +132,6 @@ export const fields = {
      *   in the relation.
      * @param {(this: Record, r: import("models").Models[M]) => void} [param1.onDelete] function that is called when a record is removed
      *   from the relation.
-     * @param {(this: Record) => void} [param1.onUpdate] function that is called when the field value is updated.
-     *   This is called at least once at record creation.
      * @param {(this: Record, r1: import("models").Models[M], r2: import("models").Models[M]) => number} [param1.sort] if defined, this field
      *   is automatically sorted by this function.
      * @returns {import("models").Models[M][]}
@@ -154,8 +151,6 @@ export const fields = {
      *   they are computed when dependencies change AND when this field is being used. In eager mode,
      *   the field is immediately (re-)computed when dependencies changes, which matches the built-in
      *   behaviour of OWL reactive.
-     * @param {(this: Record) => void} [param1.onUpdate] function that is called when the field value is updated.
-     *   This is called at least once at record creation.
      * @param {(this: Record, Object, Object) => number} [param1.sort] if defined, this field is automatically sorted
      *   by this function.
      * @param {'datetime'|'date'} [param1.type] if defined, automatically transform to a
@@ -178,8 +173,6 @@ export const fields = {
      *   they are computed when dependencies change AND when this field is being used. In eager mode,
      *   the field is immediately (re-)computed when dependencies changes, which matches the built-in
      *   behaviour of OWL reactive.
-     * @param {(this: Record) => void} [param1.onUpdate] function that is called when the field value is updated.
-     *   This is called at least once at record creation.
      * @returns {string|markup }
      */
     Html(def, param1) {
@@ -202,8 +195,6 @@ export const fields = {
      *   they are computed when dependencies change AND when this field is being used. In eager mode,
      *   the field is immediately (re-)computed when dependencies changes, which matches the built-in
      *   behaviour of OWL reactive.
-     * @param {(this: Record) => void} [param0.onUpdate] function that is called when the field value is updated.
-     *   This is called at least once at record creation.
      * @returns {luxon.DateTime}
      */
     Date(param0) {
@@ -224,8 +215,6 @@ export const fields = {
      *   they are computed when dependencies change AND when this field is being used. In eager mode,
      *   the field is immediately (re-)computed when dependencies changes, which matches the built-in
      *   behaviour of OWL reactive.
-     * @param {(this: Record) => void} [param0.onUpdate] function that is called when the field value is updated.
-     *   This is called at least once at record creation.
      * @returns {luxon.DateTime}
      */
     Datetime(param0) {
@@ -242,4 +231,29 @@ export function makeRecordFieldLocalId(recordLocalId, fieldName) {
     return `${recordLocalId}:${fieldName}`;
 }
 
-export const technicalKeysOnRecords = ["_", "_proxy", "_proxyInternal", "_raw", "env", "Model"];
+export const technicalKeysOnRecords = ["_", "_proxy", "_raw", "env", "Model", "recordByLocalId"];
+
+/**
+ * Wraps the functions of an object to be untracked when called. This is useful for functions that
+ * are called in a reactive context but for which the internal reactive accesses should not be
+ * tracked.
+ *
+ * @param {Object} object
+ * @param {string[]} names
+ */
+export function untrackFunctions(object, names) {
+    for (const name of names) {
+        const originalFn = object[name];
+        // Run the method on the object's reactive surface: its `_proxy` when it has one (a record
+        // or record list), so field access stays routed through the signal-backed proxy instead of
+        // the raw record; helper objects without a `_proxy` (the internals) fall back to themselves.
+        // Defined non-enumerable so the wrapper keeps behaving like the method it shadows: it must
+        // not be picked up as a field by the model field detection nor leak into toData().
+        Object.defineProperty(object, name, {
+            configurable: true,
+            enumerable: false,
+            value: (...args) => untrack(() => originalFn.apply(object._proxy ?? object, args)),
+            writable: true,
+        });
+    }
+}

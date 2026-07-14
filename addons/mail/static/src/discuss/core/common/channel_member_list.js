@@ -56,7 +56,9 @@ export class ChannelMemberList extends Component {
         );
         useOnChange(
             () => [this.props.channel],
-            () => this.search.reset(),
+            () => {
+                this.search.reset();
+            },
             { initialRun: false }
         );
     }

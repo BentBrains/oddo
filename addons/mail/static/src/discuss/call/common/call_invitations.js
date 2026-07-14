@@ -22,18 +22,19 @@ export const callInvitationsService = {
         /** @type {import("models").Store} */
         const store = services["mail.store"];
         let removeOverlay;
-        const onChangeRingingThreadsLength = () => {
-            if (store.ringingChannels.length > 0) {
-                if (!removeOverlay) {
-                    removeOverlay = services.overlay.add(CallInvitations, {});
+        store.onChange(
+            () => [store.ringingChannels.length],
+            (length) => {
+                if (length > 0) {
+                    if (!removeOverlay) {
+                        removeOverlay = services.overlay.add(CallInvitations, {});
+                    }
+                } else {
+                    removeOverlay?.();
+                    removeOverlay = undefined;
                 }
-            } else {
-                removeOverlay?.();
-                removeOverlay = undefined;
             }
-        };
-        onChangeRingingThreadsLength();
-        store.registerOnChange(store.ringingChannels, "length", onChangeRingingThreadsLength);
+        );
     },
 };
 registry.category("services").add("discuss.call_invitations", callInvitationsService);

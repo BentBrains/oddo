@@ -40,13 +40,7 @@ export class ChatWindow extends Record {
         return Boolean(this.hubAsOpened);
     }
 
-    canShow = fields.Attr(true, {
-        compute() {
-            return this.computeCanShow();
-        },
-    });
-
-    computeCanShow() {
+    get canShow() {
         if (this.store.env.services.ui.isSmall) {
             return !this.hubAsFolded || !this.store.discuss?.isActive;
         }

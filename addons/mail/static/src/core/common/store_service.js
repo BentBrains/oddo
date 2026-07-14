@@ -55,11 +55,9 @@ export class Store extends BaseStore {
      */
     inPublicPage = false;
     odoobot = fields.One("res.partner");
-    useMobileView = fields.Attr(undefined, {
-        compute() {
-            return this.store.env.services.ui.isSmall || isMobileOS();
-        },
-    });
+    get useMobileView() {
+        return this.store.env.services.ui.isSmall || isMobileOS();
+    }
     /** @type {number} */
     internalUserGroupId;
     mt_comment = fields.One("mail.message.subtype");
@@ -270,7 +268,11 @@ export class Store extends BaseStore {
                 }
                 r.status = "fetching";
                 promWithResolvers = Promise.withResolvers();
-                this.fetchStoreData(name, params).then(
+                // `fetch` is an arrow captured at class-field-initializer time, so `this`
+                // is the raw record. fetchStoreData writes declared attr fields
+                // (fetchParams, fetchSilent), so call it on the reactive record (_proxy)
+                // for those writes to reach the signals.
+                this._proxy.fetchStoreData(name, params).then(
                     (result) => {
                         r.status = "fetched";
                         promWithResolvers.resolve(result);
@@ -286,7 +288,7 @@ export class Store extends BaseStore {
         return r;
     }
 
-    _fetchStoreDataDebounced() {
+    _flushFetchStoreData() {
         const fetchParams = this.fetchParams;
         this._fetchStoreDataRpc(
             fetchParams.map(([name, params, dataRequest]) => {
@@ -445,7 +447,7 @@ export class Store extends BaseStore {
     setup() {
         super.setup();
         this._fetchStoreDataDebounced = debounce(
-            this._fetchStoreDataDebounced,
+            this._flushFetchStoreData,
             Store.FETCH_DATA_DEBOUNCE_DELAY
         );
     }

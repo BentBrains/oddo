@@ -258,14 +258,9 @@ export class Thread extends Record {
      *  @type {integer|undefined}
      */
     pid;
-    composerDisabled = fields.Attr(false, {
-        compute() {
-            return this.computeComposerDisabled();
-        },
-        onUpdate() {
-            this.composerDisabledonUpdate();
-        },
-    });
+    get composerDisabled() {
+        return false;
+    }
     pinnedMessages = fields.Many("mail.message", {
         inverse: "threadAsPinned",
         sort: (m1, m2) => {
@@ -390,10 +385,6 @@ export class Thread extends Record {
     get oldestPersistentMessage() {
         return this.messages.find((msg) => Number.isInteger(msg.id));
     }
-
-    computeComposerDisabled() {}
-
-    composerDisabledonUpdate() {}
 
     get isEmpty() {
         return this.messages.length === 0;

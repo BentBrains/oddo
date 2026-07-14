@@ -22,7 +22,9 @@ export class AttachmentPanel extends Component {
         this.attachmentUploadService = useService("mail.attachment_upload");
         useOnChange(
             () => [this.props.channel],
-            (channel) => channel.fetchMoreAttachments()
+            (channel) => {
+                channel.fetchMoreAttachments();
+            }
         );
         useVisible("load-older", (isVisible) => {
             if (isVisible) {

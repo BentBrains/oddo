@@ -13,9 +13,9 @@ const StorePatch = {
          **/
         this.init_unread_channel_ids = [];
     },
-    computeGlobalCounter() {
+    get globalCounter() {
         if (!this["discuss.channel"]) {
-            return super.computeGlobalCounter();
+            return super.globalCounter;
         }
         const loadedIds = new Set(Object.values(this["discuss.channel"].records).map((c) => c.id));
         const fromLoaded = Object.values(this["discuss.channel"].records).filter(
@@ -33,7 +33,7 @@ const StorePatch = {
             (acc, channel) => acc + channel.message_needaction_counter,
             0
         );
-        return super.computeGlobalCounter() + channelsContribution - channelsNeedactionCounter;
+        return super.globalCounter + channelsContribution - channelsNeedactionCounter;
     },
     /** @returns {import("models").DiscussChannel[]} */
     getSelfImportantChannels() {

@@ -17,10 +17,10 @@ const discussChannelPatch = {
         });
         this.shadowedBySelf = 0;
     },
-    _computeIsDisplayInSidebar() {
+    get isDisplayInSidebar() {
         return (
             (!this.self_member_id && this.livechat_status === "need_help") ||
-            super._computeIsDisplayInSidebar()
+            super.isDisplayInSidebar
         );
     },
     _computeDiscussAppCategory() {

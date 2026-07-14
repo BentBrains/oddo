@@ -27,6 +27,18 @@ export class DataResponse extends Record {
 
     /** @type {number} */
     id;
+    setup() {
+        super.setup();
+        this.onChange(
+            () => [this._resolve],
+            function onChangeResolve(_resolve) {
+                if (_resolve) {
+                    this._resultResolvers.resolve({ ...this });
+                    this.delete();
+                }
+            }
+        );
+    }
     /**
      * When set to true, this data request is resolved as soon as its RPC returns, even if there was
      * no actual data for this request inside it. This is useful for fetch request that only fills
@@ -39,15 +51,7 @@ export class DataResponse extends Record {
      *
      * @type {boolean}
      */
-    _resolve = fields.Attr(undefined, {
-        /** @this {import("models").DataResponse} */
-        onUpdate() {
-            if (this._resolve) {
-                this._resultResolvers.resolve({ ...this });
-                this.delete();
-            }
-        },
-    });
+    _resolve = undefined;
     /**
      * Promise that is resolved with the data when the data request is complete.
      * @type {PromiseWithResolvers<InstanceFields<DataResponse>>}

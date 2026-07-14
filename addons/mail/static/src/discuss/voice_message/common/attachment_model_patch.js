@@ -5,6 +5,7 @@ import { patch } from "@web/core/utils/patch";
 /** @type {import("models").Attachment} */
 const attachmentPatch = {
     setup() {
+        super.setup();
         this.voice_ids = fields.Many("discuss.voice.metadata");
     },
     get isViewable() {

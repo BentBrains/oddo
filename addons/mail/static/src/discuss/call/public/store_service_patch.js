@@ -5,7 +5,8 @@ import { patch } from "@web/core/utils/patch";
 
 /** @type {import("models").Store} */
 const StorePatch = {
-    _hasFullscreenUrlOnUpdate() {
+    /** @override */
+    hasFullscreenUrlOnUpdate(hasFullscreenUrl) {
         const channel = this.discuss?.thread?.channel;
         let base = browser.location.href;
         if (channel?.invitationLink) {

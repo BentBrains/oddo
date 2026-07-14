@@ -2,7 +2,7 @@ import { useChildSubEnv, useLayoutEffect, useRef } from "@web/owl2/utils";
 import { DateSection } from "@mail/core/common/date_section";
 import { Message } from "@mail/core/common/message";
 import { NotificationMessage } from "./notification_message";
-import { Record } from "@mail/model/export";
+import { onChange } from "@mail/utils/common/misc";
 import {
     useChildRefs,
     useMessageSelection,
@@ -64,7 +64,9 @@ export class Thread extends Component {
         this.messageRefs = useChildRefs();
         useOnChange(
             () => [this.messageRefs.size],
-            () => this.scrollToHighlighted()
+            () => {
+                this.scrollToHighlighted();
+            }
         );
         this.store = useService("mail.store");
         this.props = props({
@@ -359,20 +361,22 @@ export class Thread extends Component {
          * that the value quickly changes and then back again before there is
          * any mounting/patching, and the change would therefore be undetected.
          */
-        let stopOnChange = Record.onChange(this.props.thread, "isLoaded", () => {
-            if (!this.props.thread.isLoaded || !this.state.mountedAndLoaded) {
-                this.reset();
-            }
-        });
+        const observeIsLoaded = (thread) =>
+            onChange(
+                () => [thread.isLoaded],
+                (isLoaded) => {
+                    if (!isLoaded || !this.state.mountedAndLoaded) {
+                        this.reset();
+                    }
+                },
+                { initialRun: false }
+            );
+        let stopOnChange = observeIsLoaded(this.props.thread);
         useOnChange(
             () => [this.props.thread],
             (thread) => {
                 stopOnChange();
-                stopOnChange = Record.onChange(thread, "isLoaded", () => {
-                    if (!thread.isLoaded || !this.state.mountedAndLoaded) {
-                        this.reset();
-                    }
-                });
+                stopOnChange = observeIsLoaded(thread);
             },
             { initialRun: false }
         );

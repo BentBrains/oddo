@@ -1,5 +1,6 @@
-import { markRaw, toRaw } from "@odoo/owl";
-import { ATTR_SYM, MANY_SYM, ONE_SYM } from "./misc";
+import { ATTR_SYM, MANY_SYM, ONE_SYM, untrackFunctions } from "./misc";
+
+import { markRaw } from "@odoo/owl";
 
 export class ModelInternal {
     /** @type {Map<string, boolean>} */
@@ -18,14 +19,20 @@ export class ModelInternal {
     fieldsCompute = new Map();
     /** @type {Map<string, boolean>} */
     fieldsEager = new Map();
+    /**
+     * Plain `get foo()` accessors on the model prototype, auto-memoized as
+     * per-record owl `computed()` on read (@see makeStore getter scan). Maps the
+     * getter name to its raw getter function.
+     *
+     * @type {Map<string, () => any>}
+     */
+    fieldsGetter = new Map();
     /** @type {Map<string, string>} */
     fieldsInverse = new Map();
     /** @type {Map<string, () => void>} */
     fieldsOnAdd = new Map();
     /** @type {Map<string, () => void>} */
     fieldsOnDelete = new Map();
-    /** @type {Map<string, Array<() => void>>} */
-    fieldsOnUpdate = new Map();
     /** @type {Map<string, () => number>} */
     fieldsSort = new Map();
     /** @type {Map<string, string>} */
@@ -53,6 +60,7 @@ export class ModelInternal {
 
     constructor() {
         markRaw(this);
+        untrackFunctions(this, ["prepareField"]);
     }
 
     prepareField(fieldName, data) {
@@ -69,43 +77,12 @@ export class ModelInternal {
         if (data.localStorage) {
             if (data.compute) {
                 throw new Error(
-                    `The field "${fieldName}" cannot have "localStorage" and "compute" at the same time. "localStorage" is implicitly a computed field`
+                    `The field "${fieldName}" cannot have "localStorage" and "compute" at the same time. "localStorage" is fully managed by the model system`
                 );
             }
+            // Restore happens at record creation (@see RecordInternal.prepareField)
+            // and persistence on write (@see StoreInternal.updateFields).
             this.fieldsLocalStorage.add(fieldName);
-            this.fieldsCompute.set(
-                fieldName,
-                /** @this {import("./record").Record}*/
-                function fieldLocalStorageCompute() {
-                    const record = toRaw(this)._raw;
-                    const lse = record._.fieldsLocalStorage.get(fieldName);
-                    const value = lse.get();
-                    if (value === undefined) {
-                        if (!this._rawStore._.isUpdatingFromStorageEvent) {
-                            lse.remove();
-                        }
-                        return this[fieldName];
-                    }
-                    return value;
-                }
-            );
-
-            this.registerOnUpdate(
-                fieldName,
-                /** @this {import("./record").Record}*/
-                function fieldLocalStorageOnChange(value) {
-                    const record = toRaw(this)._raw;
-                    if (this._rawStore._.isUpdatingFromStorageEvent) {
-                        return;
-                    }
-                    const lse = record._.fieldsLocalStorage.get(fieldName);
-                    if (value === record._.fieldsDefault.get(fieldName)) {
-                        lse.remove();
-                    } else {
-                        lse.set(value);
-                    }
-                }
-            );
         }
         for (const key in data) {
             const value = data[key];
@@ -148,23 +125,11 @@ export class ModelInternal {
                     this.fieldsOnDelete.set(fieldName, value);
                     break;
                 }
-                case "onUpdate": {
-                    this.registerOnUpdate(fieldName, value);
-                    break;
-                }
                 case "type": {
                     this.fieldsType.set(fieldName, value);
                     break;
                 }
             }
         }
-    }
-    registerOnUpdate(fieldName, onUpdate) {
-        let onUpdateList = this.fieldsOnUpdate.get(fieldName);
-        if (!onUpdateList) {
-            onUpdateList = [];
-            this.fieldsOnUpdate.set(fieldName, onUpdateList);
-        }
-        onUpdateList.push(onUpdate);
     }
 }

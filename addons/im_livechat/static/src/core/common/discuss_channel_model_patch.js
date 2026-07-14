@@ -12,14 +12,17 @@ const discussChannelPatch = {
     setup() {
         super.setup(...arguments);
         this.chatbot = fields.One("Chatbot", { inverse: "channel_id" });
-        this.chatbot_current_step_id = fields.One("chatbot.script.step", {
-            onUpdate() {
-                if (this.chatbot && !this.chatbot_current_step_id) {
+        this.chatbot_current_step_id = fields.One("chatbot.script.step");
+        this.onChange(
+            () => [this.chatbot_current_step_id],
+            function onChangeChatbotCurrentStepId(chatbot_current_step_id) {
+                if (this.chatbot && !chatbot_current_step_id) {
                     this.chatbotTriggerFailedError = null;
                     this.chatbot.stop();
                 }
             },
-        });
+            { initialRun: false }
+        );
         this.country_id = fields.One("res.country");
         this.livechat_agent_history_ids = fields.Many("im_livechat.channel.member.history", {
             inverse: "channelAsAgentHistory",
@@ -46,9 +49,11 @@ const discussChannelPatch = {
             },
         });
         /** @type {"in_progress"|"need_help"|undefined} */
-        this.livechat_status = fields.Attr(undefined, {
-            onUpdate() {
-                if (this.livechat_status === "need_help") {
+        this.livechat_status = undefined;
+        this.onChange(
+            () => [this.livechat_status],
+            function onChangeLivechatStatus(livechat_status) {
+                if (livechat_status === "need_help") {
                     this.wasLookingForHelp = true;
                     this.unpinOnThreadSwitch = false;
                     return;
@@ -60,21 +65,19 @@ const discussChannelPatch = {
                     // unpinned on the next thread switch to avoid bloating the sidebar.
                     this.unpinOnThreadSwitch = this.eq(this.store.discuss?.thread?.channel);
                 }
-            },
-        });
+            }
+        );
         this.unpinOnThreadSwitch = false;
         this.livechat_end_dt = fields.Datetime();
         this.livechat_operator_id = fields.One("res.partner");
         this.livechat_note = fields.Html();
-        /** @type {string|undefined} */
-        this.livechatNoteText = fields.Attr(undefined, {
-            compute() {
-                if (this.livechat_note !== undefined) {
-                    return convertBrToLineBreak(this.livechat_note || "");
-                }
-                return this.livechatNoteText;
-            },
-        });
+        /**
+         * Local note text (bound to the note textarea); refreshed from the
+         * server value whenever `livechat_note` changes.
+         *
+         * @type {string|undefined}
+         */
+        this.livechatNoteText = undefined;
         this.livechatVisitorMember = fields.One("discuss.channel.member", {
             compute() {
                 if (this.channel_type !== "livechat") {
@@ -87,6 +90,14 @@ const discussChannelPatch = {
         });
         /** @type {import("@web/core/network/rpc").RPCError|import("@web/core/network/rpc").ConnectionLostError|import("@web/core/network/rpc").ConnectionAbortedError|undefined} */
         this.chatbotTriggerFailedError;
+        this.onChange(
+            () => [this.livechat_note],
+            function onChangeLivechatNote(livechat_note) {
+                if (livechat_note !== undefined) {
+                    this.livechatNoteText = convertBrToLineBreak(livechat_note || "");
+                }
+            }
+        );
     },
     get allowDescriptionTypes() {
         return [...super.allowDescriptionTypes, "livechat"];
@@ -101,11 +112,11 @@ const discussChannelPatch = {
         return [...super.allowedToLeaveChannelTypes, "livechat"];
     },
     /** @override */
-    _computeCanHide() {
+    get canHide() {
         if (this.channel_type === "livechat") {
             return this.isLocallyPinned && !this.self_member_id;
         }
-        return super._computeCanHide(...arguments);
+        return super.canHide;
     },
     get displayName() {
         if (this.channel_type !== "livechat") {

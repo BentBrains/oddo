@@ -35,7 +35,9 @@ export class DiscussClientAction extends Component {
         this.store = useService("mail.store");
         useOnChange(
             () => [this.action()],
-            (action) => this.restoreDiscussThread(action)
+            (action) => {
+                this.restoreDiscussThread(action);
+            }
         );
         onMounted(() => (this.store.discuss.isActive = true));
         onWillUnmount(() => (this.store.discuss.isActive = false));

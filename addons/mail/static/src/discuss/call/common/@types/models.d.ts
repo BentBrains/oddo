@@ -27,7 +27,6 @@ declare module "models" {
         updateCallFocusStack: (session: RtcSession) => void;
         useCameraByDefault: null;
         videoCount: number;
-        videoCountNotSelf: number;
         visibleCards: import("@mail/discuss/call/common/call").CardData[];
     }
     export interface MailGuest {
@@ -40,8 +39,8 @@ declare module "models" {
         getVolume: (rtcSession: RtcSession) => number;
     }
     export interface Store {
-        _hasFullscreenUrl: boolean;
-        _hasFullscreenUrlOnUpdate: () => void;
+        hasFullscreenUrl: boolean;
+        hasFullscreenUrlOnUpdate: (hasFullscreenUrl: boolean) => void;
         allActiveRtcSessions: RtcSession[];
         "discuss.channel.rtc.session": StaticMailRecord<RtcSession, typeof RtcSessionClass>;
         fullscreenChannel: DiscussChannel;

@@ -3,11 +3,11 @@ import {
     computed,
     onMounted,
     onPatched,
+    onWillDestroy,
     onWillUnmount,
     props,
     proxy,
     t,
-    untrack,
     useEffect,
     xml,
 } from "@odoo/owl";
@@ -17,6 +17,7 @@ import { Reactive } from "@web/core/utils/reactive";
 
 import { CallPermissionDeniedDialog } from "@mail/discuss/call/common/call_permission_denied_dialog";
 import { monitorAudio } from "@mail/utils/common/media_monitoring";
+import { makeChangeRunner } from "@mail/utils/common/misc";
 import { browser } from "@web/core/browser/browser";
 import { OVERLAY_SYMBOL } from "@web/core/overlay/overlay_container";
 import { makeDraggableHook } from "@web/core/utils/draggable_hook_builder_owl";
@@ -998,20 +999,24 @@ export function useForwardRefsToParent(propName, getRefIdFn, ref) {
 }
 
 /**
+ * Component flavour of `onChange` (@see makeChangeRunner in misc): same
+ * dependency-value memo, cleanup support and `initialRun` option, but driven
+ * by `useEffect` (first run after mount) and auto-disposed with the
+ * component.
+ *
  * @template {readonly any[]} [T=any[]]
- * @param {(...deps: T) => void} callback
+ * @param {() => T} dependencies
+ * @param {(...deps: T) => (() => void)|void} callback
  * @param {Object} [options]
- * @param {boolean} [options.initialRun=true] determine if the hook should skip the first run
+ * @param {boolean} [options.initialRun=true] pass false to skip the first run (only actual
+ *  changes fire)
  */
-export function useOnChange(dependencies, callback, { initialRun } = { initialRun: true }) {
-    let firstRun = true;
-    useEffect(() => {
-        const dep = dependencies();
-        if (initialRun || !firstRun) {
-            untrack(() => callback(...dep));
-        }
-        firstRun = false;
+export function useOnChange(dependencies, callback, options) {
+    const runner = makeChangeRunner(callback, options);
+    useEffect(function runUseOnChange() {
+        runner.run(dependencies() ?? []);
     });
+    onWillDestroy(() => runner.dispose());
 }
 
 /**

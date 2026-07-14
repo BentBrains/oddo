@@ -34,26 +34,18 @@ const discussChannelPatch = {
             },
             inverse: "activeVisitorLivechats",
         });
-        this._toggleChatbot = fields.Attr(false, {
-            compute() {
-                return Boolean(
-                    this.channel?.chatbot &&
-                        !this.channel.chatbot.completed &&
-                        !this.channel.livechat_end_dt
-                );
-            },
-            onUpdate() {
-                const shouldToggle = this._toggleChatbot;
+        this.onChange(
+            () => [Boolean(this.chatbot && !this.chatbot.completed && !this.livechat_end_dt)],
+            function onChangeChatbot(shouldStart) {
                 this.isLoadedPromise.then(() => {
-                    if (shouldToggle) {
-                        this.channel.chatbot.start();
+                    if (shouldStart) {
+                        this.chatbot.start();
                     } else {
-                        this.channel?.chatbot?.stop();
+                        this.chatbot?.stop();
                     }
                 });
-            },
-            eager: true,
-        });
+            }
+        );
     },
     get avatarUrl() {
         if (this.channel_type !== "livechat") {
@@ -96,7 +88,7 @@ const discussChannelPatch = {
         return (
             super.composerHidden ||
             this.livechat_end_dt ||
-            (this.channel?.chatbot?.completed && !this.channel.livechat_agent_history_ids.length)
+            (this.chatbot?.completed && !this.livechat_agent_history_ids.length)
         );
     },
 };

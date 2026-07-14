@@ -14,11 +14,9 @@ export class ChatbotStep extends Record {
     });
     selectedAnswer = fields.One("chatbot.script.answer");
     rawAnswer = fields.Html("");
-    step_type = fields.Attr("", {
-        compute() {
-            return this.scriptStep?.step_type;
-        },
-    });
+    get step_type() {
+        return this.scriptStep?.step_type;
+    }
     isLast = false;
 
     get expectAnswer() {

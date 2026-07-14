@@ -35,16 +35,14 @@ const discussChannelPatch = {
                 return this._computeDiscussAppCategory();
             },
         });
-        this.isDisplayInSidebar = fields.Attr(false, {
-            compute() {
-                return this._computeIsDisplayInSidebar();
+        this.isLocallyPinned = false;
+        this.onChange(
+            () => [this.isLocallyPinned, this.self_member_id?.is_pinned],
+            ([isLocallyPinned, is_pinned]) => {
+                this.onPinStateUpdated(isLocallyPinned, is_pinned);
             },
-        });
-        this.isLocallyPinned = fields.Attr(false, {
-            onUpdate() {
-                this.onPinStateUpdated();
-            },
-        });
+            { initialRun: false }
+        );
         this.lastSubChannelLoaded = fields.One("discuss.channel");
         this.loadSubChannelsDone = false;
         this.subChannelsInSidebar = fields.Many("discuss.channel", {
@@ -53,8 +51,8 @@ const discussChannelPatch = {
             },
         });
     },
-    _computeCanHide() {
-        return Boolean(super._computeCanHide() || this?.isLocallyPinned);
+    get canHide() {
+        return Boolean(super.canHide || this.isLocallyPinned);
     },
     _computeDiscussAppCategory() {
         if (["group", "chat"].includes(this.channel_type)) {
@@ -64,7 +62,7 @@ const discussChannelPatch = {
             return this.store.discuss.channelCategory;
         }
     },
-    _computeIsDisplayInSidebar() {
+    get isDisplayInSidebar() {
         return (
             this.discussAppAsThread ||
             this.self_member_id?.is_pinned ||
@@ -186,15 +184,18 @@ const discussChannelPatch = {
             this.store.env.services["mail.out_of_focus"].notify(message, this.thread);
         }
     },
-    onPinStateUpdated() {
-        super.onPinStateUpdated();
-        if (this.self_member_id?.is_pinned) {
+    /**
+     * @param {boolean} isLocallyPinned
+     * @param {boolean} is_pinned
+     */
+    onPinStateUpdated(isLocallyPinned, is_pinned) {
+        if (is_pinned) {
             this.isLocallyPinned = false;
         }
-        if (!this.self_member_id?.is_pinned && !this.isLocallyPinned) {
+        if (!is_pinned && !isLocallyPinned) {
             this.sub_channel_ids.forEach((c) => (c.isLocallyPinned = false));
         }
-        if (!this.self_member_id?.is_pinned && !this.isLocallyPinned && this.discussAppAsThread) {
+        if (!is_pinned && !isLocallyPinned && this.discussAppAsThread) {
             if (this.store.discuss.isActive) {
                 const newChannel =
                     this.store.discuss.channelCategory.channels.find(

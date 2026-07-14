@@ -1,5 +1,7 @@
 import { fields, Record } from "@mail/model/export";
 
+import { immediateEffect, untrack } from "@odoo/owl";
+
 /**
  * @typedef {object} ServerSessionInfo
  * @property {boolean} [is_camera_on]
@@ -46,16 +48,40 @@ export class RtcSession extends Record {
             promiseWithResolvers.resolve();
             this.awaitedRecords.delete(id);
         }, 120_000);
-        promiseWithResolvers.promise.then(() => clearTimeout(timeout));
+        // resolve when the record shows up in the reactive records map
+        const localId = this.localId(id);
+        const stop = immediateEffect(() => {
+            const record = this.records[localId];
+            if (record) {
+                untrack(() => {
+                    promiseWithResolvers.resolve(record);
+                    this.awaitedRecords.delete(id);
+                });
+            }
+        });
+        promiseWithResolvers.promise.then(() => {
+            clearTimeout(timeout);
+            stop();
+        });
         return promiseWithResolvers.promise;
     }
 
-    /** @returns {import("models").RtcSession} */
-    static new() {
-        const record = super.new(...arguments);
-        this.awaitedRecords.get(record.id)?.resolve(record);
-        this.awaitedRecords.delete(record.id);
-        return record;
+    setup() {
+        super.setup();
+        this.onChange(
+            function isVideoStreamingDeps() {
+                return [this.isVideoStreaming];
+            },
+            function onIsVideoStreamingChanged(isVideoStreaming) {
+                if (
+                    isVideoStreaming &&
+                    this.channel?.channel_type === "chat" &&
+                    this.store.rtc.selfSession?.in(this.channel.rtc_session_ids)
+                ) {
+                    this.channel.focusAvailableVideo();
+                }
+            }
+        );
     }
 
     delete() {
@@ -129,41 +155,24 @@ export class RtcSession extends Record {
             this.channel?.updateCallFocusStack(this);
         },
     });
-    isActuallyTalking = fields.Attr(false, {
-        /** @this {import("models").RtcSession} */
-        compute() {
-            return this.isTalking && !this.isMute;
-        },
-    });
-    isVideoStreaming = fields.Attr(false, {
-        /** @this {import("models").RtcSession} */
-        compute() {
-            return this.is_screen_sharing_on || this.is_camera_on;
-        },
-        /** @this {import("models").RtcSession} */
-        onUpdate() {
-            if (
-                this.isVideoStreaming &&
-                this.channel?.channel_type === "chat" &&
-                this.store.rtc.selfSession?.in(this.channel.rtc_session_ids)
-            ) {
-                this.channel.focusAvailableVideo();
-            }
-        },
-    });
-    shortStatus = fields.Attr(undefined, {
-        compute() {
-            if (this.is_screen_sharing_on) {
-                return "live";
-            }
-            if (this.is_deaf) {
-                return "deafen";
-            }
-            if (this.isMute) {
-                return "mute";
-            }
-        },
-    });
+    get isActuallyTalking() {
+        return this.isTalking && !this.isMute;
+    }
+    get isVideoStreaming() {
+        return this.is_screen_sharing_on || this.is_camera_on;
+    }
+    get shortStatus() {
+        if (this.is_screen_sharing_on) {
+            return "live";
+        }
+        if (this.is_deaf) {
+            return "deafen";
+        }
+        if (this.isMute) {
+            return "mute";
+        }
+        return undefined;
+    }
     talkingTime = 0;
     localVolume;
     /** @type {RTCPeerConnection} */

@@ -6,8 +6,8 @@ import { patch } from "@web/core/utils/patch";
 
 /**
  * Shareable meeting link currently mirrored in the address bar, or `undefined` when not in the
- * full-screen meeting view. Kept in sync from the `_shareUrl` field below (which gates on the
- * full-screen state) and read back by the router patch below.
+ * full-screen meeting view. Kept in sync by the change observer in the store patch below and
+ * read back by the router patch below.
  * @type {string|undefined}
  */
 let callShareUrl;
@@ -37,65 +37,66 @@ const StorePatch = {
                 return {};
             },
         });
-        this.ringingChannels = fields.Many("discuss.channel", {
-            /** @this {import("models").Store} */
-            onUpdate() {
-                if (this.ringingChannels.length > 0) {
+        this.ringingChannels = fields.Many("discuss.channel");
+        this.onChange(
+            () => [this.ringingChannels.length > 0],
+            function onChangeRingingChannels(shouldPlay) {
+                if (shouldPlay) {
                     this.env.services["mail.sound_effects"].play("call-invitation", {
                         loop: true,
                     });
-                } else {
-                    this.env.services["mail.sound_effects"].stop("call-invitation");
+                    return () => this.env.services["mail.sound_effects"].stop("call-invitation");
                 }
-            },
-        });
+            }
+        );
         this.allActiveRtcSessions = fields.Many("discuss.channel.rtc.session");
         this.nextTalkingTime = 1;
         this.fullscreenChannel = fields.One("discuss.channel");
-        this._hasFullscreenUrl = fields.Attr(false, {
-            compute() {
-                return this.discuss?.thread?.channel?.eq(this.fullscreenChannel);
-            },
-            onUpdate() {
+        this.meetingViewOpened = false;
+        this.onChange(
+            () => [this.hasFullscreenUrl],
+            function onHasFullscreenUrlChanged(hasFullscreenUrl) {
                 if (!this.discuss?.hasRestoredThread) {
                     return;
                 }
-                this._hasFullscreenUrlOnUpdate();
-            },
-            eager: true,
-        });
+                this.hasFullscreenUrlOnUpdate(hasFullscreenUrl);
+            }
+        );
         /**
-         * Shareable link of the full-screen call, mirrored in the address bar while its meeting
-         * view is open (and `undefined` otherwise). Depending on both the call and the full-screen
-         * state, this recomputes whenever either changes — including when the invitation link
-         * resolves (channel uuid loads) — so the address bar stays in sync no matter the order in
-         * which they settle as a meeting starts. The patched {@link router.stateToUrl} renders the
-         * mirrored value; the push here recomputes the address bar.
+         * Shareable link of the full-screen call, mirrored in the address bar while its
+         * meeting view is open (and `undefined` otherwise). Depending on both the call and
+         * the full-screen state, this recomputes whenever either changes (including when
+         * the invitation link resolves, i.e. channel uuid loads), so the address bar stays
+         * in sync no matter the order in which they settle as a meeting starts. The patched
+         * {@link router.stateToUrl} renders the mirrored value; the push below recomputes
+         * the address bar.
          *
-         * Only for logged-in users: on the public meeting page the address bar already holds the
-         * invitation link, and rewriting it through the web-client router (which has no action
-         * state there) would clobber that link and lock the guest out on reload.
+         * Only for logged-in users: on the public meeting page the address bar already
+         * holds the invitation link, and rewriting it through the web-client router (which
+         * has no action state there) would clobber that link and lock the guest out on
+         * reload.
          */
-        this._shareUrl = fields.Attr(undefined, {
-            compute() {
-                if (!this.self_user) {
-                    return undefined;
-                }
-                return this.rtc.isFullscreen ? this.rtc.localChannel?.invitationLink : undefined;
-            },
-            onUpdate() {
-                callShareUrl = this._shareUrl;
-                router.replaceState({ fullscreen: this._hasFullscreenUrl ? true : undefined });
-            },
-            eager: true,
-        });
-        this.meetingViewOpened = false;
+        this.onChange(
+            () => [
+                this.self_user && this.rtc?.isFullscreen
+                    ? this.rtc.localChannel?.invitationLink
+                    : undefined,
+            ],
+            function mirrorShareUrlInAddressBar(shareUrl) {
+                callShareUrl = shareUrl;
+                router.replaceState({ fullscreen: this.hasFullscreenUrl ? true : undefined });
+            }
+        );
     },
-    _hasFullscreenUrlOnUpdate() {
+    get hasFullscreenUrl() {
+        return this.discuss?.thread?.channel?.eq(this.fullscreenChannel);
+    },
+    /** @param {boolean} hasFullscreenUrl */
+    hasFullscreenUrlOnUpdate(hasFullscreenUrl) {
         if (callShareUrl) {
             return;
         }
-        router.pushState({ fullscreen: this._hasFullscreenUrl ? true : undefined });
+        router.pushState({ fullscreen: hasFullscreenUrl ? true : undefined });
     },
     initialize() {
         super.initialize(...arguments);

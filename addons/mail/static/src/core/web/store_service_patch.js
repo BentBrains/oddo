@@ -35,17 +35,16 @@ const StorePatch = {
                 return getSortId(g1) - getSortId(g2);
             },
         });
-        this.globalCounter = fields.Attr(0, {
-            compute() {
-                return this.computeGlobalCounter();
+        this.onChange(
+            function globalCounterDeps() {
+                return [this.globalCounter];
             },
-            onUpdate() {
+            function onGlobalCounterChanged() {
                 this.updateAppBadge();
-            },
-            eager: true,
-        });
+            }
+        );
     },
-    computeGlobalCounter() {
+    get globalCounter() {
         return this.inbox?.counter ?? 0;
     },
     initialize() {

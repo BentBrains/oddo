@@ -1,4 +1,4 @@
-import { effect, immediateEffect, plugin, proxy, untrack, useEffect, useScope } from "@odoo/owl";
+import { immediateEffect, plugin, untrack, useEffect, useScope } from "@odoo/owl";
 
 import { AssetsLoadingError, getBundle } from "@web/core/assets";
 import { memoize } from "@web/core/utils/functions";
@@ -91,47 +91,86 @@ export function isDragSourceExternalFile(dataTransfer) {
 }
 
 /**
- * @param {Object} target
- * @param {string|string[]} key
- * @param {Function} callback
+ * Shared runner behind `onChange`/`useOnChange`: compares the dependency
+ * values (same values = no callback), calls the callback untracked with
+ * them, and manages the cleanup it may return (invoked before the next
+ * callback and on dispose).
+ *
+ * @template {any[]} T
+ * @param {(...deps: T) => (() => void)|void} callback
+ * @param {Object} [options]
+ * @param {boolean} [options.initialRun=true] pass false to skip the first
+ *  run (only actual changes fire)
+ * @returns {{ run: (deps: T) => void, dispose: () => void }}
+ */
+export function makeChangeRunner(callback, { initialRun = true } = {}) {
+    let firstRun = true;
+    let lastDeps;
+    let cleanup;
+    return {
+        run(deps) {
+            const changed =
+                !lastDeps ||
+                deps.length !== lastDeps.length ||
+                deps.some((dep, i) => dep !== lastDeps[i]);
+            const shouldRun = (initialRun || !firstRun) && changed;
+            firstRun = false;
+            lastDeps = deps;
+            if (!shouldRun) {
+                return;
+            }
+            untrack(() => {
+                cleanup?.();
+                const result = callback(...deps);
+                if (typeof result === "function") {
+                    cleanup = result;
+                } else {
+                    cleanup = undefined;
+                    if (result !== undefined) {
+                        console.warn(
+                            "onChange callback returned a non-function value: only a cleanup function may be returned (async callbacks are not supported)"
+                        );
+                    }
+                }
+            });
+        },
+        dispose() {
+            untrack(() => cleanup?.());
+            cleanup = undefined;
+        },
+    };
+}
+
+/**
+ * Calls `callback` with the returned dependencies whenever one of them
+ * changes. Tracking is exactly what `dependencies` reads while it runs (the
+ * immediate effect default): read `.length`/iterate in it if list content
+ * matters. The dependency VALUES act as a memo: a re-evaluation yielding the
+ * same values does not call the callback, so reads that feed the deps can
+ * change freely as long as the final values are stable. The callback may
+ * return a cleanup function, invoked before the next callback and on
+ * dispose. Same API as `useOnChange`, but runs outside of any component and
+ * returns its dispose function.
+ *
+ * @template {any[]} T
+ * @param {() => T} dependencies
+ * @param {(...deps: T) => (() => void)|void} callback
+ * @param {Object} [options]
+ * @param {boolean} [options.initialRun=true] pass false to skip the first
+ *  run (only actual changes fire)
  * @returns {Function} dispose function
  */
-export function onChange(target, key, callback) {
-    let targetProxy;
-    function _observe() {
-        // access targetProxy[key] only once to avoid triggering reactive get() many times
-        const val = targetProxy[key];
-        if (typeof val === "object" && val !== null) {
-            void Object.keys(val);
-        }
-        if (Array.isArray(val)) {
-            void val.length;
-            void val.forEach((i) => i);
-        }
-    }
-    if (Array.isArray(key)) {
-        /** @type {Function[]} */
-        const arrayDisposeFns = [];
-        for (const k of key) {
-            arrayDisposeFns.push(onChange(target, k, callback));
-        }
-        return () => {
-            arrayDisposeFns.forEach((f) => f());
-            arrayDisposeFns.length = 0;
-        };
-    }
-    let running = false;
-    targetProxy = proxy(target);
+export function onChange(dependencies, callback, options) {
+    const runner = makeChangeRunner(callback, options);
     const disposeFn = untrack(() =>
-        immediateEffect(() => {
-            _observe();
-            if (running) {
-                untrack(() => callback());
-            }
+        immediateEffect(function runOnChange() {
+            runner.run(dependencies() ?? []);
         })
     );
-    running = true;
-    return disposeFn;
+    return () => {
+        disposeFn();
+        runner.dispose();
+    };
 }
 
 /**
@@ -280,22 +319,6 @@ export function useDynamicInterval(fn) {
         tick();
         return () => clearTimeout(timer);
     });
-}
-
-/**
- * @param {() => void} effectFn
- * @returns {() => void} A function to dispose the effect then invoke last returned cleanup function
- */
-export function effectWithCleanup(effectFn) {
-    let cleanup;
-    const disposeFn = effect(() => {
-        untrack(() => cleanup?.());
-        cleanup = effectFn();
-    });
-    return () => {
-        disposeFn();
-        untrack(() => cleanup?.());
-    };
 }
 
 /**

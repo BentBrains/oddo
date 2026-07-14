@@ -9,15 +9,34 @@ import { imageUrl, url } from "@web/core/utils/urls";
 
 export class Attachment extends FileModelMixin(Record) {
     static _name = "ir.attachment";
-    static new() {
-        /** @type {import("models").Attachment} */
-        const attachment = super.new(...arguments);
-        attachment.registerRecordOnChange(attachment, ["extension", "name"], () => {
-            if (!attachment.extension && attachment.name) {
-                attachment.extension = attachment.name.split(".").pop();
+
+    setup() {
+        super.setup();
+        this.onChange(
+            () => [this.extension, this.name],
+            function onChangeName(extension, name) {
+                if (!extension && name) {
+                    this.extension = name.split(".").pop();
+                }
             }
-        });
-        return attachment;
+        );
+        this.onChange(
+            () => [
+                Boolean(
+                    (this.isPdf || this.isVideo) &&
+                        this.has_thumbnail === false &&
+                        (this.ownership_token ||
+                            // If related to a record, must have write access to it
+                            ((!this.thread || this.thread.hasWriteAccess) &&
+                                this.store.self_user?.share === false))
+                ),
+            ],
+            function onChangeShouldSetThumbnail(shouldSetThumbnail) {
+                if (shouldSetThumbnail) {
+                    this.setThumbnail();
+                }
+            }
+        );
     }
 
     composer = fields.One("Composer", { inverse: "attachments" });
@@ -31,20 +50,8 @@ export class Attachment extends FileModelMixin(Record) {
     /** @type {string} */
     ownership_token;
     create_date = fields.Datetime();
-    has_thumbnail = fields.Attr(undefined, {
-        onUpdate() {
-            if (
-                (this.isPdf || this.isVideo) &&
-                !this.has_thumbnail &&
-                (this.ownership_token ||
-                    // If related to a record, must have write access to it
-                    ((!this.thread || this.thread.hasWriteAccess) &&
-                        this.store.self_user?.share === false))
-            ) {
-                this.setThumbnail();
-            }
-        },
-    });
+    /** @type {boolean} */
+    has_thumbnail = undefined;
     get thumbnailUrl() {
         const params = assignDefined(
             {},

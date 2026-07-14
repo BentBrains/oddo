@@ -15,7 +15,7 @@ patch(Store.prototype, {
             /** @this {import("models").Store} */
             compute() {
                 /** @type {import("models").Thread[]} */
-                const searchTerm = normalize(this.discuss.searchTerm);
+                const searchTerm = normalize(this.discuss?.searchTerm);
                 let threads = Object.values(this["mail.thread"].records).filter(
                     (thread) =>
                         (thread.channel?.self_member_id?.is_pinned ||
@@ -23,7 +23,7 @@ patch(Store.prototype, {
                                 thread.model !== "mail.box")) &&
                         normalize(thread.channel?.displayName || "").includes(searchTerm)
                 );
-                const tab = this.discuss.activeTab;
+                const tab = this.discuss?.activeTab;
                 if (tab === "inbox") {
                     threads = threads.filter((thread) =>
                         this.tabToThreadType("mailbox").includes(thread.channel?.channel_type)

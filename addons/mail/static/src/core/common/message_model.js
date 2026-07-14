@@ -13,6 +13,7 @@ import {
 
 import { browser } from "@web/core/browser/browser";
 import { router } from "@web/core/browser/router";
+import { deserializeDateTime } from "@web/core/l10n/dates";
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { user } from "@web/core/user";
@@ -27,12 +28,29 @@ const { DateTime } = luxon;
 export class Message extends Record {
     static _name = "mail.message";
 
+    setup() {
+        super.setup();
+        this.onChange(
+            () => [this.is_bookmarked, this.store.bookmarkBox],
+            function onChangeIsBookmarked(is_bookmarked, bookmarkBox) {
+                if (is_bookmarked === undefined || !bookmarkBox) {
+                    return;
+                }
+                if (is_bookmarked) {
+                    bookmarkBox.messages.add(this);
+                } else {
+                    bookmarkBox.messages.delete(this);
+                }
+            }
+        );
+    }
+
     /** @param {Object} data */
     update(data) {
         super.update(data);
         if (this.isNotification && !this.notificationType) {
-            const htmlBody = createDocumentFragmentFromContent(this.body);
-            this.notificationType = htmlBody.querySelector(".o_mail_notification")?.dataset.oeType;
+            this.notificationType =
+                this.bodyFragment.querySelector(".o_mail_notification")?.dataset.oeType;
         }
     }
 
@@ -43,70 +61,59 @@ export class Message extends Record {
         return this.author_id || this.author_guest_id;
     }
     body = fields.Html("");
+    /**
+     * Returns a DocumentFragment representing the HTML content of the message body.
+     * All callers share the same fragment (memoized computed) so it should not be modified.
+     */
+    get bodyFragment() {
+        return createDocumentFragmentFromContent(this.body);
+    }
     call_history_ids = fields.Many("discuss.call.history");
-    richBody = fields.Html("", {
-        compute() {
-            emojiLoader.load();
-            return decorateEmojis(this.body) ?? "";
-        },
-    });
-    richTranslationValue = fields.Html("", {
-        compute() {
-            emojiLoader.load();
-            return decorateEmojis(this.translationValue) ?? "";
-        },
-    });
+    get richBody() {
+        emojiLoader.load();
+        return decorateEmojis(this.body) ?? "";
+    }
+    get richTranslationValue() {
+        emojiLoader.load();
+        return decorateEmojis(this.translationValue) ?? "";
+    }
     composer = fields.One("Composer", { inverse: "message", onDelete: (r) => r?.delete() });
     composerAsReplyToMessage = fields.One("Composer", { inverse: "replyToMessage" });
     date = fields.Datetime();
     /** @type {string} */
     default_subject;
     /** @type {boolean} */
-    edited = fields.Attr(false, {
-        compute() {
-            return Boolean(
-                // ".o-mail-Message-edited" is the class added by the mail.thread in _message_update_content
-                // when the message is edited
-                createDocumentFragmentFromContent(this.body).querySelector(".o-mail-Message-edited")
-            );
-        },
-    });
-    editedDate = fields.Datetime({
-        compute() {
-            return createDocumentFragmentFromContent(this.body).querySelector(
-                ".o-mail-Message-edited"
-            )?.dataset.oDatetime;
-        },
-    });
+    get edited() {
+        return Boolean(
+            // ".o-mail-Message-edited" is the class added by the mail.thread in _message_update_content
+            // when the message is edited
+            this.bodyFragment.querySelector(".o-mail-Message-edited")
+        );
+    }
+    get editedDate() {
+        const editedDate =
+            this.bodyFragment.querySelector(".o-mail-Message-edited")?.dataset.oDatetime;
+        return editedDate ? deserializeDateTime(editedDate) : undefined;
+    }
     /** attachments not already clearly visible in the body, unlike inlined images */
-    extra_body_attachment_ids = fields.Attr("ir.attachment", {
-        compute() {
-            const parsedBody = createDocumentFragmentFromContent(this.body);
-            const inlinedImageAttachmentIds = [
-                ...parsedBody.querySelectorAll("img[data-attachment-id]"),
-            ].map((img) => parseInt(img.dataset.attachmentId));
+    get extra_body_attachment_ids() {
+        const parsedBody = this.bodyFragment;
+        const inlinedImageAttachmentIds = [
+            ...parsedBody.querySelectorAll("img[data-attachment-id]"),
+        ].map((img) => parseInt(img.dataset.attachmentId));
 
-            return this.attachment_ids.filter((a) => !inlinedImageAttachmentIds.includes(a.id));
-        },
-    });
-    hasLink = fields.Attr(false, {
-        compute() {
-            if (this.isBodyEmpty) {
-                return false;
-            }
-            const div = createElementWithContent("div", this.body);
-            return Boolean(div.querySelector("a:not([data-oe-model])"));
-        },
-    });
-    hasMailNotificationSummary = fields.Attr(false, {
-        compute() {
-            return Boolean(
-                createDocumentFragmentFromContent(this.body).querySelector(
-                    '[summary="o_mail_notification"]'
-                )
-            );
-        },
-    });
+        return this.attachment_ids.filter((a) => !inlinedImageAttachmentIds.includes(a.id));
+    }
+    get hasLink() {
+        if (this.isBodyEmpty) {
+            return false;
+        }
+        const div = createElementWithContent("div", this.body);
+        return Boolean(div.querySelector("a:not([data-oe-model])"));
+    }
+    get hasMailNotificationSummary() {
+        return Boolean(this.bodyFragment.querySelector('[summary="o_mail_notification"]'));
+    }
     /** @type {number|string} */
     id;
     /** @type {Array[Array[string]]} */
@@ -120,19 +127,7 @@ export class Message extends Record {
         return this.store.mt_note?.eq(this.subtype_id);
     }
     /** @type {boolean} */
-    is_bookmarked = fields.Attr(undefined, {
-        onUpdate() {
-            const bookmarkBox = this.store.bookmarkBox;
-            if (this.is_bookmarked === undefined || !bookmarkBox) {
-                return;
-            }
-            if (this.is_bookmarked) {
-                bookmarkBox.messages.add(this);
-            } else {
-                bookmarkBox.messages.delete(this);
-            }
-        },
-    });
+    is_bookmarked;
     /** @type {boolean} */
     is_transient;
     message_link_preview_ids = fields.Many("mail.message.link.preview", { inverse: "message_id" });
@@ -188,17 +183,15 @@ export class Message extends Record {
         inverse: "pinnedMessages",
     });
     scheduledDatetime = fields.Datetime();
-    onlyEmojis = fields.Attr(false, {
-        compute() {
-            const bodyWithoutTags = createElementWithContent("div", this.body).textContent;
-            const withoutEmojis = bodyWithoutTags.replace(EMOJI_REGEX, "");
-            return (
-                bodyWithoutTags.length > 0 &&
-                bodyWithoutTags.match(EMOJI_REGEX) &&
-                withoutEmojis.trim().length === 0
-            );
-        },
-    });
+    get onlyEmojis() {
+        const bodyWithoutTags = createElementWithContent("div", this.body).textContent;
+        const withoutEmojis = bodyWithoutTags.replace(EMOJI_REGEX, "");
+        return (
+            bodyWithoutTags.length > 0 &&
+            bodyWithoutTags.match(EMOJI_REGEX) &&
+            withoutEmojis.trim().length === 0
+        );
+    }
     pinned_at = fields.Datetime();
     /** @type {string} */
     subject;
@@ -332,11 +325,9 @@ export class Message extends Record {
         return this.isSelfMentioned && Boolean(this.thread?.channel);
     }
 
-    isSelfAuthored = fields.Attr(false, {
-        compute() {
-            return Boolean(this.author?.eq(this.effectiveSelf));
-        },
-    });
+    get isSelfAuthored() {
+        return Boolean(this.author?.eq(this.effectiveSelf));
+    }
 
     isPending = false;
 
@@ -388,19 +379,7 @@ export class Message extends Record {
         return !this.isBodyEmpty || this.subject || this.edited;
     }
 
-    isEmpty = fields.Attr(false, {
-        /** @this {import("models").Message} */
-        compute() {
-            return this.computeIsEmpty();
-        },
-    });
-    isBodyEmpty = fields.Attr(undefined, {
-        compute() {
-            return !this.body || isEmptyBlock(createElementWithContent("div", this.body));
-        },
-    });
-
-    computeIsEmpty() {
+    get isEmpty() {
         return (
             this.isBodyEmpty &&
             this.attachment_ids.length === 0 &&
@@ -408,6 +387,9 @@ export class Message extends Record {
             !this.poll &&
             !this.subject
         );
+    }
+    get isBodyEmpty() {
+        return !this.body || isEmptyBlock(createElementWithContent("div", this.body));
     }
 
     /**
@@ -443,41 +425,38 @@ export class Message extends Record {
         return false;
     }
 
-    inlineBody = fields.Html("", {
-        /** @this {import("models").Message} */
-        compute() {
-            if (this.poll) {
-                let text = this.poll.poll_question;
-                if (this.ended_poll_ids.length) {
-                    text = this.poll.pollClosedText;
-                }
-                return markup`<i class="fa fa-fw o-me-0_5 oi oi-view-cohort"></i>${text}`;
+    get inlineBody() {
+        if (this.poll) {
+            let text = this.poll.poll_question;
+            if (this.ended_poll_ids.length) {
+                text = this.poll.pollClosedText;
             }
-            if (this.notificationType === "call") {
-                return _t("%(caller)s started a call", { caller: this.authorName });
-            }
-            if (this.notificationType === "thread_deletion") {
-                return _t('%(user)s deleted the thread "%(thread_name)s"', {
-                    user: this.authorName,
-                    thread_name: decorateEmojis(htmlToTextContentInline(this.body)),
-                });
-            }
-            if (this.notificationType === "channel_rename") {
-                const name = htmlToTextContentInline(this.body);
-                const params = { user: this.authorName, name: markup`<b>${name}</b>` };
-                return this.thread?.channel?.parent_channel_id
-                    ? _t("%(user)s changed the thread name to %(name)s", params)
-                    : _t("%(user)s changed the channel name to %(name)s", params);
-            }
-            if (this.isEmpty) {
-                return _t("This message has been removed");
-            }
-            if (!this.body) {
-                return "";
-            }
-            return decorateEmojis(htmlToHtmlInline(this.body));
-        },
-    });
+            return markup`<i class="fa fa-fw o-me-0_5 oi oi-view-cohort"></i>${text}`;
+        }
+        if (this.notificationType === "call") {
+            return _t("%(caller)s started a call", { caller: this.authorName });
+        }
+        if (this.notificationType === "thread_deletion") {
+            return _t('%(user)s deleted the thread "%(thread_name)s"', {
+                user: this.authorName,
+                thread_name: decorateEmojis(htmlToTextContentInline(this.body)),
+            });
+        }
+        if (this.notificationType === "channel_rename") {
+            const name = htmlToTextContentInline(this.body);
+            const params = { user: this.authorName, name: markup`<b>${name}</b>` };
+            return this.thread?.channel?.parent_channel_id
+                ? _t("%(user)s changed the thread name to %(name)s", params)
+                : _t("%(user)s changed the channel name to %(name)s", params);
+        }
+        if (this.isEmpty) {
+            return _t("This message has been removed");
+        }
+        if (!this.body) {
+            return "";
+        }
+        return decorateEmojis(htmlToHtmlInline(this.body));
+    }
 
     get notificationIcon() {
         switch (this.notificationType) {
@@ -516,54 +495,48 @@ export class Message extends Record {
         return this.isBodyEmpty && this.hasAttachments;
     }
 
-    bodyPreview = fields.Html("", {
-        /** @this {import("models").Message} */
-        compute() {
-            let messageBody = "";
-            if (!this.hasOnlyAttachments) {
-                return this.inlineBody || this.subtype_id?.description;
-            }
-            const attachments = this.attachment_ids;
-            switch (attachments.length) {
-                case 1:
-                    messageBody = attachments[0].previewName;
-                    break;
-                case 2:
-                    messageBody = _t("%(file1)s and %(file2)s", {
-                        file1: attachments[0].previewName,
-                        file2: attachments[1].previewName,
-                        count: attachments.length - 1,
-                    });
-                    break;
-                default:
-                    messageBody = _t("%(file1)s and %(count)s other attachments", {
-                        file1: attachments[0].previewName,
-                        count: attachments.length - 1,
-                    });
-            }
-            return markup`<i class="fa me-1 ${this.previewIcon}"></i>${messageBody}`;
-        },
-    });
-
-    previewText = fields.Html("", {
-        /** @this {import("models").Message} */
-        compute() {
-            const messageBody = this.bodyPreview;
-            if (this.isSelfAuthored) {
-                return markup`<i class="fa fa-mail-reply me-1 opacity-75"></i>${_t(
-                    "You: %(message_content)s",
-                    { message_content: messageBody }
-                )}`;
-            }
-            if (!this.author || this.author.notEq(this.thread?.channel?.correspondent?.persona)) {
-                return _t("%(authorName)s: %(message_content)s", {
-                    authorName: this.authorName,
-                    message_content: messageBody,
+    get bodyPreview() {
+        let messageBody = "";
+        if (!this.hasOnlyAttachments) {
+            return this.inlineBody || this.subtype_id?.description;
+        }
+        const attachments = this.attachment_ids;
+        switch (attachments.length) {
+            case 1:
+                messageBody = attachments[0].previewName;
+                break;
+            case 2:
+                messageBody = _t("%(file1)s and %(file2)s", {
+                    file1: attachments[0].previewName,
+                    file2: attachments[1].previewName,
+                    count: attachments.length - 1,
                 });
-            }
-            return messageBody;
-        },
-    });
+                break;
+            default:
+                messageBody = _t("%(file1)s and %(count)s other attachments", {
+                    file1: attachments[0].previewName,
+                    count: attachments.length - 1,
+                });
+        }
+        return markup`<i class="fa me-1 ${this.previewIcon}"></i>${messageBody}`;
+    }
+
+    get previewText() {
+        const messageBody = this.bodyPreview;
+        if (this.isSelfAuthored) {
+            return markup`<i class="fa fa-mail-reply me-1 opacity-75"></i>${_t(
+                "You: %(message_content)s",
+                { message_content: messageBody }
+            )}`;
+        }
+        if (!this.author || this.author.notEq(this.thread?.channel?.correspondent?.persona)) {
+            return _t("%(authorName)s: %(message_content)s", {
+                authorName: this.authorName,
+                message_content: messageBody,
+            });
+        }
+        return messageBody;
+    }
 
     get previewIcon() {
         const { attachment_ids: attachments } = this;
@@ -684,9 +657,7 @@ export class Message extends Record {
     /** @param {import("models").Thread} thread the thread where the message is being viewed when starting edition */
     enterEditMode(thread) {
         const validRoles = Array.from(
-            createDocumentFragmentFromContent(this.body).querySelectorAll(
-                ".o-discuss-mention[data-oe-model='res.role']"
-            )
+            this.bodyFragment.querySelectorAll(".o-discuss-mention[data-oe-model='res.role']")
         ).map((el) => this.store["res.role"].get(el.dataset.oeId));
         const text = convertBrToLineBreak(this.body);
         if (thread?.messageInEdition) {

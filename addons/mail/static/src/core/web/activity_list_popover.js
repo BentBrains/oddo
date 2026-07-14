@@ -25,7 +25,9 @@ export class ActivityListPopover extends Component {
         this.store = useService("mail.store");
         useOnChange(
             () => [this.props.activityIds],
-            (activityIds) => this.store.fetchStoreData("mail.activity", { ids: activityIds })
+            (activityIds) => {
+                this.store.fetchStoreData("mail.activity", { ids: activityIds });
+            }
         );
     }
 

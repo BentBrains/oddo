@@ -3,7 +3,6 @@ import { fields } from "@mail/model/export";
 
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
-import { effectWithCleanup } from "@mail/utils/common/misc";
 
 // Looking for help subscription is triggered when the sidebar category is
 // opened, and when the discuss app is active. To avoid unsubscribing right away
@@ -11,52 +10,46 @@ import { effectWithCleanup } from "@mail/utils/common/misc";
 // minutes before unsubscribing.
 export const LFH_UNSUBSCRIBE_DELAY = 5 * 60 * 1000;
 
-const DISPOSE_EFFECT_TIMEOUT_SYM = Symbol("DISPOSE_EFFECT_TIMEOUT");
-const DISPOSE_EFFECT_SYM = Symbol("DISPOSE_EFFECT");
-
-const discussAppStaticPatch = {
-    new() {
-        /** @type {import("models").DiscussApp} */
-        const app = super.new(...arguments);
-        app[DISPOSE_EFFECT_SYM] = effectWithCleanup(() => {
-            const busService = app.store.env.services.bus_service;
-            const category = app.livechatLookingForHelpCategory;
-            const store = app.store;
-            if (
-                !app.exists() ||
-                !app.livechatLookingForHelpCategory?.is_open ||
-                app.livechatLookingForHelpCategory.hidden ||
-                !app.isActive
-            ) {
-                return;
-            }
-            clearTimeout(app[DISPOSE_EFFECT_TIMEOUT_SYM]);
-            if (!app.isSubscribedToLookingForHelp) {
-                busService.addChannel("im_livechat.looking_for_help");
-                store.fetchStoreData("/im_livechat/looking_for_help");
-                app.isSubscribedToLookingForHelp = true;
-            }
-            return () => {
-                app[DISPOSE_EFFECT_TIMEOUT_SYM] = setTimeout(() => {
-                    app.isSubscribedToLookingForHelp = false;
-                    busService.deleteChannel("im_livechat.looking_for_help");
-                    if (!category.exists()) {
-                        return;
-                    }
-                    category.channels
-                        .filter((channel) => !channel.self_member_id && !channel.isLocallyPinned)
-                        .forEach((channel) => channel.delete());
-                }, LFH_UNSUBSCRIBE_DELAY);
-            };
-        });
-        return app;
-    },
-};
-patch(DiscussApp, discussAppStaticPatch);
-
 patch(DiscussApp.prototype, {
     setup(env) {
         super.setup(...arguments);
+        let unsubscribeTimeout;
+        this.onChange(
+            () => [
+                Boolean(
+                    this.livechatLookingForHelpCategory?.is_open &&
+                        !this.livechatLookingForHelpCategory.hidden &&
+                        this.isActive
+                ),
+                this.livechatLookingForHelpCategory,
+                this.store.env.services.bus_service,
+            ],
+            function onChangeLookingForHelp(lookingForHelp, category, busService) {
+                if (!lookingForHelp) {
+                    return;
+                }
+                clearTimeout(unsubscribeTimeout);
+                if (!this.isSubscribedToLookingForHelp) {
+                    busService.addChannel("im_livechat.looking_for_help");
+                    this.store.fetchStoreData("/im_livechat/looking_for_help");
+                    this.isSubscribedToLookingForHelp = true;
+                }
+                return () => {
+                    unsubscribeTimeout = setTimeout(() => {
+                        this.isSubscribedToLookingForHelp = false;
+                        busService.deleteChannel("im_livechat.looking_for_help");
+                        if (!category.exists()) {
+                            return;
+                        }
+                        category.channels
+                            .filter(
+                                (channel) => !channel.self_member_id && !channel.isLocallyPinned
+                            )
+                            .forEach((channel) => channel.delete());
+                    }, LFH_UNSUBSCRIBE_DELAY);
+                };
+            }
+        );
         this.defaultLivechatCategory = fields.One("DiscussAppCategory", {
             compute() {
                 return {
@@ -89,33 +82,25 @@ patch(DiscussApp.prototype, {
         this.livechats = fields.Many("discuss.channel", { inverse: "appAsLivechats" });
         this.isLivechatInfoPanelOpenByDefault = fields.Attr(true, { localStorage: true });
     },
-    delete(...args) {
-        this[DISPOSE_EFFECT_SYM]();
-        super.delete(...args);
-    },
-
     shouldDisableMemberPanelAutoOpenFromClose(nextActiveAction) {
         if (nextActiveAction?.id === "livechat-info") {
             return false;
         }
         return super.shouldDisableMemberPanelAutoOpenFromClose(...arguments);
     },
-
-    _threadOnUpdate() {
+    /** @override */
+    _threadOnUpdate(thread) {
         if (
-            this.lastThread?.notEq(this.thread) &&
+            this.lastThread?.notEq(thread) &&
             (this.lastThread.channel?.livechat_status === "need_help" ||
                 this.lastThread.channel?.unpinOnThreadSwitch)
         ) {
             this.lastThread.channel.isLocallyPinned = false;
         }
-        if (
-            this.thread?.channel?.livechat_status === "need_help" &&
-            !this.thread.channel?.self_member_id
-        ) {
-            this.thread.channel.isLocallyPinned = true;
+        if (thread?.channel?.livechat_status === "need_help" && !thread.channel?.self_member_id) {
+            thread.channel.isLocallyPinned = true;
         }
-        this.lastThread = this.thread;
-        super._threadOnUpdate();
+        this.lastThread = thread;
+        super._threadOnUpdate(...arguments);
     },
 });

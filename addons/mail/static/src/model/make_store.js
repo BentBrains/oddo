@@ -6,13 +6,14 @@ import {
     isRelation,
     modelRegistry,
     technicalKeysOnRecords,
+    untrackFunctions,
 } from "./misc";
 import { Record } from "./record";
 import { StoreInternal } from "./store_internal";
 import { ModelInternal } from "./model_internal";
 import { RecordInternal } from "./record_internal";
 
-import { proxy, toRaw } from "@odoo/owl";
+import { markRaw, proxy } from "@odoo/owl";
 
 /** @returns {import("models").Store} */
 export function makeStore(env, { localRegistry } = {}) {
@@ -23,7 +24,6 @@ export function makeStore(env, { localRegistry } = {}) {
     store.Model = Store;
     store._ = new StoreInternal();
     store._raw = store;
-    store._proxyInternal = store;
     store._proxy = store;
     store.recordByLocalId = proxy(new Map());
     Record.store = store;
@@ -48,12 +48,14 @@ export function makeStore(env, { localRegistry } = {}) {
             [OgClass.getName()]: class extends OgClass {
                 constructor() {
                     super();
-                    this.setup();
                     const record = this;
                     record._raw = record;
                     record.Model = Model;
-                    record._ = record[STORE_SYM] ? new StoreInternal() : new RecordInternal();
-                    record._proxyInternal = new Proxy(record, {
+                    // assigned before setup() so that setup-time registrations
+                    // (e.g. onChange) can stash state on the internal; the
+                    // Store record shares the bootstrap store's internal
+                    record._ = record[STORE_SYM] ? store._ : new RecordInternal();
+                    record._proxy = new Proxy(record, {
                         get: (...args) => record._.proxyGet(...args),
                         deleteProperty: (...args) => record._.proxyDeleteProperty(...args),
                         /**
@@ -62,10 +64,18 @@ export function makeStore(env, { localRegistry } = {}) {
                          */
                         set: (...args) => record._.proxySet(...args),
                     });
-                    record._proxy = proxy(record._proxyInternal);
+                    markRaw(record._proxy); // record reactivity is done through field signals
+                    // setup() runs on the proxy so `this` (and any closure
+                    // written in setup) is the proxy; its field declarations
+                    // are intercepted by proxySet, which registers/prepares
+                    // them (@see RecordInternal.prepareField), so fields can
+                    // also be declared dynamically on a live record. Resolved
+                    // on the raw record: on an _inherits model without its
+                    // own setup, the proxy would route "setup" to the (not
+                    // yet existing) parent record.
+                    record.setup.call(record._proxy);
                     if (record?.[STORE_SYM]) {
                         record.recordByLocalId = store.recordByLocalId;
-                        record._ = store._;
                         store = record;
                         Record.store = store;
                     }
@@ -78,6 +88,7 @@ export function makeStore(env, { localRegistry } = {}) {
             Class,
             records: proxy({}),
         });
+        untrackFunctions(Model, ["insert", "new"]);
         Models[Model.getName()] = Model;
         store[Model.getName()] = Model;
         // Detect fields with a dummy record and setup getter/setters on them
@@ -91,6 +102,49 @@ export function makeStore(env, { localRegistry } = {}) {
                 obj[name] = fields.Attr(val);
             }
             Model._.prepareField(name, obj[name]);
+        }
+        // Walk the prototype chain (model prototypes only, not the framework base) for:
+        // - getters: a plain `get foo()` is auto-memoized as a per-record owl computed()
+        //   on read (@see RecordInternal.proxyGet), turning it into a lazy, reactive,
+        //   cached derived value. Pure getters only (a get/set pair is a stateful
+        //   accessor, left alone); opt out a getter that reads non-reactive state via
+        //   `static nonReactiveGetters = ["..."]`.
+        // - shared data: a plain value declared on the prototype (typically
+        //   `patch(Model.prototype, { flag: false })`) rather than as a class field or a
+        //   `setup()` assignment is read by every record off the same shared slot (a
+        //   per-record write then lands in that record's own signal while reads keep
+        //   returning the stale prototype value). Warn so it is moved into setup().
+        const nonReactiveGetters = new Set(OgClass.nonReactiveGetters ?? []);
+        for (
+            let proto = Object.getPrototypeOf(obj);
+            proto && proto !== Record.prototype && proto !== Object.prototype;
+            proto = Object.getPrototypeOf(proto)
+        ) {
+            for (const [name, descriptor] of Object.entries(
+                Object.getOwnPropertyDescriptors(proto)
+            )) {
+                if (Model._.fields.get(name) || technicalKeysOnRecords.includes(name)) {
+                    continue;
+                }
+                if (
+                    descriptor.get &&
+                    !descriptor.set &&
+                    !nonReactiveGetters.has(name) &&
+                    !Model._.fieldsGetter.has(name)
+                ) {
+                    // Most-derived getter wins (a subclass override is seen first).
+                    Model._.fieldsGetter.set(name, descriptor.get);
+                    continue;
+                }
+                if (descriptor.get || descriptor.set || typeof descriptor.value === "function") {
+                    // Setter, opted-out/overridden getter, or a method: behaviour, not data.
+                    continue;
+                }
+                console.warn(
+                    `Shared value "${name}" found on the prototype of model "${Model.getName()}".` +
+                        ` Declare it as a field or assign it in setup() so each record owns its value.`
+                );
+            }
         }
     }
     // Sync inverse fields
@@ -168,17 +222,30 @@ export function makeStore(env, { localRegistry } = {}) {
         }
     }
     /**
-     * store/_rawStore are assigned on models at next step, but they are
-     * required on Store model to make the initial store insert.
+     * Pre-assign store/_rawStore on every model with the bootstrap store: the
+     * initial store insert already materializes store computes, which can
+     * insert records of other models (e.g. ChatHub). The bootstrap store
+     * shares its internal state with the real store record, and the loop after
+     * the insert re-assigns the real one (records resolve it lazily through
+     * their Model).
      */
-    Object.assign(store.Store, { store, _rawStore: store });
-    // Make true store (as a model)
-    store = toRaw(store.Store.insert())._raw;
     for (const Model of Object.values(Models)) {
         Model._rawStore = store;
         Model.store = store._proxy;
-        store._proxy[Model.getName()] = Model;
     }
-    Object.assign(store, { Models, storeReady: true });
+    Object.assign(store.Store, { store, _rawStore: store });
+    // Make true store (as a model). One update cycle around the insert AND the
+    // model assignments: computed fields stay parked until the store record
+    // carries its models, so their first materialization sees a complete store.
+    store = store.MAKE_UPDATE(() => {
+        const trueStore = store.Store.insert()._raw;
+        for (const Model of Object.values(Models)) {
+            Model._rawStore = trueStore;
+            Model.store = trueStore._proxy;
+            trueStore[Model.getName()] = Model;
+        }
+        return trueStore;
+    });
+    store.Models = Models;
     return store._proxy;
 }
