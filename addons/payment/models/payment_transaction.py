@@ -594,7 +594,7 @@ class PaymentTransaction(models.Model):
             # The payment preparation requests made by some providers are safe to replay
             payment_safe_write=True
         )
-
+        # TODO-PDA after clicking 'Pay', check validity of the amount
         processing_values = {
             "provider_id": self.provider_id.id,
             "provider_code": self.provider_code,

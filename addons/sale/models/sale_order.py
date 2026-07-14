@@ -1305,8 +1305,8 @@ class SaleOrder(models.Model):
     @api.onchange("pricelist_id")
     def _onchange_pricelist_id_recompute_prices(self):
         # DO NOT ADD the `pricelist_id` as dependency to the order lines compute methods as it
-        # would trigger unwanted recomputations as the orm recomputes all depending fields regardless
-        # of whether the field was effectively modified.
+        # would trigger unwanted recomputations as the orm recomputes all depending fields
+        # regardless of whether the field was effectively modified.
         if self.order_line:
             self._recompute_prices()
 
@@ -2716,6 +2716,24 @@ class SaleOrder(models.Model):
         """
         self.ensure_one()
         return self.currency_id.compare_amounts(self.amount_paid, self.amount_total) >= 0
+
+    def _is_awaiting_split_payment(self):
+        """Return whether the order still needs more payment after a split payment.
+
+        This is the case when the last transaction was paid with a payment method that supports
+        split payments, but the sum of all transactions doesn't match the total amount.
+
+        :return: Whether the order is awaiting an additional split payment.
+        :rtype: bool
+        """
+        self.ensure_one()
+        last_tx = self.get_portal_last_transaction()
+        return bool(
+            last_tx
+            and last_tx.state == "done"
+            and last_tx.payment_method_id.support_split_payments
+            and not self._is_paid()
+        )
 
     def _get_lang(self):
         self.ensure_one()

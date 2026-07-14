@@ -112,6 +112,7 @@
             t-att-data-order-tracking-info="json.dumps(order_tracking_info)"
         >
             <t t-set="tx_sudo" t-value="order.get_portal_last_transaction()"/>
+            <!--TODO-PDA adapt alert_class to consider all transactions amount-->
             <t
                 t-set="alert_class"
                 t-value="
