@@ -129,14 +129,6 @@ export class PosOrder extends PosOrderAccounting {
         return this.account_move?.name || "";
     }
 
-    get presetDateTime() {
-        return this.preset_time?.isValid
-            ? this.preset_time.hasSame(this.date_order, "day")
-                ? this.formatDateOrTime("preset_time", "time")
-                : this.formatDateOrTime("preset_time")
-            : false;
-    }
-
     get isCustomerRequired() {
         if (this.partner_id) {
             return false;
