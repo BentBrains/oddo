@@ -73,6 +73,8 @@ class PaypalController(http.Controller):
                         )._set_error(self.env._("Unable to verify the payment data"))
                     else:
                         tx_sudo._record(normalized_data)
+            elif event_type.startswith("VAULT"):
+                self._paypal_handle_vault_notification(data)
             elif "MERCHANT" in event_type:
                 merchant_id = data.get("resource", {}).get("merchant_id")
                 if merchant_id:
@@ -91,6 +93,58 @@ class PaypalController(http.Controller):
                         if resource_type == "customer-email-confirmed":
                             provider_sudo.paypal_primary_email_confirmed = True
         return request.make_json_response("")
+
+    def _paypal_handle_vault_notification(self, notification_data):
+        """Create a token from a `VAULT.PAYMENT-TOKEN.CREATED` webhook notification.
+
+        See https://developer.paypal.com/api/rest/webhooks/event-names/#vault.
+
+        :param dict notification_data: The full notification payload.
+        :return: None
+        """
+        resource = notification_data.get("resource", {})
+        vault_id = resource.get("id")
+        customer_id = resource.get("customer", {}).get("id")
+        if not (vault_id and customer_id):
+            return
+
+        tx_sudo = (
+            self
+            .env["payment.transaction"]
+            .sudo()
+            .search(
+                [
+                    ("provider_code", "=", "paypal"),
+                    ("paypal_customer_id", "=", customer_id),
+                    ("tokenize", "=", True),
+                    ("token_id", "=", False),
+                ],
+                order="id desc",
+                limit=1,
+            )
+        )
+        if not tx_sudo:
+            return
+
+        # Guard against duplicate deliveries
+        if (
+            self
+            .env["payment.token"]
+            .sudo()
+            .search_count([
+                ("provider_id", "=", tx_sudo.provider_id.id),
+                ("provider_ref", "=", vault_id),
+            ])
+        ):
+            return
+
+        try:
+            self._verify_notification_origin(notification_data, tx_sudo)
+        except ValidationError:
+            _logger.warning("Unable to verify the origin of the PayPal vault notification.")
+            return
+
+        tx_sudo.with_context(payment_safe_write=True)._paypal_tokenize_from_notification(resource)
 
     def _verify_notification_origin(self, payment_data, tx_sudo=None, provider=None):
         """Check that the notification was sent by PayPal.

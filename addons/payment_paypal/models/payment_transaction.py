@@ -21,6 +21,7 @@ class PaymentTransaction(models.Model):
     # See https://developer.paypal.com/docs/api-basics/notifications/ipn/IPNandPDTVariables/
     # this field has no use in Odoo except for debugging
     paypal_type = fields.Char(string="PayPal Transaction Type")
+    paypal_customer_id = fields.Char(string="PayPal Customer ID")
 
     def _get_specific_processing_values(self, processing_values):
         """Override of `payment` to return the Paypal-specific processing values.
@@ -166,7 +167,6 @@ class PaymentTransaction(models.Model):
                     "permit_multiple_payment_tokens": "false",
                     "store_in_vault": "ON_SUCCESS",
                     "usage_type": "MERCHANT",
-                    "customer_type": "CONSUMER",
                 }
             }
         return payment_method_data
@@ -208,6 +208,15 @@ class PaymentTransaction(models.Model):
             "paypal"
         )
 
+        # Store the PayPal customer id while it is still available. When the wallet is vaulted
+        # asynchronously (`vault.status` is `APPROVED` instead of `VAULTED`), no vault id is
+        # returned yet, so the token is created later from the `VAULT.PAYMENT-TOKEN.CREATED`
+        # webhook, correlated back to this transaction through the customer id.
+        if self.tokenize and not self.token_id:
+            customer_id = self._paypal_get_vault(payment_data).get("customer", {}).get("id")
+            if customer_id:
+                self.paypal_customer_id = customer_id
+
         # Update the payment state.
         payment_status = payment_data.get("status")
 
@@ -237,18 +246,44 @@ class PaymentTransaction(models.Model):
         currency_code = amount_data.get("currency_code")
         return {"amount": float(amount), "currency_code": currency_code}
 
-    def _extract_token_values(self, payment_data):
-        """Override of `payment` to extract the token values from the payment data."""
-        if self.provider_code != "paypal":
-            return super()._extract_token_values(payment_data)
+    def _paypal_get_vault(self, payment_data):
+        """Return the `attributes.vault` section of the payment source in the payment data.
 
-        vault = (
+        :param dict payment_data: The payment data sent by the provider.
+        :return: The vault data, or an empty dict if absent.
+        :rtype: dict
+        """
+        return (
             payment_data
             .get("payment_source", {})
             .get(self.payment_method_code, {})
             .get("attributes", {})
             .get("vault", {})
         )
+
+    def _paypal_tokenize_from_notification(self, vault_data):
+        """Create a token from a `VAULT.PAYMENT-TOKEN.CREATED` webhook notification.
+
+        This handles the deferred vaulting scenario: when the order response returns
+        `vault.status` as `APPROVED` (instead of `VAULTED`), PayPal saves the wallet
+        asynchronously and only then sends the vault id through this webhook.
+
+        Note: `self.ensure_one()` from :meth:`_tokenize`.
+
+        :param dict vault_data: The `resource` of the webhook notification, containing the vault
+                                `id` and the `customer` id.
+        :return: None
+        """
+        self._tokenize({
+            "payment_source": {self.payment_method_code: {"attributes": {"vault": vault_data}}}
+        })
+
+    def _extract_token_values(self, payment_data):
+        """Override of `payment` to extract the token values from the payment data."""
+        if self.provider_code != "paypal":
+            return super()._extract_token_values(payment_data)
+
+        vault = self._paypal_get_vault(payment_data)
         customer_id = vault.get("customer", {}).get("id")
         vault_id = vault.get("id")
 
