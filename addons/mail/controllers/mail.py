@@ -276,7 +276,7 @@ class MailController(http.Controller):
         '/mail/font_to_img/<icon>/<color>/<bg>/<int:width>x<int:height>fs<int:font_size>/<int:alpha>',
         ], type='http', auth="none")
     # TODO: Adapt the code to make it work with Material Symbol library
-    def export_icon_to_png(self, icon, color='#000', bg=None, size=100, alpha=255, font='/web/static/src/libs/fontawesome/fonts/fontawesome-webfont.ttf', width=None, height=None, font_size=None):
+    def export_icon_to_png_legacy(self, icon, color='#000', bg=None, size=100, alpha=255, font='/web/static/src/libs/fontawesome/fonts/fontawesome-webfont.ttf', width=None, height=None, font_size=None):
         """ This method converts an unicode character to an image (using Font
             Awesome font by default) and is used only for mass mailing because
             custom fonts are not supported in mail.
@@ -404,3 +404,9 @@ class MailController(http.Controller):
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST'
         return response
+
+    @http.route([
+        '/mail/font_to_img/<icon>/<font>/<color>/<bg>/<int:width>x<int:height>fs<int:font_size>',
+    ], type='http', auth="none")
+    def export_icon_to_png(self, icon, font='oi', color='#000', bg=None, width=None, height=None, font_size=None):
+        pass
