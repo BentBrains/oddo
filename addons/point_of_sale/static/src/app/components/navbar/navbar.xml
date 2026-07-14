@@ -43,7 +43,7 @@
                     getRef="(ref) => this.inputRef = ref"
                     t-if="this.pos.showSearchButton()"
                     isOpenCallback="(isOpen) => this.state.searchBarOpen = isOpen" />
-                    <button class="btn btn-light btn-lg lh-lg" t-if="this.isBarcodeScannerSupported() and ['ProductScreen', 'TicketScreen'].includes(this.pos.router.state.current) and !this.pos.config.module_pos_restaurant" t-on-click="this.onClickScan">
+                    <button class="btn btn-light btn-lg lh-lg" t-if="this.isBarcodeScannerSupported() and ['ProductScreen', 'TicketScreen'].includes(this.pos.router.current()) and !this.pos.config.module_pos_restaurant" t-on-click="this.onClickScan">
                         <i class="fa fa-fw fa-lg fa-barcode" /><span t-if="this.pos.scanning" class="ms-1">Stop</span>
                     </button>
                     <!-- No need to show the cashier name on small screens -->
@@ -77,7 +77,7 @@
                                 <DropdownItem t-if="this.showPrinterButton" onSelected="() => this.pos.ticketPrinter.selectPrinter(true)">
                                     <i class="fa fa-fw fa-print" aria-hidden="true" /> Printers
                                 </DropdownItem>
-                                <DropdownItem t-if="this.isBarcodeScannerSupported() and this.pos.router.state.current == 'ProductScreen' and this.ui.isSmall and !this.pos.config.module_pos_restaurant" onSelected="() => this.onClickScan()">
+                                <DropdownItem t-if="this.isBarcodeScannerSupported() and this.pos.router.current() == 'ProductScreen' and this.ui.isSmall and !this.pos.config.module_pos_restaurant" onSelected="() => this.onClickScan()">
                                     <i class="fa fa-fw fa-barcode" aria-hidden="true" /> <t t-if="this.pos.scanning">Stop</t> Barcode Scanner
                                 </DropdownItem>
                                 <DropdownItem t-if="this.pos.ticketPrinter.hasReceiptPrinters" onSelected="() => this.showSaleDetails()">

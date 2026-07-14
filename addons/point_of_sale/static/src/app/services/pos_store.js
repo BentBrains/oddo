@@ -1,4 +1,4 @@
-import { proxy } from "@odoo/owl";
+import { proxy, plugin } from "@odoo/owl";
 import { Mutex } from "@web/core/utils/concurrency";
 import { registry } from "@web/core/registry";
 import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
@@ -46,6 +46,7 @@ import { Domain } from "@web/core/domain";
 import { PosOrderAccounting } from "@point_of_sale/app/models/accounting/pos_order_accounting";
 import { PosOrderlineAccounting } from "@point_of_sale/app/models/accounting/pos_order_line_accounting";
 import { ComboSuggestion } from "../models/utils/combo_suggestion";
+import { PosRouter } from "@point_of_sale/app/plugins/pos_router_plugin";
 
 const { DateTime } = luxon;
 export const CONSOLE_COLOR = "#F5B427";
@@ -79,7 +80,6 @@ export class PosStore extends WithLazyGetterTrap {
         "pos_ticket_printer",
         "action",
         "alert",
-        "pos_router",
         "mail.sound_effects",
     ];
 
@@ -104,7 +104,6 @@ export class PosStore extends WithLazyGetterTrap {
             bus_service,
             pos_data,
             action,
-            pos_router,
             alert,
         }
     ) {
@@ -118,7 +117,7 @@ export class PosStore extends WithLazyGetterTrap {
         this.data = pos_data;
         this.action = action;
         this.alert = alert;
-        this.router = pos_router;
+        this.router = plugin(PosRouter);
         this.sound = env.services["mail.sound_effects"];
         this.notification = notification;
         this.pushOrderMutex = new Mutex();
@@ -357,12 +356,12 @@ export class PosStore extends WithLazyGetterTrap {
             {
                 timeout: 300000, // 5 minutes
                 action: () =>
-                    this.router.state.current !== "PaymentScreen" && this.navigate("SaverScreen"),
+                    this.router.current() !== "PaymentScreen" && this.navigate("SaverScreen"),
             },
             {
                 timeout: 120000, // 2 minutes
                 action: () =>
-                    this.router.state.current === "LoginScreen" && this.navigate("SaverScreen"),
+                    this.router.current() === "LoginScreen" && this.navigate("SaverScreen"),
             },
         ];
     }
@@ -439,16 +438,16 @@ export class PosStore extends WithLazyGetterTrap {
         this.data.connectWebSocket("CLOSING_SESSION", this.closingSessionNotification.bind(this));
         const process = await this.afterProcessServerData();
 
-        if (this.router.state.current !== "LoginScreen" && !this.config.module_pos_hr) {
+        if (this.router.current() !== "LoginScreen" && !this.config.module_pos_hr) {
             this.setCashier(this.user);
         }
 
         const page =
-            this.router.state.current === "LoginScreen"
+            this.router.current() === "LoginScreen"
                 ? this.firstPage
                 : {
-                      page: this.router.state.current,
-                      params: this.router.state.params,
+                      page: this.router.current(),
+                      params: this.router.params(),
                   };
         this.navigate(page.page, page.params);
         return process;
@@ -799,7 +798,7 @@ export class PosStore extends WithLazyGetterTrap {
     }
 
     async handleUrlParams() {
-        const orderPathUuid = this.router.state.params.orderUuid;
+        const orderPathUuid = this.router.params().orderUuid;
         const order = this.models["pos.order"].find((order) => order.uuid === orderPathUuid);
         if (orderPathUuid && !order) {
             await this.data.loadServerOrders([["uuid", "=", orderPathUuid]]);
@@ -829,8 +828,8 @@ export class PosStore extends WithLazyGetterTrap {
         await this.syncAllOrders();
 
         if (!this.config.module_pos_restaurant) {
-            if (this.router.state.params.orderUuid) {
-                this.selectedOrderUuid = this.router.state.params.orderUuid;
+            if (this.router.params().orderUuid) {
+                this.selectedOrderUuid = this.router.params().orderUuid;
             } else {
                 this.selectedOrderUuid = openOrders.length
                     ? openOrders[openOrders.length - 1].uuid
@@ -2313,7 +2312,7 @@ export class PosStore extends WithLazyGetterTrap {
                     onClose: () => {
                         if (
                             this.session.state !== "opened" &&
-                            this.router.state.current === "ProductScreen"
+                            this.router.current() === "ProductScreen"
                         ) {
                             this.closePos();
                         }
@@ -2360,11 +2359,11 @@ export class PosStore extends WithLazyGetterTrap {
         return (
             this.ui.isSmall &&
             this.numpadMode !== "table" &&
-            (this.router.state.current !== "ProductScreen" || this.mobile_pane === "left")
+            (this.router.current() !== "ProductScreen" || this.mobile_pane === "left")
         );
     }
     async onClickBackButton() {
-        if (this.router.state.current === "TicketScreen") {
+        if (this.router.current() === "TicketScreen") {
             if (this.ticket_screen_mobile_pane == "left") {
                 const next = this.defaultPage;
                 this.navigate(next.page, next.params);
@@ -2373,13 +2372,13 @@ export class PosStore extends WithLazyGetterTrap {
             }
         } else if (
             this.mobile_pane == "left" ||
-            ["PaymentScreen", "ActionScreen"].includes(this.router.state.current)
+            ["PaymentScreen", "ActionScreen"].includes(this.router.current())
         ) {
-            if (this.router.state.current === "ProductScreen") {
+            if (this.router.current() === "ProductScreen") {
                 this.getOrder().deselectOrderline();
             }
 
-            this.mobile_pane = this.router.state.current === "PaymentScreen" ? "left" : "right";
+            this.mobile_pane = this.router.current() === "PaymentScreen" ? "left" : "right";
             this.navigate("ProductScreen", {
                 orderUuid: this.getOrder().uuid,
             });
@@ -2387,7 +2386,7 @@ export class PosStore extends WithLazyGetterTrap {
     }
 
     showSearchButton() {
-        if (this.router.state.current === "ProductScreen") {
+        if (this.router.current() === "ProductScreen") {
             return this.ui.isSmall ? this.mobile_pane === "right" : true;
         }
         return false;

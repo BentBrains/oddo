@@ -41,8 +41,8 @@ export const setupPosEnv = async () => {
     });
     patchWithCleanup(store.router, {
         navigate(routeName, routeParams = {}) {
-            this.state.current = routeName;
-            this.state.params = routeParams;
+            this.current.set(routeName);
+            this.params.set(routeParams);
         },
     });
     return store;

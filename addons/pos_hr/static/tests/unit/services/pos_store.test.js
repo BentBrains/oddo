@@ -58,8 +58,8 @@ test("handleUrlParams prevents unauthorized access when POS is locked with pos_h
     store.resetCashier();
     expect(store.cashier).toBe(false);
     expect(store.config.module_pos_hr).toBe(true);
-    store.router.state.current = "ProductScreen";
-    store.router.state.params = {};
+    store.router.current.set("ProductScreen");
+    store.router.params.set({});
 
     let navigateCalledWithLoginScreen = false;
     patchWithCleanup(store.router, {
