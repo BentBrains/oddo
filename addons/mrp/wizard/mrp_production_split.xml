@@ -43,12 +43,19 @@
                         </group>
                         <group>
                             <label for="max_batch_size"/>
-                            <div class="d-flex">
-                                <field name="max_batch_size" class="w-50"/>
-                                <field name="uom_id" groups="uom.group_uom"/>
+                            <div class="o_row">
+                                <span><field name="max_batch_size"/></span>
+                                <span><field name="uom_id" groups="uom.group_uom"/></span>
                             </div>
-                            <field name="num_splits"/>
-                        </group>
+
+                            <label for="num_splits"/>
+                            <div class="o_row">
+                                <span class="me-5 pe-4"><field name="num_splits"/></span>
+                                <a role="button" class="btn btn-link p-0 text-nowrap" tabindex="0" title="Refresh splits">
+                                    <i class="fa fa-refresh"/> Refresh Splits
+                                </a>
+                            </div>
++                       </group>
                     </group>
                     <field name="production_detailed_vals_ids" invisible="max_batch_size &lt;= 0">
                         <list editable="top">
