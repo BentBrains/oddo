@@ -208,6 +208,11 @@ export class ListPlugin extends Plugin {
                 }
             }
         },
+        can_contain_selection_placeholder_predicates: (node) => {
+            if (isListItemElement(node)) {
+                return true;
+            }
+        },
 
         /** Providers */
         color_target_providers: (node) => {
