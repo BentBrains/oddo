@@ -29,22 +29,23 @@ class AccountMoveReversal(models.TransientModel):
     @api.depends('move_ids.l10n_es_edi_verifactu_required')
     def _compute_l10n_es_edi_verifactu_refund_reason(self):
         for wizard in self:
-            refund_reason = False
-            if wizard.l10n_es_edi_verifactu_required:
-                refund_reason = 'R4'
-            wizard.l10n_es_edi_verifactu_refund_reason = refund_reason
+            wizard.l10n_es_edi_verifactu_refund_reason = False
 
     def _prepare_default_reversal(self, move):
         # EXTEND 'account'
         values = super()._prepare_default_reversal(move)
-        if refund_reason := self.l10n_es_edi_verifactu_refund_reason:
-            values['l10n_es_edi_verifactu_refund_reason'] = refund_reason
+        if move.l10n_es_edi_verifactu_required:
+            values['l10n_es_edi_verifactu_refund_reason'] = (
+                self.l10n_es_edi_verifactu_refund_reason or ('R5' if move.l10n_es_is_simplified else 'R4')
+            )
         return values
 
     def _modify_default_reverse_values(self, origin_move):
         # EXTEND 'account'
         values = super()._modify_default_reverse_values(origin_move)
         values['l10n_es_edi_verifactu_substituted_entry_id'] = origin_move.id
-        if refund_reason := self.l10n_es_edi_verifactu_refund_reason:
-            values['l10n_es_edi_verifactu_refund_reason'] = refund_reason
+        if origin_move.l10n_es_edi_verifactu_required:
+            values['l10n_es_edi_verifactu_refund_reason'] = (
+                self.l10n_es_edi_verifactu_refund_reason or ('R5' if origin_move.l10n_es_is_simplified else 'R4')
+            )
         return values

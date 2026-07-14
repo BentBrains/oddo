@@ -356,3 +356,9 @@ class AccountMove(models.Model):
         document_map = self._l10n_es_edi_verifactu_create_documents(cancellation=cancellation)
         self.env['l10n_es_edi_verifactu.document'].trigger_next_batch()
         return document_map
+
+    def _compute_l10n_es_is_simplified(self):
+        super()._compute_l10n_es_is_simplified()
+        moves_to_compute = self.filtered(lambda m: m.l10n_es_edi_verifactu_refund_reason)
+        for move in moves_to_compute:
+            move.l10n_es_is_simplified = move.l10n_es_edi_verifactu_refund_reason == 'R5'
