@@ -25,7 +25,7 @@
                         <button name="action_view_refunds"
                                 type="object"
                                 class="oe_stat_button"
-                                icon="fa-money"
+                                icon="payments"
                                 invisible="refunds_count == 0">
                             <field name="refunds_count" widget="statinfo" string="Refunds"/>
                         </button>
@@ -33,7 +33,7 @@
                             name="action_view_payment_data"
                             type="object"
                             class="oe_stat_button"
-                            icon="fa-refresh"
+                            icon="refresh"
                             invisible="payment_data_count == 0"
                             groups="base.group_no_one"
                         >
