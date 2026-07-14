@@ -537,11 +537,11 @@ class SaleOrderLine(models.Model):
         # display the no_variant attributes, except those that are also
         # displayed by a custom (avoid duplicate description)
         for ptav in no_variant_ptavs - multi_ptavs - custom_ptavs:
-            name += "\n" + ptav.display_name
+            name += ptav.display_name
 
         # display the selected values per attribute on a single for a multi checkbox
         for pta, ptavs in groupby(multi_ptavs, lambda ptav: ptav.attribute_id):
-            name += "\n" + self.env._(
+            name += ("\n" if name else "") + self.env._(
                 "%(attribute)s: %(values)s",
                 attribute=pta.name,
                 values=", ".join(ptav.name for ptav in ptavs),
@@ -554,7 +554,7 @@ class SaleOrderLine(models.Model):
             pacv = self.product_custom_attribute_value_ids.filtered(
                 lambda pcav: pcav.custom_product_template_attribute_value_id == patv
             )
-            name += "\n" + pacv.display_name
+            name += ("\n" if name else "") + pacv.display_name
 
         return name
 
