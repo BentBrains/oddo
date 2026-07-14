@@ -538,7 +538,6 @@ export class PaletteSelectionScreen extends Component {
         this.logoInputRef = useRef("logoSelectionInput");
         this.notification = useService("notification");
         this.orm = useService("orm");
-        this.hoverState = proxy({ palette: null });
 
         if (this.state.logo) {
             this.updatePalettes();
@@ -610,7 +609,7 @@ Return ONLY a JSON object with:
         } catch {
             // Silently fail — the user can still pick manually
         }
-        this.state.styleRecommendation = reason;
+        this.typingAnimation(reason);
         this.state.styleRecommendationLoading = false;
         if (palette) {
             this.state.aiRecommendedPalette = palette.name;
@@ -620,23 +619,21 @@ Return ONLY a JSON object with:
         }
     }
 
-    get previewPalette() {
-        return (
-            this.hoverState.palette ||
-            this.state.selectedPalette ||
-            this.state.recommendedPalette ||
-            Object.values(this.state.palettes || {})[0] || {
-                color1: "#6EA8FE",
-                color2: "#474973",
-                color3: "#F0F2F5",
-                color4: "#FFFFFF",
-                color5: "#404264",
+    typingAnimation(text) {
+        // Mimic ChatGPT-style typing with random delays for a less linear, more
+        // natural-looking response.
+        const typingSpeed = 0.45;
+        this.state.styleRecommendation = "";
+        let delay = 0;
+        for (const type of Array.from(text)) {
+            delay += (10 + Math.random() * 70) * typingSpeed;
+            if (".,;:!?".includes(type)) {
+                delay += (100 + Math.random() * 180) * typingSpeed;
             }
-        );
-    }
-
-    onPaletteCardHover(palette = null) {
-        this.hoverState.palette = palette;
+            setTimeout(() => {
+                this.state.styleRecommendation += type;
+            }, delay);
+        }
     }
 
     uploadLogo() {
@@ -719,15 +716,11 @@ Return ONLY a JSON object with:
         this.state.setRecommendedPalette(color1, color2);
     }
 
-    selectPalette(paletteName) {
+    selectPalette(paletteName, goToNextStep = false) {
         this.state.selectPalette(paletteName);
-    }
-
-    goToThemeSelection() {
-        if (!this.state.selectedPalette) {
-            return;
+        if (goToNextStep && this.state.selectedPalette) {
+            this.props.navigate(ROUTES.themeSelectionScreen);
         }
-        this.props.navigate(ROUTES.themeSelectionScreen);
     }
 
     /**
@@ -965,6 +958,18 @@ export class ThemeSelectionScreen extends ApplyConfiguratorScreen {
     }
 
     scalePreviewIframes() {
+        // Keep generated themes at the responsive, scroll-free height calculated
+        // for the first six previews.
+        const themeSelectionContainerEl = document.querySelector(".o_theme_selection_container");
+        const themePreviewEl = themeSelectionContainerEl?.querySelector(
+            ".o_theme_selection_grid .theme_preview"
+        );
+        if (themePreviewEl) {
+            themeSelectionContainerEl.style.setProperty(
+                "--o-configurator-theme-preview-height",
+                `${themePreviewEl.clientHeight}px`
+            );
+        }
         for (const iframe of document.querySelectorAll(
             ".o_theme_selection_screen .o_configurator_theme_preview_iframe"
         )) {
