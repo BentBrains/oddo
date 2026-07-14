@@ -244,7 +244,10 @@ class AccountEdiFormat(models.Model):
                         **partner_info,
                         'NombreRazon': com_partner.name[:120],
                     }
-                invoice_node['ClaveRegimenEspecialOTrascendencia'] = invoice.invoice_line_ids.tax_ids._l10n_es_get_regime_code()
+                if com_partner.country_id.code == 'ES' and com_partner.state_id.code in ('TF', 'GC', 'CE', 'ME'):
+                    invoice_node['ClaveRegimenEspecialOTrascendencia'] = '08'
+                else:
+                    invoice_node['ClaveRegimenEspecialOTrascendencia'] = invoice.invoice_line_ids.tax_ids._l10n_es_get_regime_code()
             else:
                 if invoice._l10n_es_is_dua():
                     partner_info = self._l10n_es_edi_get_partner_info(invoice.company_id.partner_id)
@@ -273,6 +276,8 @@ class AccountEdiFormat(models.Model):
                     invoice_node['ClaveRegimenEspecialOTrascendencia'] = '09'
                 elif reagyp:
                     invoice_node['ClaveRegimenEspecialOTrascendencia'] = '02'
+                elif com_partner.country_id.code == 'ES' and com_partner.state_id.code in ('TF', 'GC', 'CE', 'ME'):
+                    invoice_node['ClaveRegimenEspecialOTrascendencia'] = '08'
                 else:
                     invoice_node['ClaveRegimenEspecialOTrascendencia'] = '01'
 
