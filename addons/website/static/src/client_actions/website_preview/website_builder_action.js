@@ -532,7 +532,12 @@ export class WebsiteBuilderClientAction extends Component {
     }
 
     get websiteId() {
-        return this.props.websiteId || router.current.website_id || this.websiteService.currentWebsiteId || false;
+        return (
+            this.props.websiteId ||
+            router.current.website_id ||
+            this.websiteService.currentWebsiteId ||
+            false
+        );
     }
 
     waitForIframeReady() {
@@ -744,7 +749,7 @@ export class WebsiteBuilderClientAction extends Component {
         }
         ev.preventDefault();
         const path = this.websiteService.contentWindow.location;
-        const debugMode = this.env.debug ? `&debug=${this.env.debug}` : "";
+        const debugMode = odoo.debug ? `&debug=${odoo.debug}` : "";
         redirect(
             `/odoo/action-website.website_preview?path=${encodeURIComponent(path)}${debugMode}`
         );
