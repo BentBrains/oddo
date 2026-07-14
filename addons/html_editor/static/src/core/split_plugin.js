@@ -121,7 +121,7 @@ export class SplitPlugin extends Plugin {
             },
         ],
         is_selection_blocker_predicates: (blocker) => {
-            if (this.isUnsplittable(blocker)) {
+            if (this.isUnsplittable(blocker) && isBlock(blocker)) {
                 return true;
             }
         },
