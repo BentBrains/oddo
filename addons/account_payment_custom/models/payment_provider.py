@@ -1,10 +1,29 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-from odoo import api, models
+from odoo import api, fields, models
 
 
 class PaymentProvider(models.Model):
     _inherit = "payment.provider"
+
+    bank_account_id = fields.Many2one(
+        string="Bank Account",
+        comodel_name="res.partner.bank",
+        domain='[("partner_id", "=", company_partner_id)]',
+        compute="_compute_bank_account_id",
+        store=True,
+        readonly=False,
+        copy=False,
+        check_company=True,
+    )
+    company_partner_id = fields.Many2one(comodel_name="res.partner", related="company_id.partner_id")
+
+    # === COMPUTE METHODS === #
+
+    @api.depends("company_id")
+    def _compute_bank_account_id(self):
+        for provider in self:
+            provider.bank_account_id = provider.company_id.partner_id.bank_ids[:1]
 
     # === CRUD METHODS === #
 
@@ -55,3 +74,11 @@ class PaymentProvider(models.Model):
         if self.code == "custom" and self.custom_mode == "wire_transfer":
             return self.custom_mode
         return res
+
+    # === BUSINESS METHODS === #
+
+    def _get_custom_bank_account(self):
+        """Override of `payment_custom` to return the provider's configured bank account."""
+        if self.custom_mode == "wire_transfer":
+            return self.bank_account_id
+        return super()._get_custom_bank_account()

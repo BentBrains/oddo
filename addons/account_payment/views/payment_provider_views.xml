@@ -19,15 +19,6 @@
                     required="code not in ['none', 'custom']"
                 />
             </group>
-            <group name="provider_config_bank" position="inside">
-                <field
-                    name="bank_account_id"
-                    context="{
-                        'default_company_id': company_id,
-                        'default_partner_id': company_partner_id,
-                    }"
-                />
-            </group>
             <field name="minimum_amount" position="before">
                 <field
                     name="available_pricelist_ids"

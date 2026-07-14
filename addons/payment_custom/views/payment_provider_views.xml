@@ -33,13 +33,6 @@
             <group name="provider_config_others" position="attributes">
                 <attribute name="invisible" separator="or" add="code == 'custom'"/>
             </group>
-            <group name="provider_config_bank" position="attributes">
-                <attribute
-                    name="invisible"
-                    separator="and"
-                    add="not (code == 'custom' and custom_mode == 'wire_transfer')"
-                />
-            </group>
             <page name="messages" position="attributes">
                 <attribute name="invisible" separator="or" add="custom_mode == 'pay_on_invoice'"/>
             </page>

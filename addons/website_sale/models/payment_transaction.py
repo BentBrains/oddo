@@ -31,13 +31,8 @@ class PaymentTransaction(models.Model):
                 " does not match the amount of your cart. Please contact the responsible of"
                 " the shop for more information."
             )
-        if is_website_order and self.state == "pending":
-            provider_sudo = self.provider_id.sudo()
-            if (
-                provider_sudo.code == "custom"
-                and provider_sudo.custom_mode in provider_sudo._get_custom_bank_related_modes()
-            ):
-                return Markup("<p>%s</p>") % self.env._(
-                    "Your order will be confirmed after payment is received."
-                )
+        if is_website_order and self.state == "pending" and self._requires_payment_instructions():
+            return Markup("<p>%s</p>") % self.env._(
+                "Your order will be confirmed after payment is received."
+            )
         return super()._get_status_message(order=order, **kwargs)

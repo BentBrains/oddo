@@ -1,7 +1,6 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 from odoo.fields import Domain
 
 from odoo.addons.payment_custom import const
@@ -28,23 +27,6 @@ class PaymentProvider(models.Model):
     )
 
     # === CRUD METHODS ===#
-
-    def _check_required_if_provider(self):
-        """Check that `bank_account_id` have been filled for wire transfer provider."""
-        if "bank_account_id" not in self._fields:
-            return super()._check_required_if_provider()
-
-        wire_transfer_without_bank = self.filtered(
-            lambda provider: (
-                provider.is_live
-                and provider.custom_mode == "wire_transfer"
-                and not provider.bank_account_id
-            )
-        )
-        if wire_transfer_without_bank:
-            raise ValidationError(self.env._("Bank account must be filled for Wire Transfer."))
-
-        super()._check_required_if_provider()
 
     def copy_data(self, default=None):
         vals_list = super().copy_data(default=default)
@@ -81,22 +63,9 @@ class PaymentProvider(models.Model):
         """Return the bank account configured on the custom provider.
 
         :return: The bank account of the provider.
-        :rtype: record of `res.partner.bank` or None
+        :rtype: record of `res.partner.bank`
         """
-        if (
-            self.custom_mode in self._get_custom_bank_related_modes()
-            and "bank_account_id" in self._fields
-        ):
-            return self.bank_account_id
-
-    @api.model
-    def _get_custom_bank_related_modes(self):
-        """Return custom modes that rely on bank details.
-
-        :return: The list of custom modes.
-        :rtype: list
-        """
-        return ["wire_transfer"]
+        return self.env["res.partner.bank"]
 
     def _get_custom_qr_bank_account(self):
         """Return the bank account used to generate QR codes for custom providers."""
