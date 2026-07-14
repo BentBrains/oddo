@@ -27,10 +27,6 @@ class ProductProduct(models.Model):
         compute="_compute_product_website_url",
     )
 
-    stock_notification_ids = fields.One2many(
-        "product.stock.notification", "product_id", string="Back in stock Notifications"
-    )
-
     # === COMPUTE METHODS ===#
 
     @api.depends_context("lang", "notification_website_id")
@@ -40,7 +36,7 @@ class ProductProduct(models.Model):
         for product in self:
             query_params = {}
             if (website_id := self.env.context.get("notification_website_id")) and (
-                website := self.env["website"].browse(website_id).exists()
+                website := self.env["website"].browse(website_id)
             ):
                 base = urlsplit(website.get_base_url())
                 url = urlsplit(product.product_tmpl_id.website_url)._replace(
@@ -338,16 +334,18 @@ class ProductProduct(models.Model):
 
     def _has_stock_notification(self, partner, website):
         self.ensure_one()
-        return (
+        return bool(
             self
             .env["product.stock.notification"]
             .sudo()
-            .search_count([
-                ("product_id", "=", self.id),
-                ("website_id", "=", website.id),
-                ("partner_id", "=", partner.id),
-            ])
-            > 0
+            .search_count(
+                [
+                    ("product_id", "=", self.id),
+                    ("website_id", "=", website.id),
+                    ("partner_id", "=", partner.id),
+                ],
+                limit=1,
+            )
         )
 
     def _get_max_quantity(self, website, sale_order, **kwargs):
