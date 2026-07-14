@@ -1129,11 +1129,11 @@ describe("color preview", () => {
         await animationFrame();
         await hover("button[data-color='o-color-1']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-1");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-1");
         await hover(".o-we-toolbar .o-select-color-foreground");
         await animationFrame();
-        expect("span").toHaveCount(0);
+        expect(".odoo-editor-editable span").toHaveCount(0);
     });
 
     test("preview color and close dropdown should revert the preview", async () => {
@@ -1145,11 +1145,11 @@ describe("color preview", () => {
         await animationFrame();
         await hover("button[data-color='o-color-1']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-1");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-1");
         await press("escape");
         await animationFrame();
-        expect("span").toHaveCount(0);
+        expect(".odoo-editor-editable span").toHaveCount(0);
     });
 
     test("preview color and then apply works with undo/redo", async () => {
@@ -1161,22 +1161,22 @@ describe("color preview", () => {
         await animationFrame();
         await hover("button[data-color='o-color-1']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-1");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-1");
         await hover("button[data-color='o-color-2']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-2");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-2");
         await click("button[data-color='o-color-2']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-2");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-2");
         await animationFrame();
         execCommand(editor, "historyUndo");
-        expect("span").toHaveCount(0);
+        expect(".odoo-editor-editable span").toHaveCount(0);
         execCommand(editor, "historyRedo");
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-2");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-2");
     });
 
     test("preview color are not restored when undo", async () => {
@@ -1188,17 +1188,17 @@ describe("color preview", () => {
         await animationFrame();
         await hover("button[data-color='o-color-1']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-1");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-1");
         await hover("button[data-color='o-color-2']");
         await animationFrame();
-        expect("span").toHaveCount(1);
-        expect("span").toHaveClass("text-o-color-2");
+        expect(".odoo-editor-editable span").toHaveCount(1);
+        expect(".odoo-editor-editable span").toHaveClass("text-o-color-2");
         await press("escape");
         await animationFrame();
-        expect("span").toHaveCount(0);
+        expect(".odoo-editor-editable span").toHaveCount(0);
         execCommand(editor, "historyUndo");
-        expect("span").toHaveCount(0);
+        expect(".odoo-editor-editable span").toHaveCount(0);
     });
 
     test("should preview color in table on hover in solid tab", async () => {
@@ -1301,12 +1301,12 @@ describe("color preview", () => {
             <p data-selection-placeholder=""><br></p><table class="table table-bordered o_table o_selected_table">
                 <tbody>
                     <tr>
-                        <td class="o_selected_td o_selected_td_bg_color_preview bg-black" style="${defaultTextColor}">
+                        <td class="o_selected_td bg-black o_selected_td_bg_color_preview" style="${defaultTextColor}">
                             <p>[<br></p>
                         </td>
                     </tr>
                     <tr>
-                        <td class="o_selected_td o_selected_td_bg_color_preview bg-black" style="${defaultTextColor}">
+                        <td class="o_selected_td bg-black o_selected_td_bg_color_preview" style="${defaultTextColor}">
                             <p>]<br></p>
                         </td>
                     </tr>
@@ -1338,7 +1338,7 @@ describe("color preview", () => {
     test("should preview selected text color when tabbing", async () => {
         await setupEditor(
             `<p>
-                This is a <font style="color: rgb(255, 0, 0);">[test]</font>.
+                This is a <span style="color: rgb(255, 0, 0);">[test]</span>.
             </p>`
         );
 
@@ -1353,10 +1353,10 @@ describe("color preview", () => {
         await animationFrame();
         await press("Tab"); // Tab to Trash
         await animationFrame();
-        expect("font").toHaveCount(0); // The color was deleted
+        expect(".odoo-editor-editable span").toHaveCount(0); // The color was deleted
         await press("Tab"); // Tab to 1st color
         await animationFrame();
-        expect("font").toHaveStyle({ color: "rgb(113, 75, 103)" });
+        expect(".odoo-editor-editable span").toHaveStyle({ color: "rgb(113, 75, 103)" });
     });
 
     test("should preview when changing custom color", async () => {
@@ -1369,10 +1369,10 @@ describe("color preview", () => {
         await click(".btn:contains('Custom')");
         await animationFrame();
         await contains(".o_font_color_selector .o_color_pick_area").click();
-        expect("p font").toHaveAttribute("style");
+        expect("p span").toHaveAttribute("style");
         await press("Escape"); // Close tab and cancel preview.
         await animationFrame();
-        expect("font").toHaveCount(0); // The color was deleted
+        expect(".odoo-editor-editable span").toHaveCount(0); // The color was deleted
     });
 
     test("should show the custom color preview in a color button", async () => {
@@ -1387,8 +1387,8 @@ describe("color preview", () => {
         const colorBtnsLength = queryAll(".o_colorpicker_section:first .o_color_button").length;
         await contains(".o_font_color_selector .o_color_pick_area").click();
         await animationFrame();
-        expect("p font").toHaveAttribute("style");
-        const color = queryOne("p font").style.color;
+        expect("p span").toHaveAttribute("style");
+        const color = queryOne("p span").style.color;
         const hexInputEl = await getIframeInput(
             ".o_font_color_selector .o_color_picker_inputs iframe.o_hex_iframe",
             "input[name='hex_input']"
@@ -1418,8 +1418,8 @@ describe("color preview", () => {
         // 2. Update custom color: should show the preview button with the
         // selected value.
         await contains(".o_font_color_selector .o_color_pick_area").click();
-        expect("p font").toHaveAttribute("style");
-        const color = queryOne("p font").style.color;
+        expect("p span").toHaveAttribute("style");
+        const color = queryOne("p span").style.color;
         const hexInputEl = await getIframeInput(
             ".o_font_color_selector .o_color_picker_inputs iframe.o_hex_iframe",
             "input[name='hex_input']"
@@ -1443,8 +1443,8 @@ describe("color preview", () => {
         await click(".btn:contains('Custom')");
         await animationFrame();
         await contains(".o_font_color_selector .o_color_pick_area").click();
-        expect("p font").toHaveAttribute("style");
-        const color = queryOne("p font").style.color;
+        expect("p span").toHaveAttribute("style");
+        const color = queryOne("p span").style.color;
         const hexInputEl = await getIframeInput(
             ".o_font_color_selector .o_color_picker_inputs iframe.o_hex_iframe",
             "input[name='hex_input']"
@@ -1485,7 +1485,7 @@ describe("color preview", () => {
         await animationFrame();
         await contains(".o_font_color_selector .o_color_pick_area").click();
         expect("p span").toHaveAttribute("style");
-        const color = queryOne("p font").style.color;
+        const color = queryOne("p span").style.color;
         await press("Enter");
         await animationFrame();
         expect("p span").toHaveStyle({ color });
@@ -1511,7 +1511,7 @@ describe("color preview", () => {
         expect("p span").not.toHaveAttribute("class");
         await press("Escape"); // Close tab and cancel preview.
         await animationFrame();
-        expect("span").toHaveCount(0); // The color was deleted
+        expect(".odoo-editor-editable span").toHaveCount(0); // The color was deleted
     });
 
     test("should not preview the custom color if it was not modified first", async () => {
@@ -1558,7 +1558,7 @@ describe("color preview", () => {
         expect("p span").toHaveClass("text-gradient");
         await hover(".btn:contains('Gradient')");
         await animationFrame();
-        expect("span").toHaveCount(0); // The color was deleted
+        expect(".odoo-editor-editable span").toHaveCount(0); // The color was deleted
     });
 
     test("should not apply the custom color when confirming another tab's color", async () => {
@@ -1572,7 +1572,7 @@ describe("color preview", () => {
         await animationFrame();
         await contains(".o_font_color_selector .o_color_pick_area").click();
         expect("p span").toHaveAttribute("style");
-        const customColor = queryOne("p font").style.color;
+        const customColor = queryOne("p span").style.color;
         await click(".btn:contains('Solid')");
         await animationFrame();
         await contains(".o_color_button[data-color='#FF00FF']").click();
@@ -1628,7 +1628,7 @@ describe("color preview", () => {
         });
         await press("Escape"); // Close tab and cancel preview.
         await animationFrame();
-        expect("span").toHaveCount(0); // Gradient was canceled
+        expect(".odoo-editor-editable span").toHaveCount(0); // Gradient was canceled
     });
 
     test("should apply the gradient when pressing Enter on an input field", async () => {
