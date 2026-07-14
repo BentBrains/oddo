@@ -25,6 +25,7 @@ class AccountMove(models.Model):
             return 'l10n_gcc_invoice.l10n_gcc_report_invoice_document'
         return super()._get_name_invoice_report()
 
+<<<<<<< 58f3aac877fa29154cbda0dcb7966721559259ef
     def _l10n_gcc_get_invoice_title(self):
         """To be overriden by inheriting modules implementing a custom invoice title"""
         self.ensure_one()
@@ -37,6 +38,10 @@ class AccountMove(models.Model):
 
         return num2words(number, lang=lang).title()
 
+||||||| 6859fbf063fe9e25d5f41f695554cc11feea3c77
+=======
+    # TODO: Remove in master
+>>>>>>> 19669f752f498a5423d2b66d08decb1b41fc982c
     def _load_narration_translation(self):
         # Workaround to have the english/arabic version of the payment terms
         # in the report
@@ -63,16 +68,15 @@ class AccountMove(models.Model):
             )
         moves_to_fix.modified(['narration'])
 
+    # TODO: Remove in master
     @api.model_create_multi
     def create(self, vals_list):
         moves = super().create(vals_list)
-        moves._load_narration_translation()
         return moves
 
+    # TODO: Remove in master
     def _compute_narration(self):
         super()._compute_narration()
-        # Only update translations of real records
-        self.filtered('id')._load_narration_translation()
 
 
 class AccountMoveLine(models.Model):
