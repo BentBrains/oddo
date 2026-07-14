@@ -975,8 +975,16 @@ export class SelfOrder extends Reactive {
         link.click();
     }
 
+    getAvailablePresets() {
+        const presets = this.models["pos.preset"].getAll();
+
+        return this.router.getTableIdentifier() != null || this.kioskMode
+            ? presets
+            : presets.filter((preset) => preset.service_at !== "table");
+    }
+
     hasPresets() {
-        return this.config.use_presets && this.models["pos.preset"].length > 1;
+        return this.config.use_presets && this.getAvailablePresets().length > 1;
     }
 
     get orderLineNotSend() {
