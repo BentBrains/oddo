@@ -182,7 +182,9 @@ class HrAttendance(models.Model):
 
     def _get_employee_calendar(self):
         self.ensure_one()
-        return self.employee_id.resource_calendar_id or self.employee_id.company_id.resource_calendar_id
+        if self.employee_id.sudo().is_flexible:
+            return self.employee_id.company_id.resource_calendar_id
+        return self.employee_id.resource_calendar_id
 
     @api.depends('check_in', 'check_out')
     def _compute_worked_hours(self):
@@ -591,7 +593,7 @@ class HrAttendance(models.Model):
             [('check_out', '=', False),
              ('employee_id.company_id.auto_check_out', '=', True),
              ('employee_id.company_id.auto_check_out_mode', '=', 'tolerance'),
-             ('employee_id.resource_calendar_id', '!=', False)]
+             ('employee_id.is_flexible', '=', False)]
         )
 
         if not to_verify:
