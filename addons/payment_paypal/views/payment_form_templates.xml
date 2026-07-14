@@ -4,23 +4,10 @@
     <template id="payment_paypal.method_form" inherit_id="payment.method_form">
         <input name="o_payment_radio" position="attributes">
             <attribute name="t-att-data-paypal-inline-form-values">
-                provider_sudo._paypal_get_inline_form_values(currency, partner_id, pm_sudo.code)
+                provider_sudo._paypal_get_inline_form_values(currency, partner_id)
             </attribute>
             <attribute name="t-att-data-paypal-color">
                 "blue"
-            </attribute>
-        </input>
-    </template>
-
-    <template id="payment_paypal.token_form" inherit_id="payment.token_form">
-        <input name="o_payment_radio" position="attributes">
-            <attribute name="t-att-data-paypal-inline-form-values">
-                provider_sudo._paypal_get_inline_form_values(
-                    currency, partner_id, token_sudo.payment_method_id.code
-                ) if provider_sudo.code == 'paypal' else None
-            </attribute>
-            <attribute name="t-att-data-payment-method-code">
-                token_sudo.payment_method_id.code if provider_sudo.code == 'paypal' else None
             </attribute>
         </input>
     </template>

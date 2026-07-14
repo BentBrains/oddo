@@ -156,6 +156,10 @@ class PaymentTransaction(models.Model):
         return payment_method_data
 
     def _paypal_add_paypal_data(self, payment_method_data, invoice_address_vals):
+        if self.token_id:
+            payment_method_data["vault_id"] = self.token_id.provider_ref
+            return payment_method_data
+
         first_name, last_name = payment_utils.split_partner_name(self.partner_name)
         payment_method_data.update({
             **invoice_address_vals,

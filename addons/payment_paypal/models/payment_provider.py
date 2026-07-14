@@ -6,12 +6,10 @@ from datetime import timedelta
 
 from odoo import _, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import urls
 
 from odoo.addons.payment import utils as payment_utils
 from odoo.addons.payment.logging import get_payment_logger
 from odoo.addons.payment_paypal import const
-from odoo.addons.payment_paypal.controllers.main import PaypalController
 
 _logger = get_payment_logger(__name__)
 
@@ -98,7 +96,8 @@ class PaymentProvider(models.Model):
                 "PayPal: " + self.env._("You must have an HTTPS connection to generate a webhook.")
             )
         data = {
-            "url": urls.urljoin(base_url, PaypalController._webhook_url),
+            # "url": urls.urljoin(base_url, PaypalController._webhook_url),
+            "url": "https://countably-unteamed-sophia.ngrok-free.dev/payment/paypal/webhook/",
             "event_types": [{"name": "*"}],
         }
         webhook_data = self._send_api_request("POST", "/v1/notifications/webhooks", json=data)
@@ -239,16 +238,13 @@ class PaymentProvider(models.Model):
             return None
         return set(response_content.get("eligible_methods", {}))
 
-    def _paypal_get_inline_form_values(
-        self, currency=None, partner_id=None, payment_method_code=None
-    ):
+    def _paypal_get_inline_form_values(self, currency=None, partner_id=None):
         """Return a serialized JSON of the required values to render the inline form.
 
         Note: `self.ensure_one()`
 
         :param res.currency currency: The transaction currency.
         :param int partner_id: The partner making the payment, as a `res.partner` id.
-        :param str payment_method_code: The code of the payment method the form is rendered for.
         :return: The JSON serial of the required values to render the inline form.
         :rtype: str
         """
@@ -259,51 +255,7 @@ class PaymentProvider(models.Model):
             "currency_code": currency and currency.name,
             "country_code": partner.country_code,
         }
-
-        if payment_method_code == "paypal":
-            inline_form_values["user_id_token"] = self._paypal_get_user_id_token(partner_id)
         return json.dumps(inline_form_values)
-
-    def _paypal_get_user_id_token(self, partner_id):
-        """Generate a PayPal user ID token identifying a returning customer.
-
-        :param int partner_id: The partner making the payment, as a `res.partner` id.
-        :return: The user ID token, or `None` if the partner has no vaulted PayPal account.
-        :rtype: str | None
-        """
-        self.ensure_one()
-
-        token_sudo = (
-            self
-            .env["payment.token"]
-            .sudo()
-            .search(
-                [
-                    ("provider_id", "=", self.id),
-                    ("partner_id", "=", partner_id),
-                    ("paypal_customer_id", "!=", False),
-                ],
-                limit=1,
-            )
-        )
-        customer_id = token_sudo.paypal_customer_id
-        if not customer_id:
-            return None
-        try:
-            response_content = self._send_api_request(
-                "POST",
-                "/v1/oauth2/token",
-                data={
-                    "grant_type": "client_credentials",
-                    "response_type": "id_token",
-                    "target_customer_id": customer_id,
-                },
-                is_refresh_token_request=True,
-            )
-        except ValidationError:
-            _logger.warning("Could not generate a PayPal user ID token.")
-            return None
-        return response_content.get("id_token")
 
     def _get_reset_values(self):
         """Override of `payment` to supply the provider-specific credential values to reset."""
