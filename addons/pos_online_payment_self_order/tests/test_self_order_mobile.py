@@ -15,7 +15,8 @@ class TestSelfOrderMobile(SelfOrderCommonTest, OnlinePaymentCommon):
 
     def _fake_online_payment(self, pos_order_id, access_token, expected_payment_provider_id, exit_route=None, confirmation_page=True):
         res = super()._fake_online_payment(pos_order_id, access_token, expected_payment_provider_id, exit_route=exit_route, confirmation_page=confirmation_page)
-        self.env.ref('payment.cron_post_process_payment_tx').method_direct_trigger()  # Cron triggered in _handle_notification_data()
+        # Post-process through the cron, as _update_transaction() bypasses the processing
+        self.env.ref('payment.cron_post_process_payment_tx').method_direct_trigger()
         return res
 
     @classmethod

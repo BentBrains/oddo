@@ -7,10 +7,10 @@ export class PaymentStatus extends Interaction {
     static selector = "div[name='o_payment_status']";
 
     setup() {
-        // Create a bus listener to trigger post-processing
+        // Create a bus listener to poll the status once the transaction is processed
         this.notificationType = "payment.notify_transaction_processed";
         this.notificationChannel = this.el.dataset.notificationChannel;
-        this.onProcessingCompleteBind = this.onProcessingComplete.bind(this);
+        this.onProcessingCompleteBind = () => this.onProcessingComplete(true);
         this.busService = this.services.bus_service;
         this.busService.addChannel(this.notificationChannel);
         this.busService.subscribe(this.notificationType, this.onProcessingCompleteBind);
@@ -25,22 +25,28 @@ export class PaymentStatus extends Interaction {
         // Trigger immediate processing instead of waiting for the next scheduled cron run
         await rpc("/payment/process");
 
-        // Trigger immediate post-processing as fallback for the case where the bus notification was
-        // sent before we had time to subscribe to the channel
+        // Poll the status as fallback for the case where the bus notification was sent before we
+        // had time to subscribe to the channel
         await this.onProcessingComplete();
     }
 
     /**
-     * Run the post-processing and wait for it to redirect the user when a final state is reached.
+     * Poll the transaction status and redirect the user when a final state is reached.
      *
+     * The redirect requires the transaction to be post-processed, unless the poll was triggered
+     * by the bus notification, which guarantees that the post-processing was either executed or
+     * deferred to the post-processing cron.
+     *
+     * @param {boolean} fromNotification - Whether the poll was triggered by the bus notification.
      * @returns {Promise<void>}
      */
-    async onProcessingComplete() {
-        const postProcessingData = await rpc(
-            "/payment/post_process", { csrf_token: odoo.csrf_token }
-        );
-        const { provider_code, state, is_post_processed, landing_route } = postProcessingData;
-        if (is_post_processed && PaymentStatus.getFinalStates(provider_code).has(state)) {
+    async onProcessingComplete(fromNotification = false) {
+        const statusData = await rpc("/payment/status/poll", { csrf_token: odoo.csrf_token });
+        const { provider_code, state, is_post_processed, landing_route } = statusData;
+        if (
+            (is_post_processed || fromNotification)
+            && PaymentStatus.getFinalStates(provider_code).has(state)
+        ) {
             this.redirectToLandingPage(landing_route);
         }
     }

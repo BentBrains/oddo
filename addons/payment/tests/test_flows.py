@@ -407,3 +407,12 @@ class TestFlows(PaymentHttpCommon):
 
         show_tokenize_input = PaymentPortal._compute_show_tokenize_input_mapping(self.provider)
         self.assertDictEqual(show_tokenize_input, {self.provider.id: True})
+
+    def test_polling_status_does_not_post_process_transaction(self):
+        route_values = self._prepare_transaction_values(self.payment_method_id, None, "direct")
+        with mute_logger("odoo.addons.payment.models.payment_transaction"):
+            self._get_processing_values(**route_values)
+        PaymentTransaction = self.registry["payment.transaction"]
+        with patch.object(PaymentTransaction, "_post_process") as post_process_mock:
+            self.make_jsonrpc_request(self._build_url("/payment/status/poll"), {})
+        self.assertEqual(post_process_mock.call_count, 0)
