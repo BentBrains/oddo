@@ -25,6 +25,33 @@ import { registry } from "@web/core/registry";
     ],
     });
 
+    registry.category("web_tour.tours").add('test_stock_route_diagram_report_multi_warehouse', {
+        steps: () => [
+        {
+            trigger: ".o_breadcrumb",
+        },
+    {
+        trigger: '.o_kanban_record',
+        run: "click",
+    },
+    {
+        trigger: '.nav-item > a:contains("Inventory")',
+        run: "click",
+    },
+    {
+        trigger: '.btn[id="stock.view_diagram_button"]',
+        run: "click",
+    },
+    {
+        trigger: '.btn[name="print_report"]',
+        run: "click",
+    },
+    {
+        trigger: ':iframe .o_report_stock_rule',
+    },
+    ],
+    });
+
 registry.category("web_tour.tours").add("test_context_from_warehouse_filter", {
     steps: () => [
         // Add "foo" to the warehouse context key

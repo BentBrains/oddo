@@ -19,7 +19,10 @@ class TestStockReportTour(HttpCase):
         })
         url = self._get_report_url()
 
-        self.start_tour(url, 'test_stock_route_diagram_report', login='admin', timeout=180)
+        multi_warehouse = self.env.ref('stock.group_stock_multi_warehouses') in self.env.ref('base.group_user').implied_ids
+        tour = 'test_stock_route_diagram_report_multi_warehouse' if multi_warehouse else 'test_stock_route_diagram_report'
+
+        self.start_tour(url, tour, login='admin', timeout=180)
 
     def test_context_from_warehouse_filter(self):
         """
