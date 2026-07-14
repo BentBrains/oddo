@@ -74,7 +74,7 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @typedef {((node: Node, formatName: string, options: { applyStyle: boolean, formatProps: object }) => Node | undefined)[]} formattable_node_providers
  * @typedef {((selection: EditorSelection) => boolean | undefined)[]} can_format_content_predicates
  * @typedef {((className: string) => boolean | undefined)[]} is_format_class_predicates
- * @typedef {((node: Node) => boolean | undefined)[]} is_formattable_node_predicates
+ * @typedef {((node: Node, formatName: string) => boolean | undefined)[]} is_formattable_node_predicates
  * @typedef {((node: Node) => boolean | undefined)[]} can_remove_format_predicates
  * @typedef {((ancestor: Node, formatName: string, formatProps: object) => boolean | undefined)[]} is_format_split_boundary_predicates
  * @typedef {((formatProps: object, formatName: string) => object)[]} format_props_processors
@@ -375,10 +375,17 @@ export class FormatPlugin extends Plugin {
      * @param {Node[]} [targetedNodes]
      * @returns {Node[]} Subset of targetedNodes that are formattable.
      */
-    getFormattableNodes(targetedNodes = this.dependencies.selection.getTargetedNodes()) {
+    getFormattableNodes(
+        targetedNodes = this.dependencies.selection.getTargetedNodes(),
+        formatName
+    ) {
         const systemNodesSelector = this.getResource("system_node_selectors").join(", ");
         return targetedNodes.filter((node) => {
-            const predicatesResult = this.checkPredicates("is_formattable_node_predicates", node);
+            const predicatesResult = this.checkPredicates(
+                "is_formattable_node_predicates",
+                node,
+                formatName
+            );
             if (predicatesResult !== undefined) {
                 return predicatesResult;
             }
@@ -408,7 +415,7 @@ export class FormatPlugin extends Plugin {
      * @returns {boolean}
      */
     hasFormat(format, targetedNodes = this.dependencies.selection.getTargetedNodes()) {
-        const nodes = this.getFormattableNodes(targetedNodes);
+        const nodes = this.getFormattableNodes(targetedNodes, format);
         const isFormatted = this.getFormatSpec(format).isFormatted;
         return nodes.some((n) => isFormatted(n, { editable: this.editable }));
     }
@@ -424,7 +431,7 @@ export class FormatPlugin extends Plugin {
     isFormatActive(format, targetedNodes = this.dependencies.selection.getTargetedNodes()) {
         const isFormatted = this.getFormatSpec(format).isFormatted;
         let hasFormatted = false;
-        for (const node of this.getFormattableNodes(targetedNodes)) {
+        for (const node of this.getFormattableNodes(targetedNodes, format)) {
             if (isFormatted(node, { editable: this.editable })) {
                 hasFormatted = true;
             } else if (!/^\s+$/.test(node.nodeValue)) {
@@ -507,7 +514,7 @@ export class FormatPlugin extends Plugin {
         const formatSpec = this.getFormatSpec(formatName);
         const unformattedNodes = [
             ...new Set(
-                this.getFormattableNodes(targetedNodes).flatMap((node) => {
+                this.getFormattableNodes(targetedNodes, formatName).flatMap((node) => {
                     let target;
                     for (const provider of this.getResource(
                         "formattable_node_providers",
@@ -520,7 +527,12 @@ export class FormatPlugin extends Plugin {
                     }
                     if (
                         target &&
-                        (this.checkPredicates("is_formattable_node_predicates", target) ?? true) &&
+                        (this.checkPredicates(
+                            "is_formattable_node_predicates",
+                            target,
+                            formatName
+                        ) ??
+                            true) &&
                         // A format may target a block only if it can be undone on
                         // that block: either it exposes a neutral style to
                         // override the inherited value, or it fully owns

@@ -131,6 +131,18 @@ export class IconPlugin extends Plugin {
             },
         ],
         click_overrides: this.onClickIcon.bind(this),
+        // An icon is an element (`<span class="fa ...">`), not editable text.
+        // Treat it as a formattable node - only for color/background - so the
+        // colour is applied to the icon element itself instead of wrapping it
+        // in a colored span. Other formats (bold, italic, ...) keep ignoring it.
+        is_formattable_node_predicates: (node, formatName) => {
+            if (
+                (formatName === "color" || formatName === "backgroundColor") &&
+                isIconElement(node)
+            ) {
+                return true;
+            }
+        },
         would_feff_be_legit_predicates: (node) => {
             if (
                 (node.previousSibling && isIconElement(closestElement(node.previousSibling))) ||
