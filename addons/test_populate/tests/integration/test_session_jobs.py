@@ -174,6 +174,33 @@ class TestSessionFieldGeneration(PopulateTestCase):
         products = self.env['test_populate.product'].browse(product_ids)
         self.assertTrue(all(p.name == 'Fixed' for p in products))
 
+    def test_create_job_applies_context(self):
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Create Context Test',
+            'definition_json': [{
+                'type': 'create',
+                'model': 'test_populate.customer',
+                'count': 1,
+                'context': {
+                    'populate_default_notes': 'Created from context',
+                },
+                'fields': {
+                    'name': {'eval': '"Context Customer"'},
+                    'email': {'eval': '"context@example.com"'},
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        customer_id = self.env['populate.model.data'].search([
+            ('session_id', '=', session.id),
+            ('res_model', '=', 'test_populate.customer'),
+        ]).res_id
+        customer = self.env['test_populate.customer'].browse(customer_id)
+        self.assertEqual(customer.notes, 'Created from context')
+
 
 class TestWriteJobTargeting(PopulateTestCase):
 
@@ -322,6 +349,28 @@ class TestWriteJobTargeting(PopulateTestCase):
         self.assertEqual(us_supplier.notes, "Domain update")
         self.assertFalse(ca_supplier.notes)
 
+    def test_write_job_without_ref_or_domain_updates_all_records(self):
+        suppliers = self.env['test_populate.supplier'].create([
+            {'name': 'Implicit Domain Supplier 1'},
+            {'name': 'Implicit Domain Supplier 2'},
+        ])
+
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Write Implicit Empty Domain Blueprint',
+            'definition_json': [{
+                'type': 'write',
+                'model': 'test_populate.supplier',
+                'fields': {
+                    'notes': {'eval': '"Implicit empty domain"'},
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        self.assertTrue(all(supplier.notes == 'Implicit empty domain' for supplier in suppliers))
+
     def test_write_job_with_ref_and_domain_updates_intersection(self):
         blueprint = self.env['populate.blueprint'].create({
             'name': 'Write Ref Domain Blueprint',
@@ -381,6 +430,251 @@ class TestWriteJobTargeting(PopulateTestCase):
         self.assertEqual(us_supplier.notes, "Intersection update")
         self.assertFalse(ca_supplier.notes)
 
+    def test_batched_write_generates_one_value_set_for_recordset(self):
+        customers = self.env['test_populate.customer'].create([
+            {
+                'name': 'Batched Write Customer 1',
+                'email': 'batched-write-1@example.com',
+            },
+            {
+                'name': 'Batched Write Customer 2',
+                'email': 'batched-write-2@example.com',
+            },
+        ])
+
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Batched Write Blueprint',
+            'definition_json': [{
+                'type': 'write',
+                'model': 'test_populate.customer',
+                'domain': f"[('id', 'in', {customers.ids})]",
+                'batched': True,
+                'fields': {
+                    'age': {
+                        'generator': 'misc.counter',
+                        'start': 50,
+                    },
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        self.assertEqual(set(customers.mapped('age')), {50})
+
+
+class TestFunctionJobExecution(PopulateTestCase):
+
+    def test_function_job_calls_each_record_with_generated_args(self):
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Per Record Function Blueprint',
+            'definition_json': [
+                {
+                    'type': 'create',
+                    'model': 'test_populate.customer',
+                    'id': 'function_customers',
+                    'count': 3,
+                    'fields': {
+                        'name': {'eval': '"Customer"'},
+                        'email': {'eval': '"customer@example.com"'},
+                    },
+                },
+                {
+                    'type': 'function',
+                    'model': 'test_populate.customer',
+                    'name': 'populate_set_notes_from_args',
+                    'ref': 'function_customers',
+                    'args': {
+                        'first': {
+                            'generator': 'misc.counter',
+                            'start': 1,
+                        },
+                        'second': {'eval': 'f"generated-for-{first}"'},
+                        'flag': {'eval': 'True'},
+                    },
+                },
+            ],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        customer_ids = self.env['populate.model.data'].search([
+            ('session_id', '=', session.id),
+            ('res_model', '=', 'test_populate.customer'),
+            ('ref', '=', 'function_customers'),
+        ]).mapped('res_id')
+        customers = self.env['test_populate.customer'].browse(customer_ids).sorted('id')
+
+        self.assertEqual(customers.mapped('notes'), [
+            '1|generated-for-1|True|1',
+            '2|generated-for-2|True|1',
+            '3|generated-for-3|True|1',
+        ])
+
+    def test_batched_function_job_calls_recordset_with_one_generated_arg_set(self):
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Batched Function Blueprint',
+            'definition_json': [
+                {
+                    'type': 'create',
+                    'model': 'test_populate.customer',
+                    'id': 'batched_function_customers',
+                    'count': 3,
+                    'fields': {
+                        'name': {'eval': '"Customer"'},
+                        'email': {'eval': '"customer@example.com"'},
+                    },
+                },
+                {
+                    'type': 'function',
+                    'model': 'test_populate.customer',
+                    'name': 'populate_set_notes_from_args',
+                    'ref': 'batched_function_customers',
+                    'batched': True,
+                    'args': {
+                        '0': {
+                            'generator': 'misc.counter',
+                            'start': 10,
+                        },
+                        '1': {
+                            'generator': 'misc.counter',
+                            'start': 110,
+                        },
+                        'flag': {'eval': 'True'},
+                    },
+                },
+            ],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        customer_ids = self.env['populate.model.data'].search([
+            ('session_id', '=', session.id),
+            ('res_model', '=', 'test_populate.customer'),
+            ('ref', '=', 'batched_function_customers'),
+        ]).mapped('res_id')
+        customers = self.env['test_populate.customer'].browse(customer_ids)
+
+        self.assertEqual(set(customers.mapped('notes')), {'10|110|True|3'})
+
+    def test_model_function_job_does_not_require_target_records(self):
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Model Function Blueprint',
+            'definition_json': [{
+                'type': 'function',
+                'model': 'test_populate.customer',
+                'name': 'populate_create_customer_from_model',
+                'domain': "[('email', '=', 'no-target@example.com')]",
+                'args': {
+                    '0': {'eval': '"Model Function Customer"'},
+                    'email': {'eval': '"model-function@example.com"'},
+                    'notes': {'eval': '"created from model method"'},
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        customer = self.env['test_populate.customer'].search([
+            ('email', '=', 'model-function@example.com'),
+        ])
+
+        self.assertEqual(len(customer), 1)
+        self.assertEqual(customer.name, 'Model Function Customer')
+        self.assertEqual(customer.notes, 'created from model method')
+
+    def test_function_job_targets_domain_intersection(self):
+        matching, non_matching = self.env['test_populate.customer'].create([
+            {
+                'name': 'Function Domain Match',
+                'email': 'match@example.com',
+                'age': 30,
+            },
+            {
+                'name': 'Function Domain Skip',
+                'email': 'skip@example.com',
+                'age': 10,
+            },
+        ])
+
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Function Domain Blueprint',
+            'definition_json': [{
+                'type': 'function',
+                'model': 'test_populate.customer',
+                'name': 'populate_set_notes_from_args',
+                'domain': "[('name', '=', 'Function Domain Match')]",
+                'args': {
+                    '0': {'eval': '"domain"'},
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        self.assertEqual(matching.notes, 'domain||False|1')
+        self.assertFalse(non_matching.notes)
+
+    def test_function_job_without_ref_or_domain_targets_all_records(self):
+        customers = self.env['test_populate.customer'].create([
+            {
+                'name': 'Implicit Function Customer 1',
+                'email': 'implicit-function-1@example.com',
+            },
+            {
+                'name': 'Implicit Function Customer 2',
+                'email': 'implicit-function-2@example.com',
+            },
+        ])
+
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Function Implicit Empty Domain Blueprint',
+            'definition_json': [{
+                'type': 'function',
+                'model': 'test_populate.customer',
+                'name': 'populate_set_notes_from_args',
+                'args': {
+                    '0': {'eval': '"implicit"'},
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        function_job = session.job_ids.filtered(lambda job: job.type == 'function')
+        self.assertEqual(function_job.record_count, len(customers))
+
+        start_populate(session)
+
+        self.assertEqual(set(customers.mapped('notes')), {'implicit||False|1'})
+
+    def test_function_job_applies_context(self):
+        customer = self.env['test_populate.customer'].create({
+            'name': 'Function Context Customer',
+            'email': 'function-context@example.com',
+        })
+
+        blueprint = self.env['populate.blueprint'].create({
+            'name': 'Function Context Blueprint',
+            'definition_json': [{
+                'type': 'function',
+                'model': 'test_populate.customer',
+                'name': 'populate_set_notes_from_context',
+                'domain': f"[('id', '=', {customer.id})]",
+                'context': {
+                    'populate_context_notes': 'Function context applied',
+                },
+            }],
+        })
+
+        session = self.env['populate.session'].create({'blueprint_id': blueprint.id})
+        start_populate(session)
+
+        self.assertEqual(customer.notes, 'Function context applied')
 
 class TestWriteJobRecordCount(PopulateTestCase):
 
