@@ -95,6 +95,13 @@ export class ColorPlugin extends Plugin {
             addStyle: (node, props) => {
                 this.colorElement(node, props.color, mode);
             },
+            getFormatProps: (node) => {
+                const el = closestElement(node);
+                const value = getColorOrClass(el, mode)?.value;
+                if (value) {
+                    return { color: value };
+                }
+            },
         })),
         /** Handlers */
         on_all_formats_removed_handlers: this.removeAllColor.bind(this),
