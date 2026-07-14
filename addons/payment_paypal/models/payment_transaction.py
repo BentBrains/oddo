@@ -275,11 +275,14 @@ class PaymentTransaction(models.Model):
         Note: `self.ensure_one()` from :meth:`_tokenize`.
 
         :param dict vault_data: The `resource` of the webhook notification, containing the vault
-                                `id` and the `customer` id.
+                                `id`, the `customer` id, and the saved payment source.
         :return: None
         """
+        payment_source = vault_data.get("payment_source", {}).get(self.payment_method_code, {})
         self._tokenize({
-            "payment_source": {self.payment_method_code: {"attributes": {"vault": vault_data}}}
+            "payment_source": {
+                self.payment_method_code: {**payment_source, "attributes": {"vault": vault_data}}
+            }
         })
 
     def _extract_token_values(self, payment_data):
@@ -316,4 +319,10 @@ class PaymentTransaction(models.Model):
                 ),
             }
 
-        return {"provider_ref": vault_id, "paypal_customer_id": customer_id}
+        return {
+            "provider_ref": vault_id,
+            "paypal_customer_id": customer_id,
+            "payment_details": (
+                payment_data.get("payment_source", {}).get("paypal", {}).get("email_address")
+            ),
+        }

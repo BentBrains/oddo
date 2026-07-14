@@ -192,25 +192,6 @@ export class PaymentForm extends Interaction {
     }
 
     /**
-     * Hide the tokenization checkbox, its label, and the submit button.
-     *
-     * The inputs should typically be hidden when the customer has to perform additional actions in
-     * the inline form. All inputs are automatically shown again when the customer selects another
-     * payment option.
-     *
-     * @private
-     * @return {void}
-     */
-    _hideInputs() {
-        // Hide the tokenization checkbox and its label.
-        const tokenizeContainer = this.el.querySelector('[name="o_payment_tokenize_container"]');
-        tokenizeContainer?.classList.add('d-none');
-
-        // Hide the submit button.
-        this.env.bus.trigger('hidePaymentButton');
-    }
-
-    /**
      * Open the inline form of the selected payment option and collapse the others.
      *
      * @private

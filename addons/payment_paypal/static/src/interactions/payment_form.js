@@ -76,6 +76,9 @@ patch(PaymentForm.prototype, {
         }
 
         if (flow === 'token') {
+            for (const buttonContainer of document.querySelectorAll('#o_paypal_button_container')) {
+                buttonContainer.classList.add('d-none');
+            }
             return;
         }
 
