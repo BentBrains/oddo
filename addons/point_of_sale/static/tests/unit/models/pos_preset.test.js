@@ -25,3 +25,12 @@ test("generateSlots", async () => {
     // expect at least 5 days with slots (Monday to Friday)
     expect(daysWithSlot).toBe(5);
 });
+
+test("full slots remain available in POS", async () => {
+    const store = await setupPosEnv();
+    const preset = store.models["pos.preset"].get(2);
+
+    preset.computeAvailabilities({ ["2019-03-12 12:00:00"]: [1, 2, 3, 4, 5] });
+    const slot = preset.availabilities["2019-03-12"].find((s) => s.time === "2019-03-12 12:00:00");
+    expect(slot.isFull).toBe(true);
+});
