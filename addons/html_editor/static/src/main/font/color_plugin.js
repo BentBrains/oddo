@@ -465,7 +465,8 @@ export class ColorPlugin extends Plugin {
                 !hasColor(font, "color") &&
                 !hasColor(font, "backgroundColor") &&
                 ["FONT", "SPAN"].includes(font.nodeName) &&
-                (!font.hasAttribute("style") || !color)
+                (!font.hasAttribute("style") || !color) &&
+                !font.style.length
             ) {
                 cursors.update(callbacksForCursorUpdate.unwrap(font));
                 for (const child of [...font.childNodes]) {
