@@ -390,6 +390,21 @@ export class ColorPlugin extends Plugin {
             }
             element.style.backgroundImage = newBackgroundImage;
             removeStyle(element, "background-color");
+            if (!color && !element.style.backgroundImage) {
+                // A `background` shorthand sets every background longhand; once
+                // the colour and image are cleared, the rest linger as no-op
+                // `initial` values that would keep an otherwise-empty element
+                // alive and prevent `removeFormat` from unwrapping it. Strip them.
+                removeStyle(
+                    element,
+                    "background-position",
+                    "background-size",
+                    "background-repeat",
+                    "background-attachment",
+                    "background-origin",
+                    "background-clip"
+                );
+            }
         }
 
         const newClassName = oldClassName

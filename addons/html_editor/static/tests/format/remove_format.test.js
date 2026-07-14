@@ -436,45 +436,45 @@ test("should remove text color with shortcut", async () => {
 });
 test("should remove background color (1)", async () => {
     await testEditor({
-        contentBefore: '<div>ab<font style="background: rgb(0, 0, 255);">[cd]</font>ef</div>',
+        contentBefore: '<div>ab<span style="background: rgb(0, 0, 255);">[cd]</span>ef</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter: "<div>ab[cd]ef</div>",
     });
 });
 test("should remove background color (2)", async () => {
     await testEditor({
-        contentBefore: '<div>ab<font style="background: blue">[cd]</font>ef</div>',
+        contentBefore: '<div>ab<span style="background: blue">[cd]</span>ef</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter: "<div>ab[cd]ef</div>",
     });
 });
 test("should remove background color (3)", async () => {
     await testEditor({
-        contentBefore: '<div>ab<font style="background: #00f">[cd]</font>ef</div>',
+        contentBefore: '<div>ab<span style="background: #00f">[cd]</span>ef</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter: "<div>ab[cd]ef</div>",
     });
 });
 test("should remove background color (4)", async () => {
     await testEditor({
-        contentBefore: '<div>ab<font style="background-color: #00f">[cd]</font>ef</div>',
+        contentBefore: '<div>ab<span style="background-color: #00f">[cd]</span>ef</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter: "<div>ab[cd]ef</div>",
     });
 });
 test("should remove background color (5)", async () => {
     await testEditor({
-        contentBefore: '<div>ab<font class="bg-o-color-1">[cd]</font>ef</div>',
+        contentBefore: '<div>ab<span class="bg-o-color-1">[cd]</span>ef</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter: "<div>ab[cd]ef</div>",
     });
 });
 test("should remove background color (6)", async () => {
     await testEditor({
-        contentBefore: '<div>a<font style="background: rgb(255, 0, 0);">b[cd]e</font>f</div>',
+        contentBefore: '<div>a<span style="background: rgb(255, 0, 0);">b[cd]e</span>f</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<div>a<font style="background: rgb(255, 0, 0);">b</font>[cd]<font style="background: rgb(255, 0, 0);">e</font>f</div>',
+            '<div>a<span style="background: rgb(255, 0, 0);">b</span>[cd]<span style="background: rgb(255, 0, 0);">e</span>f</div>',
     });
 });
 test("should remove background color (7)", async () => {
@@ -487,26 +487,26 @@ test("should remove background color (7)", async () => {
 });
 test("should remove background color (8)", async () => {
     await testEditor({
-        contentBefore: '<div>a<font style="background: #ff0000">b[cd]e</font>f</div>',
+        contentBefore: '<div>a<span style="background: #ff0000">b[cd]e</span>f</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<div>a<font style="background: #ff0000">b</font>[cd]<font style="background: #ff0000">e</font>f</div>',
+            '<div>a<span style="background: #ff0000">b</span>[cd]<span style="background: #ff0000">e</span>f</div>',
     });
 });
 test("should remove background color (9)", async () => {
     await testEditor({
-        contentBefore: '<div>a<font style="background-color: #ff0000">b[cd]e</font>f</div>',
+        contentBefore: '<div>a<span style="background-color: #ff0000">b[cd]e</span>f</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<div>a<font style="background-color: #ff0000">b</font>[cd]<font style="background-color: #ff0000">e</font>f</div>',
+            '<div>a<span style="background-color: #ff0000">b</span>[cd]<span style="background-color: #ff0000">e</span>f</div>',
     });
 });
 test("should remove background color (10)", async () => {
     await testEditor({
-        contentBefore: '<div>a<font class="bg-o-color-1">b[cd]e</font>f</div>',
+        contentBefore: '<div>a<span class="bg-o-color-1">b[cd]e</span>f</div>',
         stepFunction: (editor) => execCommand(editor, "removeFormat"),
         contentAfter:
-            '<div>a<font class="bg-o-color-1">b</font>[cd]<font class="bg-o-color-1">e</font>f</div>',
+            '<div>a<span class="bg-o-color-1">b</span>[cd]<span class="bg-o-color-1">e</span>f</div>',
     });
 });
 test("should remove background color with shortcut", async () => {
