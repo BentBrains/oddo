@@ -195,6 +195,7 @@ class TestLivechatBasicFlowHttpCase(HttpCase, TestLivechatCommon):
                         "message_needaction_counter_bus_id": 0,
                         "name": f"Visitor #{self.visitor.id} El Deboulonnator",
                         "requested_by_operator": False,
+                        "livechat_social_account_id": False,
                         "uuid": channel.uuid,
                     }
                 ),
@@ -364,6 +365,7 @@ class TestLivechatBasicFlowHttpCase(HttpCase, TestLivechatCommon):
                     "message_needaction_counter_bus_id": 0,
                     "name": f"Visitor #{self.visitor.id} El Deboulonnator",
                     "requested_by_operator": False,
+                    "livechat_social_account_id": False,
                     "uuid": channel.uuid,
                 },
             )
