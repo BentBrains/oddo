@@ -25,6 +25,15 @@ VariantMixin._onChangeCombinationStock = async function (ev, $parent, combinatio
     if (!combination.is_storable && !has_max_combo_quantity) {
         return;
     }
+<<<<<<< f0c6310efd2a3860b059659dfada7df5554940d5
+||||||| 613f3cb7b2f4813ce6c8f53718a6cca841b081ad
+    const isMainProduct = combination.product_id &&
+        $parent.is('.js_main_product') &&
+        combination.product_id === parseInt(product_id);
+=======
+    const isMainProduct = $parent.is('.js_main_product') &&
+        (!combination.product_id || combination.product_id === parseInt(product_id));
+>>>>>>> eed76caba51a2631c2070c3254c83cb509b5f23a
 
     if (!$parent.is('.js_main_product') || !combination.product_id) {
         // if we're not on product page or the product is dynamic
