@@ -24,3 +24,19 @@ export function getEditingEls(rootEl, { selector, exclude, applyTo }) {
     }
     return targetEls;
 }
+
+/**
+ * Sets the target element href. If no URL is provided, removes the href
+ * attribute to avoid treating elements, such as images, as links and to clean
+ * up empty links.
+ *
+ * @param {HTMLElement} targetEl
+ * @param {string} url
+ */
+export const setHrefUrl = (targetEl, url) => {
+    if (!url) {
+        targetEl.removeAttribute("href");
+        return;
+    }
+    targetEl.setAttribute("href", url);
+};
