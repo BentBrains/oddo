@@ -18,8 +18,12 @@ export class BlockquoteOptionPlugin extends Plugin {
             blockquoteDisableWidthApplyTo: BLOCKQUOTE_DISABLE_WIDTH_APPLY_TO,
             blockquoteParentHandlers: BLOCKQUOTE_PARENT_HANDLERS,
         },
+        can_have_hover_effect_predicates: (el) => {
+            if (el.matches(".s_blockquote")) {
+                return true;
+            }
+        },
     };
 }
-// TODO: as in master, the position of a background image does not work
-// correctly.
+
 registry.category("website-plugins").add(BlockquoteOptionPlugin.id, BlockquoteOptionPlugin);

@@ -10,6 +10,11 @@ export class GridColumnsOptionPlugin extends Plugin {
             SetGridColumnsPaddingAction,
         },
         system_classes: ["o_we_padding_highlight"],
+        can_have_hover_effect_predicates: (el) => {
+            if (el.parentElement.matches(".row")) {
+                return true;
+            }
+        },
     };
 }
 
