@@ -1,6 +1,7 @@
 import { SNIPPET_SPECIFIC, SNIPPET_SPECIFIC_END } from "@html_builder/utils/option_sequence";
 import { Plugin } from "@html_editor/plugin";
 import { registry } from "@web/core/registry";
+import { _t } from "@web/core/l10n/translation";
 import { withSequence } from "@html_editor/utils/resource";
 import { BuilderAction } from "@html_builder/core/builder_action";
 import { BaseOptionComponent } from "@html_builder/core/utils";
@@ -45,11 +46,19 @@ class PopupOptionPlugin extends Plugin {
             CopyAnchorAction,
             SetPopupDelayAction,
         },
+        before_setup_editor_handlers: this.setPopupEditorMessage.bind(this),
         on_cloned_handlers: this.onCloned.bind(this),
+        on_removed_handlers: this.onRemoved.bind(this),
         on_snippet_dropped_handlers: this.onSnippetDropped.bind(this),
         on_will_remove_handlers: this.onWillRemove.bind(this),
         no_parent_containers: ".s_popup",
     };
+
+    setPopupEditorMessage() {
+        for (const popupEl of this.editable.querySelectorAll(".s_popup")) {
+            this.updatePopupEmptyState(popupEl);
+        }
+    }
 
     onCloned({ cloneEl }) {
         if (cloneEl.matches(".s_popup")) {
@@ -60,6 +69,7 @@ class PopupOptionPlugin extends Plugin {
     onSnippetDropped({ snippetEl }) {
         if (snippetEl.matches(".s_popup")) {
             this.assignUniqueID(snippetEl);
+            this.updatePopupEmptyState(snippetEl);
             this.dependencies.history.addCustomMutation({
                 apply: () => {
                     this.dependencies.visibility.toggleTargetVisibility(snippetEl, true);
@@ -68,7 +78,20 @@ class PopupOptionPlugin extends Plugin {
                     this.dependencies.visibility.toggleTargetVisibility(snippetEl, false);
                 },
             });
+        } else if (snippetEl.closest(".s_popup")) {
+            this.updatePopupEmptyState(snippetEl.closest(".s_popup"));
         }
+    }
+
+    updatePopupEmptyState(popupEl) {
+        const modalContentEl = popupEl.querySelector(".modal-content.oe_structure");
+        if (!modalContentEl.hasAttribute("data-editor-message")) {
+            modalContentEl.setAttribute("data-editor-message", _t("Drag blocks here"));
+        }
+        modalContentEl.classList.toggle(
+            "oe_structure_empty_message",
+            !modalContentEl.querySelector(":scope > *:not(.s_popup_close)")
+        );
     }
 
     onWillRemove(el) {
@@ -81,6 +104,13 @@ class PopupOptionPlugin extends Plugin {
                 this.dependencies.visibility.toggleTargetVisibility(el, true);
             },
         });
+    }
+
+    onRemoved({ nextTargetEl }) {
+        const popupEl = nextTargetEl?.closest(".s_popup");
+        if (popupEl) {
+            this.updatePopupEmptyState(popupEl);
+        }
     }
 
     assignUniqueID(editingElement) {
