@@ -465,8 +465,8 @@ export class Thread extends Record {
                 fetch_params: {
                     limit:
                         !around && around !== 0
-                            ? this.store.FETCH_LIMIT
-                            : this.store.FETCH_LIMIT * 2,
+                            ? this.getFetchLimit()
+                            : this.getFetchLimit() * 2,
                     after,
                     around,
                     before,
@@ -512,7 +512,7 @@ export class Thread extends Record {
         } else {
             this.messages.push(...messagesToAdd);
         }
-        if (fetched.length < this.store.FETCH_LIMIT) {
+        if (fetched.length < this.getFetchLimit()) {
             if (epoch === "older") {
                 this.loadOlder = false;
             } else if (epoch === "newer") {
@@ -551,7 +551,10 @@ export class Thread extends Record {
         ) {
             return;
         }
-        const after = this.isLoaded ? this.newestPersistentMessage?.id : undefined;
+        const after = this.getFetchNewMessagesAfter();
+        if (after === undefined && this.isLoaded) {
+            this.messages.splice(0, this.messages.length);
+        }
         let fetched = [];
         try {
             fetched = await this.fetchMessages({ fetchParams: { after }, routeParams });
@@ -585,12 +588,20 @@ export class Thread extends Record {
         this.messages.splice(startIndex, 0, ...filtered);
         Object.assign(this, {
             loadOlder:
-                after === undefined && fetched.length === this.store.FETCH_LIMIT
+                after === undefined && fetched.length === this.getFetchLimit()
                     ? true
-                    : after === undefined && fetched.length !== this.store.FETCH_LIMIT
+                    : after === undefined && fetched.length !== this.getFetchLimit()
                     ? false
                     : this.loadOlder,
         });
+    }
+
+    getFetchNewMessagesAfter() {
+        return this.isLoaded ? this.newestPersistentMessage?.id : undefined;
+    }
+
+    getFetchLimit() {
+        return this.store.FETCH_LIMIT;
     }
 
     getFetchParams() {
@@ -648,7 +659,7 @@ export class Thread extends Record {
         this.loadNewer = messageId !== undefined ? true : false;
         this.loadOlder = true;
         const limit =
-            !messageId && messageId !== 0 ? this.store.FETCH_LIMIT : this.store.FETCH_LIMIT * 2;
+            !messageId && messageId !== 0 ? this.getFetchLimit() : this.getFetchLimit() * 2;
         if (this.messages.length < limit) {
             const olderMessagesCount = this.messages.filter(({ id }) => id < messageId).length;
             const newerMessagesCount = this.messages.filter(({ id }) => id > messageId).length;

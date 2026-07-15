@@ -129,9 +129,7 @@ export class Thread extends Component {
                     this.smoothScrollingPromise,
                 ]);
                 if (this.loadOlderState.isVisible) {
-                    this.props.thread.fetchMoreMessages({
-                        routeParams: this.messageFetchRouteParams,
-                    });
+                    this.onLoadOlderVisible();
                 }
             },
             { ready: false }
@@ -144,10 +142,7 @@ export class Thread extends Component {
                     this.smoothScrollingPromise,
                 ]);
                 if (this.loadNewerState.isVisible) {
-                    this.props.thread.fetchMoreMessages({
-                        epoch: "newer",
-                        routeParams: this.messageFetchRouteParams,
-                    });
+                    this.onLoadNewerVisible();
                 }
             },
             { ready: false }
@@ -540,6 +535,17 @@ export class Thread extends Component {
         this.props.thread.fetchMoreMessages({ routeParams: this.messageFetchRouteParams });
     }
 
+    onLoadOlderVisible() {
+        this.props.thread.fetchMoreMessages({ routeParams: this.messageFetchRouteParams });
+    }
+
+    onLoadNewerVisible() {
+        this.props.thread.fetchMoreMessages({
+            epoch: "newer",
+            routeParams: this.messageFetchRouteParams,
+        });
+    }
+
     onClickRetry() {
         if (!this.props.thread.oldestPersistentMessage) {
             this.fetchInitialMessages();
@@ -720,6 +726,18 @@ export class Thread extends Component {
             !this.props.thread.isTransient &&
             !this.props.thread.hasLoadingFailed
         );
+    }
+
+    get showLoadMore() {
+        return true;
+    }
+
+    get loadMoreClass() {
+        return { [this.loadMoreBtnClass]: true, "opacity-0": !this.state.mountedAndLoaded };
+    }
+
+    get loadMoreBtnClass() {
+        return "btn btn-link";
     }
 
     get isInErrorState() {

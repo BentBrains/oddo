@@ -65,6 +65,20 @@ class TestWebsiteSaleProductPage(HttpCase, ProductVariantsCommon, WebsiteSaleCom
             login=None,
         )
 
+    def test_product_reviews_load_more_exact_limit(self):
+        """The "Load More" button must not appear when the review count exactly
+        matches the initial fetch limit (3)."""
+        self.env["ir.ui.view"].with_context(active_test=False).search([
+            ("key", "=", "website_sale.product_comment")
+        ]).write({"active": True})
+
+        product = self.env["product.template"].create({
+            "name": "Load More Exact Limit Product",
+            "website_published": True,
+            "sale_ok": True,
+        })
+        self.start_tour(product.website_url, "product_reviews_load_more_tour", login="admin")
+
     def test_product_pricelist_qty_change(self):
         """Check that pricelist discounts based on product quantity display when applicable."""
         self.pricelist = self._enable_pricelists()
