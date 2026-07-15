@@ -2053,7 +2053,7 @@ test("Many2ManyTagsField selected records still pickable and not duplicable on m
 });
 
 test("Many2ManyTagsField with on_tag_click option", async () => {
-    expect.assertions(4);
+    expect.assertions(5);
 
     PartnerType._views = {
         form: `<form><field name="name"/><field name="color"/></form>`,
@@ -2075,7 +2075,7 @@ test("Many2ManyTagsField with on_tag_click option", async () => {
         resModel: "partner",
         arch: `
             <form>
-                <field name="timmy" widget="many2many_tags" options="{'on_tag_click': 'open_form'}"/>
+                <field name="timmy" widget="many2many_tags" options="{'on_tag_click': 'open_form', 'dialog_size': 'sm'}"/>
             </form>`,
         resId: 1,
     });
@@ -2084,6 +2084,8 @@ test("Many2ManyTagsField with on_tag_click option", async () => {
     expect(".o_dialog").toHaveCount(0);
     await contains(".o_tag.badge").click();
     expect(".o_dialog").toHaveCount(1);
+    // Dialog should be of the expected size
+    expect(".o_dialog .modal-dialog").toHaveClass("modal-sm");
 
     // Edit name of tag
     await fieldInput("name").edit("new");

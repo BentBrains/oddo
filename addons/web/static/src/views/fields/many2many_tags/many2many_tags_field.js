@@ -49,6 +49,7 @@ export const many2ManyTagsFieldProps = {
     createExpression: t.string().optional(),
     domain: t.or([t.array(), t.function()]).optional(),
     context: t.object().optional({}),
+    dialogSize: t.selection(["sm", "md", "lg", "xl", "fs", "fullscreen"]).optional(),
     tagLimit: t.number().optional(DEFAULT_TAG_LIMIT),
     placeholder: t.string().optional(),
     nameCreateField: t.string().optional("name"),
@@ -102,6 +103,7 @@ export class Many2ManyTagsField extends Component {
         });
 
         this.openMany2xRecord = useOpenMany2XRecord({
+            ...(this.props.dialogSize && { size: this.props.dialogSize } || {}),
             resModel: this.relation,
             activeActions: {
                 create: false,
@@ -341,6 +343,23 @@ export const many2ManyTagsField = {
                 "Defines the behavior when a tag is clicked. 'Edit color' requires a color field"
             ),
         },
+        {
+            label: _t("Dialog size"),
+            name: "dialog_size",
+            type: "selection",
+            choices: [
+                { label: "", value: "" },
+                { label: _t("Small"), value: "sm" },
+                { label: _t("Medium"), value: "md" },
+                { label: _t("Large"), value: "lg" },
+                { label: _t("Extra Large"), value: "xl" },
+                { label: _t("Full Size"), value: "fs" },
+                { label: _t("Fullscreen"), value: "fullscreen" },
+            ],
+            help: _t(
+                "Defines the size of the dialog when a tag click opens the form."
+            ),
+        },
     ],
     relatedFields: ({ options }) => {
         const relatedFields = [{ name: "display_name", type: "char" }];
@@ -373,6 +392,7 @@ export const many2ManyTagsField = {
         let onTagClick = false;
         if (options.on_tag_click === "open_form" && hasEditPermission) {
             onTagClick = "open_form";
+            props.dialogSize = options.dialog_size;
         } else if (
             options.on_tag_click === "edit_color" &&
             hasEditPermission &&
