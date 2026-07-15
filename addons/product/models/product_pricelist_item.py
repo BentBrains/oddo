@@ -287,7 +287,6 @@ class ProductPricelistItem(models.Model):
         'base', 'compute_price', 'price_discount', 'price_markup', 'price_round', 'price_surcharge',
     )
     def _compute_rule_tip(self):
-        base_selection_vals = dict(self._fields['base']._description_selection(self.env))
         self.rule_tip = False
         for item in self:
             if item.compute_price != 'formula' or not item.base:
@@ -298,19 +297,12 @@ class ProductPricelistItem(models.Model):
             discounted_price = base_amount * discount_factor
             if item.price_round:
                 discounted_price = float_round(discounted_price, precision_rounding=item.price_round)
-            surcharge = format_amount(item.env, item.price_surcharge, item.currency_id)
-            discount_type, discount = self._get_displayed_discount(item)
 
             item.rule_tip = item.env._(
-                "%(base)s with a %(discount)s %% %(discount_type)s and %(surcharge)s extra fee\n"
-                "Example: %(amount)s * %(discount_charge)s + %(price_surcharge)s → %(total_amount)s",
-                base=base_selection_vals[item.base],
-                discount=discount,
-                discount_type=discount_type,
-                surcharge=surcharge,
-                amount=format_amount(item.env, 100, item.currency_id),
+                "%(amount)s * %(discount_charge)s + %(price_surcharge)s = %(total_amount)s",
+                amount=format_amount(item.env, base_amount, item.currency_id),
                 discount_charge=discount_factor,
-                price_surcharge=surcharge,
+                price_surcharge=format_amount(item.env, item.price_surcharge, item.currency_id),
                 total_amount=format_amount(
                     item.env, discounted_price + item.price_surcharge, item.currency_id),
             )
@@ -459,6 +451,17 @@ class ProductPricelistItem(models.Model):
         for item in has_tmpl_id:
             if item.product_id and item.product_id.product_tmpl_id != item.product_tmpl_id:
                 item.product_id = None
+            # Product and Category are mutually exclusive: filling one clears the other.
+            item.categ_id = False
+            item.display_applied_on = '1_product'
+
+    @api.onchange('categ_id')
+    def _onchange_categ_id(self):
+        for item in self.filtered('categ_id'):
+            # Product and Category are mutually exclusive: filling one clears the other.
+            item.product_id = False
+            item.product_tmpl_id = False
+            item.display_applied_on = '2_product_category'
 
     @api.onchange('product_id', 'product_tmpl_id', 'categ_id')
     def _onchange_rule_content(self):
