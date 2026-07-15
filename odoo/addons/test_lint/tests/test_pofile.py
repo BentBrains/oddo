@@ -9,7 +9,12 @@ from odoo.tools.translate import translation_file_reader
 from odoo.tools.misc import file_path
 
 
+<<<<<<< 1450f5d6e2f2cc0c69796d008581532a486c138d
 @tagged('at_install', '-post_install')  # LEGACY at_install
+||||||| 6aca71c9522b3be5b221847e8b005f233d3ea872
+=======
+@no_retry
+>>>>>>> e17ec4c03516b0c24a606860af21d841725abd36
 class PotLinter(TransactionCase):
     def test_pot_duplicate_entries(self):
         def format(entry):

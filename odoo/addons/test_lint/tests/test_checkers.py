@@ -6,12 +6,20 @@ from contextlib import contextmanager
 from subprocess import run, PIPE
 from textwrap import dedent
 
+<<<<<<< 1450f5d6e2f2cc0c69796d008581532a486c138d
 import astroid
 
 from odoo.tools.which import which
 from odoo.tests.common import tagged, TransactionCase
 
 from . import _odoo_checker_sql_injection
+||||||| 6aca71c9522b3be5b221847e8b005f233d3ea872
+from odoo import tools
+from odoo.tests.common import TransactionCase
+=======
+from odoo import tools
+from odoo.tests.common import TransactionCase, no_retry
+>>>>>>> e17ec4c03516b0c24a606860af21d841725abd36
 
 try:
     import pylint
@@ -24,8 +32,27 @@ try:
 except IOError:
     pylint_bin = None
 
+<<<<<<< 1450f5d6e2f2cc0c69796d008581532a486c138d
 class UnittestLinter(PyLinter):
     current_file = 'not_test_checkers.py'
+||||||| 6aca71c9522b3be5b221847e8b005f233d3ea872
+HERE = os.path.dirname(os.path.realpath(__file__))
+@unittest.skipUnless(pylint and pylint_bin, "testing lints requires pylint")
+class TestSqlLint(TransactionCase):
+    def check(self, testtext):
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', delete=False) as f:
+            self.addCleanup(os.remove, f.name)
+            f.write(dedent(testtext).strip())
+=======
+HERE = os.path.dirname(os.path.realpath(__file__))
+@unittest.skipUnless(pylint and pylint_bin, "testing lints requires pylint")
+@no_retry
+class TestSqlLint(TransactionCase):
+    def check(self, testtext):
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', delete=False) as f:
+            self.addCleanup(os.remove, f.name)
+            f.write(dedent(testtext).strip())
+>>>>>>> e17ec4c03516b0c24a606860af21d841725abd36
 
     def __init__(self):
         self._messages = []
