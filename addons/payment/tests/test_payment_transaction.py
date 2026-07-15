@@ -407,6 +407,53 @@ class TestPaymentTransaction(PaymentCommon):
         tx.with_context(payment_safe_write=True)._set_done()
         self.assertFalse(tx.is_post_processed)
 
+    def test_try_post_process_post_processes_transaction(self):
+        tx = self._create_transaction("redirect", state="done")
+        tx._try_post_process()
+        self.assertTrue(tx.is_post_processed)
+
+    def test_try_post_process_skips_post_processed_transaction(self):
+        PaymentTransaction = self.registry["payment.transaction"]
+        tx = self._create_transaction("redirect", state="done", is_post_processed=True)
+        with patch.object(PaymentTransaction, "_post_process", autospec=True) as post_process_mock:
+            tx._try_post_process()
+        self.assertFalse(post_process_mock.call_args.args[0])  # Called on an empty recordset
+
+    @mute_logger("odoo.addons.payment.models.payment_transaction")
+    def test_try_post_process_rolls_back_post_processing_on_failure(self):
+
+        def post_process_mock(tx_):
+            tx_.is_post_processed = True
+            raise ValueError  # Simulate a post-processing failure
+
+        PaymentTransaction = self.registry["payment.transaction"]
+        tx = self._create_transaction("redirect", state="done")
+        with patch.object(
+            PaymentTransaction, "_post_process", autospec=True, side_effect=post_process_mock
+        ):
+            tx._try_post_process()
+        self.assertFalse(tx.is_post_processed)
+
+    @mute_logger("odoo.addons.payment.models.payment_transaction")
+    def test_try_post_process_defers_to_cron_on_failure(self):
+        PaymentTransaction = self.registry["payment.transaction"]
+        tx = self._create_transaction("redirect", state="done")
+        post_processing_cron = self.env.ref("payment.cron_post_process_payment_tx")
+        trigger_count = self.env["ir.cron.trigger"].search_count([
+            ("cron_id", "=", post_processing_cron.id)
+        ])
+        with patch.object(PaymentTransaction, "_post_process", side_effect=Exception):
+            tx._try_post_process()
+        new_trigger_count = self.env["ir.cron.trigger"].search_count([
+            ("cron_id", "=", post_processing_cron.id)
+        ])
+        self.assertEqual(new_trigger_count, trigger_count + 1)
+
+    def test_manual_confirmation_post_processes_transaction(self):
+        tx = self._create_transaction("redirect", state="pending")
+        tx.action_confirm()
+        self.assertTrue(tx.is_post_processed)
+
     def test_validate_amount_uses_payment_minor_unit(self):
         self.currency_euro.rounding = 0.001
         tx = self._create_transaction("direct", amount=123.452, currency_id=self.currency_euro.id)

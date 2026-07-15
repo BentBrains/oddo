@@ -481,6 +481,7 @@ class PaymentTransaction(models.Model):
         self.with_context(
             payment_safe_write=True  # No API call was made; safe to replay
         )._set_done(state_message=self.env._("Manually confirmed by the user."))
+        self._try_post_process()
 
     def action_post_process(self):
         """Run the post-processing of the transactions.
@@ -962,9 +963,6 @@ class PaymentTransaction(models.Model):
         # Update the transaction with the payment data
         self._apply_updates(payment_data)
 
-        # Notify the client that processing completed
-        self._bus_send("payment.notify_transaction_processed", {})
-
         if self.state in {"authorized", "done"}:  # The payment was successful
             # Check that the payment data match the initial payment request
             self._validate_amount(payment_data)
@@ -1261,11 +1259,30 @@ class PaymentTransaction(models.Model):
 
     # === LIFECYCLE METHODS - POST-PROCESSING === #
 
-    def _cron_post_process(self):
-        """Trigger the post-processing of the transactions that were not handled by the client in
-        the `poll_status` controller method.
+    def _try_post_process(self):
+        """Try to post-process the transactions and defer to the cron in case of failure.
 
-        :return: None
+        This method must be called on every transaction whose state may have changed, including
+        source transactions updated as a side effect of the child transaction's processing.
+
+        Caution: This method must not be called from a loop as it creates a savepoint on each call.
+
+        :rtype: None
+        """
+        try:
+            with self.env.cr.savepoint():  # Protect the caller's uncommitted work
+                self._lock_and_post_process()
+        except Exception:
+            _logger.exception(
+                "Failed to post-process transactions %s; deferring to the post-processing cron.",
+                ", ".join(self.mapped("reference")),
+            )
+            self.env.ref("payment.cron_post_process_payment_tx")._trigger()
+
+    def _cron_post_process(self):
+        """Post-process the transactions that were not post-processed synchronously.
+
+        :rtype: None
         """
         txs_to_post_process = self
         if not txs_to_post_process:
@@ -1278,13 +1295,8 @@ class PaymentTransaction(models.Model):
                 ("last_state_change", ">=", retry_limit_date),
             ])
         for tx in txs_to_post_process:
-            tx = tx.with_prefetch()  # Restrict pre-fetching before cache invalidation
             try:
-                if not tx.is_post_processed:  # No other flow post-processed the tx since the search
-                    tx.with_context(
-                        # Post-processing is idempotent and can be rolled back in case of failure
-                        payment_safe_write=True
-                    )._post_process()
+                if tx._lock_and_post_process():
                     self.env.cr.commit()
             except psycopg2.OperationalError:
                 self.env.cr.rollback()  # Rollback and try later.
@@ -1293,6 +1305,23 @@ class PaymentTransaction(models.Model):
                     "An error occurred while post-processing transaction %s.", tx.reference
                 )
                 self.env.cr.rollback()
+
+    def _lock_and_post_process(self):
+        """Lock the transactions and post-process those that are not yet post-processed.
+
+        Transactions that could not be locked are skipped, as a concurrent flow is handling them.
+        The lock also restricts prefetching to the locked transactions.
+
+        :return: The post-processed transactions.
+        :rtype: payment.transaction
+        """
+        locked_txs = self.try_lock_for_update()
+        txs_to_post_process = locked_txs.filtered(lambda tx: not tx.is_post_processed)
+        txs_to_post_process.with_context(
+            # Post-processing is idempotent and can be rolled back in case of failure
+            payment_safe_write=True
+        )._post_process()
+        return txs_to_post_process
 
     def _post_process(self):
         """Post-process the transactions.
