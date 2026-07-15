@@ -13,6 +13,7 @@ import { getMimetype } from "@html_editor/utils/image";
 import { WebsiteDialog } from "./dialog";
 import { Component, onMounted, onWillStart, proxy, useApp } from "@odoo/owl";
 import wUtils from "@website/js/utils";
+import { collectDelayedTranslationRecords } from "@website/utils/delayed_translation";
 
 // This replaces \b, because accents(e.g. à, é) are not seen as word boundaries.
 // Javascript \b is not unicode aware, and words beginning or ending by accents won't match \b
@@ -26,6 +27,7 @@ export const seoContext = proxy({
     seoName: "",
     metaImage: "",
     defaultTitle: "",
+    translationRecords: [],
     updatedAlts: [],
     brokenLinks: [],
 });
@@ -758,7 +760,9 @@ export class SeoChecks extends Component {
         CheckBox,
         BrokenLink,
     };
-    static props = {};
+    static props = {
+        isDefaultLang: Boolean,
+    };
 
     async setup() {
         this.website = useService("website");
@@ -776,15 +780,20 @@ export class SeoChecks extends Component {
         });
         this.imgUpdated = this.imgUpdated.bind(this);
         onWillStart(async () => {
-            this.state.altAttributes = await this.getAltAttributes();
+            const { altAttributes, translationRecords } = await this.getAltAttributes();
+            this.state.altAttributes = altAttributes;
+            this.seoContext.translationRecords = translationRecords;
             this.seoContext.updatedAlts = [];
         });
         onMounted(() => {
-            this.getBrokenLinks();
+            if (this.props.isDefaultLang) {
+                this.getBrokenLinks();
+            }
         });
     }
 
     imgUpdated(img) {
+        img.alt = (img.alt || "").trim();
         img.updated = true;
         this.seoContext.updatedAlts = this.state.altAttributes.filter((img) => img.updated);
     }
@@ -793,7 +802,8 @@ export class SeoChecks extends Component {
         const uniqueRecords = new Set();
 
         // Select all relevant <img> elements in the editable page.
-        const imgEls = this.website.pageDocument.documentElement.querySelectorAll("#wrapwrap img");
+        const documentEl = this.website.pageDocument.documentElement;
+        const imgEls = documentEl.querySelectorAll("#wrapwrap img");
 
         imgEls.forEach((el) => {
             // Find the closest ancestor element containing Odoo metadata.
@@ -816,6 +826,12 @@ export class SeoChecks extends Component {
             uniqueRecords.add(`${model}||${id}||${field}||${type}`);
         });
 
+        // Fallback for translated pages
+        const viewId = parseInt(documentEl.dataset.viewid, 10);
+        if (!this.props.isDefaultLang && !uniqueRecords.size && viewId) {
+            uniqueRecords.add(`ir.ui.view||${viewId}||arch||html`);
+        }
+
         // Transform the Set of unique strings back into structured objects.
         const models = Array.from(uniqueRecords).map((entry) => {
             const [model, id, field, type] = entry.split("||");
@@ -824,7 +840,10 @@ export class SeoChecks extends Component {
 
         const results = await rpc("/website/get_alt_images", { models });
 
-        return JSON.parse(results);
+        return {
+            altAttributes: JSON.parse(results),
+            translationRecords: models,
+        };
     }
 
     async getBrokenLinks() {
@@ -996,6 +1015,13 @@ export class OptimizeSEODialog extends Component {
                 ? this.data.website_meta_description
                 : "";
             this.isDefaultLang = this.data.lang?.code === this.data.default_lang_code;
+            // On translated pages, prefetch the page rendered with translation
+            // branding (un-awaited) so that, at save time, we can resolve every
+            // delayed translation on the page without blocking the dialog
+            // opening. Consumed only in save().
+            this.delayedTranslationsProm = this.isDefaultLang
+                ? null
+                : this.fetchDelayedTranslations();
             seoContext.description = storedDescription || this.getMeta({ name: "description" });
             this.previewDescription = _t(
                 "Your page description should be between 50 and 160 characters long."
@@ -1040,6 +1066,27 @@ export class OptimizeSEODialog extends Component {
 
     get pageDocumentElement() {
         return this.website.pageDocument.documentElement;
+    }
+
+    /**
+     * Fetch the current page rendered with `edit_translations` so its delayed
+     * translation markers (`.o_delay_translation`) can be read client-side.
+     *
+     * @returns {Promise<Document|null>}
+     */
+    async fetchDelayedTranslations() {
+        try {
+            const url = new URL(this.website.pageDocument.location.href);
+            url.searchParams.set("edit_translations", "1");
+            const response = await fetch(url, { credentials: "same-origin" });
+            if (!response.ok) {
+                return null;
+            }
+            const html = await response.text();
+            return new DOMParser().parseFromString(html, "text/html");
+        } catch {
+            return null;
+        }
     }
 
     async getImages() {
@@ -1132,7 +1179,53 @@ export class OptimizeSEODialog extends Component {
                 })
             );
         }
-        if (seoContext.updatedAlts?.length) {
+        if (!this.isDefaultLang) {
+            const translationsByRecord = new Map();
+            const getFieldName = (field) => (field === "arch" ? "arch_db" : field);
+
+            const addTranslationRecord = (model, id, field) => {
+                const fieldName = getFieldName(field);
+                const recordKey = `${model}||${id}||${fieldName}`;
+                if (translationsByRecord.has(recordKey)) {
+                    return translationsByRecord.get(recordKey);
+                }
+                translationsByRecord.set(recordKey, {
+                    model,
+                    id,
+                    fieldName,
+                    translations: {},
+                });
+                return translationsByRecord.get(recordKey);
+            };
+
+            for (const record of seoContext.translationRecords) {
+                addTranslationRecord(record.model, record.id, record.field);
+            }
+            for (const img of seoContext.updatedAlts || []) {
+                const record = addTranslationRecord(img.res_model, img.res_id, img.field);
+                record.translations[img.source_sha] = (img.alt || "").trim();
+            }
+            // Resolve every remaining delayed translation on the page.
+            const translationsDoc = await this.delayedTranslationsProm;
+            if (translationsDoc) {
+                const wrapEl = translationsDoc.querySelector("#wrapwrap") || translationsDoc;
+                for (const record of collectDelayedTranslationRecords(wrapEl).values()) {
+                    addTranslationRecord(record.model, record.id, record.field);
+                }
+            }
+            for (const record of translationsByRecord.values()) {
+                rpcCalls.push(
+                    rpc("/website/field/translation/update", {
+                        model: record.model,
+                        record_id: [record.id],
+                        field_name: record.fieldName,
+                        translations: {
+                            [currentLang]: record.translations,
+                        },
+                    })
+                );
+            }
+        } else if (seoContext.updatedAlts?.length) {
             rpcCalls.push(
                 rpc("/website/update_alt_images", {
                     imgs: seoContext.updatedAlts,
