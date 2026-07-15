@@ -6,6 +6,7 @@ export class CalendarEvent extends models.ServerModel {
     user_id = fields.Generic({ default: serverState.userId });
     partner_id = fields.Generic({ default: serverState.partnerId });
     partner_ids = fields.Generic({ default: [[6, 0, [serverState.partnerId]]] });
+    videocall_location = fields.Char();
 
     has_access() {
         return true;

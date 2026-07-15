@@ -16,7 +16,7 @@ class CalendarFormRecord extends Record {
 
     async clearLocation() {
         this.update({
-            videocall_location: false,
+            videocall_location: "",
             videocall_source: "custom",
         });
     }
