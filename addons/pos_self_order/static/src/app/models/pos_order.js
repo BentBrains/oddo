@@ -22,6 +22,9 @@ patch(PosOrder.prototype, {
     },
     get changes() {
         return this.lines.reduce((acc, line) => {
+            if (line.isTipLine()) {
+                return acc;
+            }
             const diff = line.changes;
             if (
                 diff.qty ||

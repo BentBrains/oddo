@@ -370,3 +370,92 @@ test("lines", async () => {
     const sentLines = order.lines.filter((line) => line.product_id.id !== 12);
     expect(comp.lines).toEqual(sentLines);
 });
+
+test("selected tip is kept when the cart page reloads without order changes", async () => {
+    const store = await setupSelfPosEnv();
+    const order = await getFilledSelfOrder(store);
+    const comp = await mountWithCleanup(CartPage, {});
+
+    await comp.setTip(5, "fixed", 5);
+    await mountWithCleanup(CartPage, {});
+
+    expect(order.is_tipped).toBe(true);
+    expect(order.tip_amount).toBe(5);
+    expect(order.lines.some((l) => l.isTipLine())).toBe(true);
+});
+
+test("selected tip is reset when the order quantity changes or a product is added", async () => {
+    const store = await setupSelfPosEnv();
+    const order = await getFilledSelfOrder(store);
+    const comp = await mountWithCleanup(CartPage, {});
+
+    await comp.setTip(5, "fixed", 5);
+    comp.changeQuantity(
+        order.lines.find((l) => !l.isTipLine()),
+        true
+    );
+    expect(order.is_tipped).toBe(false);
+    expect(order.lines.some((l) => l.isTipLine())).toBe(false);
+
+    await comp.setTip(5, "fixed", 5);
+    await store.addToCart(store.models["product.template"].get(6), 1);
+    expect(order.is_tipped).toBe(false);
+    expect(order.lines.some((l) => l.isTipLine())).toBe(false);
+});
+
+test("setTip adds and removes tip correctly", async () => {
+    const store = await setupSelfPosEnv();
+    const order = await getFilledSelfOrder(store);
+    const comp = await mountWithCleanup(CartPage, {});
+    // Add tip
+    await comp.setTip(5, "fixed", 5);
+    expect(order.is_tipped).toBe(true);
+    expect(order.tip_amount).toBe(5);
+    expect(order.uiState.tip).toEqual({ type: "fixed", value: 5 });
+    const tipLine = order.lines.find((l) => l.isTipLine());
+    expect(tipLine).not.toBe(undefined);
+    expect(tipLine.price_unit).toBe(5);
+    expect(tipLine.qty).toBe(1);
+    // Update to different amount (same line reused)
+    await comp.setTip(10, "fixed", 10);
+    expect(order.tip_amount).toBe(10);
+    expect(tipLine.price_unit).toBe(10);
+    // Remove tip
+    await comp.setTip(false);
+    expect(order.is_tipped).toBe(false);
+    expect(order.lines.some((l) => l.isTipLine())).toBe(false);
+});
+
+test("selectTipPercent toggles tip on and off", async () => {
+    const store = await setupSelfPosEnv();
+    const order = await getFilledSelfOrder(store);
+    const comp = await mountWithCleanup(CartPage, {});
+    const expected15 = comp.tipAmountForPercent(15);
+    // Select 15% sets tip
+    comp.selectTipPercent(15);
+    expect(order.is_tipped).toBe(true);
+    expect(order.tip_amount).toBe(expected15);
+    expect(order.uiState.tip).toEqual({ type: "percent", value: 15 });
+    // Same percentage again toggles off
+    comp.selectTipPercent(15);
+    expect(order.is_tipped).toBe(false);
+});
+
+test("sendDraftOrderToServer syncs tip even when order.changes is empty (extra sync)", async () => {
+    const store = await setupSelfPosEnv();
+    const order = await getFilledSelfOrder(store);
+    const comp = await mountWithCleanup(CartPage, {});
+    // First sync
+    expect(order.lines[0].id).toBeOfType("string");
+    await store.sendDraftOrderToServer();
+    expect(order.lines[0].id).toBeOfType("number");
+    // Add a tip with no other changes now tip line is unsynced
+    await comp.setTip(8, "fixed", 8);
+    const tipLine = order.lines.find((l) => l.isTipLine());
+    expect(tipLine.id).toBeOfType("string");
+    // Even though order.changes is empty, hasTipLine forces a sync
+    await store.sendDraftOrderToServer();
+    expect(tipLine.id).toBeOfType("number"); // synced to server
+    expect(order.lines.some((l) => l.isTipLine())).toBe(true);
+    expect(store.models["pos.order"].length).toBe(1);
+});
