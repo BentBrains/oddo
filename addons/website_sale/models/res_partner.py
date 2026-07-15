@@ -79,6 +79,13 @@ class ResPartner(models.Model):
             ("partner_shipping_id", "in", self.ids),
         ])
 
+    def _get_mandatory_billing_address_fields(self, country_sudo, **kwargs):
+        mandatory_fields = super()._get_mandatory_billing_address_fields(country_sudo, **kwargs)
+        website = kwargs.get("website") or self.env.website
+        if website.sudo().is_view_active("website_sale.required_attributes"):
+            mandatory_fields = mandatory_fields | {"parent_name", "vat"}
+        return mandatory_fields
+
     def write(self, vals):
         res = super().write(vals)
         if {"country_id", "vat", "zip"} & vals.keys() and self:
