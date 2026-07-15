@@ -655,17 +655,20 @@ Please change the quantity done or the rounding precision in your settings.""",
                     continue
                 if should_bypass_reservation:
                     if available_move_lines:
-                        # Updates an existing line without lot.
-                        move_line = available_move_lines[0]
-                        new_vals = {
-                            'lot_id': lot.id,
-                            'lot_name': lot.name,
-                            'product_uom_id': uom.id,
-                            'quantity': 1.0 if move.product_id.tracking == 'serial' else move_line.quantity
-                        }
-                        move_lines_commands.append(Command.update(move_line.id, new_vals))
-                        available_move_lines -= move_line
-                        extra_uom_qty -= uom._compute_quantity(new_vals['quantity'], product.uom_id) - 1
+                        lines_to_update = available_move_lines if product.tracking == 'lot' else available_move_lines[:1]
+                        is_serial = product.tracking == 'serial'
+                        total_qty = 0.0
+                        for move_line in lines_to_update:
+                            new_vals = {
+                                'lot_id': lot.id,
+                                'lot_name': lot.name,
+                                'product_uom_id': uom.id,
+                                'quantity': 1.0 if is_serial else move_line.quantity
+                            }
+                            move_lines_commands.append(Command.update(move_line.id, new_vals))
+                            total_qty += new_vals['quantity']
+                        extra_uom_qty -= uom._compute_quantity(total_qty, product.uom_id) - len(lines_to_update)
+                        available_move_lines -= lines_to_update
                     else:
                         # No line to update creates a new one.
                         quantity_to_reserve = 1.0
