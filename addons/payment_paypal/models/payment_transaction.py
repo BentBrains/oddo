@@ -22,6 +22,7 @@ class PaymentTransaction(models.Model):
     # this field has no use in Odoo except for debugging
     paypal_type = fields.Char(string="PayPal Transaction Type")
     paypal_customer_id = fields.Char(string="PayPal Customer ID")
+    paypal_payer_action_url = fields.Char(string="PayPal Payer Action URL")
 
     def _get_specific_processing_values(self, processing_values):
         """Override of `payment` to return the Paypal-specific processing values.
@@ -36,35 +37,51 @@ class PaymentTransaction(models.Model):
         if self.provider_code != "paypal":
             return super()._get_specific_processing_values(processing_values)
 
-        payload = self._paypal_prepare_order_payload()
+        if self.token_id:
+            if self.paypal_payer_action_url:
+                return {"payer_action_url": self.paypal_payer_action_url}
+            return {}
 
-        idempotency_key = payment_utils.generate_idempotency_key(
-            self, scope="payment_request_order"
-        )
         try:
-            order_data = self._send_api_request(
-                "POST", "/v2/checkout/orders", json=payload, idempotency_key=idempotency_key
-            )
+            order_data = self._paypal_create_order(scope="payment_request_order")
         except ValidationError as e:
             self._set_error(str(e))
             return {}
+        return {"order_id": order_data["id"]}
 
-        specific_processing_values = {"order_id": order_data["id"]}
+    def _send_payment_request(self):
+        """Override of `payment` to charge a saved PayPal wallet or card by token."""
+        if self.provider_code != "paypal":
+            return super()._send_payment_request()
 
-        if self.token_id:
-            if order_data.get("status") in PAYMENT_STATUS_MAPPING["done"]:
-                self._record(paypal_utils.normalize_paypal_payment_data(order_data))
-            elif payer_action_url := next(
-                (
-                    link["href"]
-                    for link in order_data.get("links", [])
-                    if link.get("rel") == "payer-action"
-                ),
-                None,
-            ):
-                specific_processing_values["payer_action_url"] = payer_action_url
+        order_data = self._paypal_create_order(scope="payment_request_token")
+        if order_data.get("status") in PAYMENT_STATUS_MAPPING["done"]:
+            self._record(paypal_utils.normalize_paypal_payment_data(order_data))
+        elif payer_action_url := next(
+            (
+                link["href"]
+                for link in order_data.get("links", [])
+                if link.get("rel") == "payer-action"
+            ),
+            None,
+        ):
+            self.with_context(payment_safe_write=True).paypal_payer_action_url = payer_action_url
 
-        return specific_processing_values
+    def _paypal_create_order(self, scope):
+        """Create a PayPal order for the transaction and return the API response.
+
+        :param str scope: The scope used to derive the request idempotency key.
+        :return: The order data returned by PayPal.
+        :rtype: dict
+        :raise ValidationError: If the order creation request fails.
+        """
+        idempotency_key = payment_utils.generate_idempotency_key(self, scope=scope)
+        return self._send_api_request(
+            "POST",
+            "/v2/checkout/orders",
+            json=self._paypal_prepare_order_payload(),
+            idempotency_key=idempotency_key,
+        )
 
     def _paypal_prepare_order_payload(self):
         """Prepare the payload for the Paypal create order request.
@@ -158,6 +175,11 @@ class PaymentTransaction(models.Model):
     def _paypal_add_paypal_data(self, payment_method_data, invoice_address_vals):
         if self.token_id:
             payment_method_data["vault_id"] = self.token_id.provider_ref
+            if self.operation == "offline":
+                payment_method_data["stored_credential"] = {
+                    "payment_initiator": "MERCHANT",
+                    "usage": "SUBSEQUENT",
+                }
             return payment_method_data
 
         first_name, last_name = payment_utils.split_partner_name(self.partner_name)

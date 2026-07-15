@@ -156,7 +156,8 @@ class PaypalTest(PaypalCommon, PaymentHttpCommon):
 
     @mute_logger("odoo.addons.payment_paypal.controllers.main")
     def test_paypal_token_payment(self):
-        """A completed order created with a token is recorded without any payer action."""
+        """A customer-present token payment is charged through `_send_payment_request` and recorded
+        without any payer action."""
         paypal_pm = self.env.ref("payment_paypal.payment_method_paypal").id
         token = self._create_token(payment_method_id=paypal_pm, provider_ref="VAULT-TOKEN-1")
         tx = self._create_transaction("token", payment_method_id=paypal_pm, token_id=token.id)
@@ -186,8 +187,54 @@ class PaypalTest(PaypalCommon, PaymentHttpCommon):
             "odoo.addons.payment.models.payment_provider.PaymentProvider._send_api_request",
             return_value=completed_order,
         ):
-            processing_values = tx._get_processing_values()
-        self.assertNotIn("payer_action_url", processing_values)
+            tx._charge_with_token()
+        self.assertTrue(self.env["payment.data"].search([("transaction_id", "=", tx.id)]))
+        self.assertFalse(tx.paypal_payer_action_url)
+        self.assertNotIn("payer_action_url", tx._get_processing_values())
+        payment_source = tx._paypal_prepare_order_payload()["payment_source"]["paypal"]
+        self.assertNotIn("stored_credential", payment_source)
+
+    @mute_logger("odoo.addons.payment_paypal.controllers.main")
+    def test_paypal_recurring_charge_is_merchant_initiated(self):
+        """An offline (merchant-initiated) token charge, e.g. a subscription renewal, sends a
+        stored-credential order through `_send_payment_request` and records the result."""
+        paypal_pm = self.env.ref("payment_paypal.payment_method_paypal").id
+        token = self._create_token(payment_method_id=paypal_pm, provider_ref="VAULT-TOKEN-1")
+        tx = self._create_transaction(
+            "token", payment_method_id=paypal_pm, token_id=token.id, operation="offline"
+        )
+        payment_source = tx._paypal_prepare_order_payload()["payment_source"]["paypal"]
+        self.assertEqual(payment_source["vault_id"], "VAULT-TOKEN-1")
+        self.assertEqual(payment_source["stored_credential"]["payment_initiator"], "MERCHANT")
+        self.assertEqual(payment_source["stored_credential"]["usage"], "SUBSEQUENT")
+
+        completed_order = {
+            "id": self.order_id,
+            "status": "COMPLETED",
+            "payment_source": {"paypal": {"account_id": "59XDVNACRAZZJ"}},
+            "purchase_units": [
+                {
+                    "reference_id": self.reference,
+                    "payments": {
+                        "captures": [
+                            {
+                                "id": self.order_id,
+                                "status": "COMPLETED",
+                                "amount": {
+                                    "currency_code": self.currency.name,
+                                    "value": str(self.amount),
+                                },
+                            }
+                        ]
+                    },
+                }
+            ],
+        }
+        with patch(
+            "odoo.addons.payment.models.payment_provider.PaymentProvider._send_api_request",
+            return_value=completed_order,
+        ):
+            tx._charge_with_token()
         self.assertTrue(self.env["payment.data"].search([("transaction_id", "=", tx.id)]))
 
     def test_provide_shipping_address(self):
