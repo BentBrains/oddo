@@ -271,26 +271,25 @@ class MailController(http.Controller):
         '/mail/font_to_img/<icon>/<color>/<bg>',
         '/mail/font_to_img/<icon>/<color>/<bg>/<int:size>',
         '/mail/font_to_img/<icon>/<color>/<bg>/<int:width>x<int:height>',
-        '/mail/font_to_img/<icon>/<color>/<bg>/<int:width>x<int:height>fs<int:font_size>',
         '/mail/font_to_img/<icon>/<color>/<bg>/<int:width>x<int:height>/<int:alpha>',
-        '/mail/font_to_img/<icon>/<color>/<bg>/<int:width>x<int:height>fs<int:font_size>/<int:alpha>',
         ], type='http', auth="none")
-    # TODO: Adapt the code to make it work with Material Symbol library
-    def export_icon_to_png_legacy(self, icon, color='#000', bg=None, size=100, alpha=255, font='/web/static/src/libs/fontawesome/fonts/fontawesome-webfont.ttf', width=None, height=None, font_size=None):
-        """ This method converts an unicode character to an image (using Font
+    def export_icon_to_png_legacy(self, icon, color='#000', bg=None, size=100, alpha=255, font='fa', width=None, height=None):
+        """ This legacy method converts an unicode character to an image (using Font
             Awesome font by default) and is used only for mass mailing because
             custom fonts are not supported in mail.
             :param icon : decimal encoding of unicode character
             :param color : RGB code of the color
             :param bg : RGB code of the background color
             :param size : Pixels in integer
-            :param alpha : transparency of the image from 0 to 255
-            :param font : font path
+            :param alpha : (unused) transparency of the image from 0 to 255
+            :param font : font key (see get_font_rendering_info, 'fa' or 'oi')
             :param width : Pixels in integer
             :param height : Pixels in integer
 
             :returns PNG image converted from given font
         """
+        # --- Legacy font and icon normalization
+        font = 'fa'
         # For custom icons, use the corresponding custom font
         if icon.isdigit():
             oi_font_char_codes = {
@@ -313,85 +312,100 @@ class MailController(http.Controller):
             }
             if icon in oi_font_char_codes:
                 icon = oi_font_char_codes[icon]
-                font = "/web/static/lib/odoo_ui_icons/fonts/odoo_ui_icons.woff"
+                font = "oi"
+        # if received character is not a number, keep old behaviour (icon is character)
+        icon = chr(int(icon)) if icon.isdigit() else icon
 
+        # --- Legacy bg and color normalization
+        if bg is not None and bg.startswith('rgba'):
+            bg = bg.replace('rgba', 'rgb')
+            bg = ','.join(bg.split(',')[:-1]) + ')'
+        if color.startswith('rgba'):
+            color = color.replace('rgba', 'rgb')
+            color = ','.join(color.split(',')[:-1]) + ')'
+
+        # --- Legacy height, width and font_size normalization
         size = max(width, height, 1) if width else size
         width = width or size
         height = height or size
         # Make sure we have at least size=1
         width = max(1, min(width, 512))
         height = max(1, min(height, 512))
-        font_size = font_size or height
+        font_size = height
+
+        return self.export_icon_to_png(icon, font=font, color=color, bg=bg, width=width, height=height, font_size=font_size)
+
+    @http.route([
+        '/mail/font_to_img/<icon>/<font>/<color>/<bg>/<int:width>x<int:height>fs<int:font_size>',
+    ], type='http', auth="none")
+    def export_icon_to_png(self, icon, font='oi', color='#000', bg=None, width=None, height=None, font_size=None):
+        """ This legacy method converts an unicode character to an image (using Font
+            Awesome font by default) and is used only for mass mailing because
+            custom fonts are not supported in mail.
+            :param icon : icon ligature, or decimal encoding of unicode character
+            :param font : font key (see get_font_rendering_info, 'fa' or 'oi')
+            :param color : RGB code of the color, format [#000] or [rgb(0, 0, 0)] (RGBA not supported)
+            :param bg : RGB code of the background, format [#000] or [rgb(0, 0, 0)] (RGBA not supported)
+            :param width : Pixels in integer
+            :param height : Pixels in integer
+            :param font_size : Pixels in integer
+
+            :returns PNG image converted from given font
+        """
+        font_info = self.get_font_rendering_info(icon, font)
+        font_path = font_info['path']
+        layout_engine = font_info['layout_engine']
+        features = font_info['features']
+
+        # Make sure we have at least size=1
+        width = max(1, min(width, 512))
+        height = max(1, min(height, 512))
         # Initialize font
-        if font.startswith('/'):
-            font = font[1:]
-
-        # if received character is not a number, keep old behaviour (icon is character)
-        icon = chr(int(icon)) if icon.isdigit() else icon
-
-        # Background standardization
-        if bg is not None and bg.startswith('rgba'):
-            bg = bg.replace('rgba', 'rgb')
-            bg = ','.join(bg.split(',')[:-1]) + ')'
-
-        # Convert the opacity value compatible with PIL Image color (0 to 255)
-        # when color specifier is 'rgba'
-        if color is not None and color.startswith('rgba'):
-            *rgb, a = color.strip(')').split(',')
-            opacity = str(floor(float(a) * 255))
-            color = ','.join([*rgb, opacity]) + ')'
-
+        if font_path.startswith('/'):
+            font_path = font_path[1:]
         # Determine the dimensions of the icon
-        image = Image.new("RGBA", (width, height), color)
+        image = Image.new('RGBA', (width, height), color)
         draw = ImageDraw.Draw(image)
 
-        font_obj = ImageFont.truetype(file_open(font, 'rb'), font_size)
-
-        if hasattr(draw, 'textbbox'):
-            box = draw.textbbox((0, 0), icon, font=font_obj)
+        with file_open(font_path, "rb") as font_file:
+            font_obj = ImageFont.truetype(font_file, font_size, layout_engine=layout_engine)
+            box = draw.textbbox((0, 0), icon, font=font_obj, features=features)
             boxw = box[2] - box[0]
             boxh = box[3] - box[1]
             max_ratio = max(boxw / width, boxh / height)
             if max_ratio > 1:
                 # adjust the font_size to fit in requested dimensions
                 font_size /= max_ratio
-                font_obj = ImageFont.truetype(file_open(font, 'rb'), font_size)
-                box = draw.textbbox((0, 0), icon, font=font_obj)
+                font_obj = ImageFont.truetype(font_file, font_size, layout_engine=layout_engine)
+                box = draw.textbbox((0, 0), icon, font=font_obj, features=features)
                 boxw = box[2] - box[0]
                 boxh = box[3] - box[1]
             left = box[0]
             top = box[1]
-        else:  # pillow < 8.00 (Focal)
-            left, top, _right, _bottom = image.getbbox()
-            boxw, boxh = draw.textsize(icon, font=font_obj)
+            draw.text((0, 0), icon, font=font_obj, features=features)
 
-        draw.text((0, 0), icon, font=font_obj)
+            # Create an alpha mask
+            imagemask = Image.new("L", (boxw, boxh), 0)
+            drawmask = ImageDraw.Draw(imagemask)
+            drawmask.text((-left, -top), icon, font=font_obj, fill=255)
 
-        # Create an alpha mask
-        imagemask = Image.new("L", (boxw, boxh), 0)
-        drawmask = ImageDraw.Draw(imagemask)
-        drawmask.text((-left, -top), icon, font=font_obj, fill=255)
+            # Create a solid color image and apply the mask
+            iconimage = Image.new("RGBA", (boxw, boxh), color)
+            iconimage.putalpha(imagemask)
 
-        # Create a solid color image and apply the mask
-        if color.startswith('rgba'):
-            color = color.replace('rgba', 'rgb')
-            color = ','.join(color.split(',')[:-1]) + ')'
-        iconimage = Image.new("RGBA", (boxw, boxh), color)
-        iconimage.putalpha(imagemask)
+            out_w = max(width, boxw)
+            out_h = max(height, boxh)
+            x = round((out_w - boxw) / 2)
+            y = round((out_h - boxh) / 2)
 
-        out_w = max(width, boxw)
-        out_h = max(height, boxh)
-        x = round((out_w - boxw) / 2)
-        y = round((out_h - boxh) / 2)
+            # Create output image
+            outimage = Image.new("RGBA", (out_w, out_h), bg or (0, 0, 0, 0))
+            outimage.paste(iconimage, (x, y), iconimage)
 
-        # Create output image
-        outimage = Image.new("RGBA", (out_w, out_h), bg or (0, 0, 0, 0))
-        outimage.paste(iconimage, (x, y), iconimage)
-
-        # output image
-        output = io.BytesIO()
-        outimage.save(output, format="PNG")
-        output.seek(0)
+            # output image
+            output = io.BytesIO()
+            outimage.save(output, format="PNG")
+            output.seek(0)
         response = send_file(
             output,
             request.httprequest.environ,
@@ -405,8 +419,19 @@ class MailController(http.Controller):
         response.headers['Access-Control-Allow-Methods'] = 'GET, POST'
         return response
 
-    @http.route([
-        '/mail/font_to_img/<icon>/<font>/<color>/<bg>/<int:width>x<int:height>fs<int:font_size>',
-    ], type='http', auth="none")
-    def export_icon_to_png(self, icon, font='oi', color='#000', bg=None, width=None, height=None, font_size=None):
-        pass
+    def get_font_rendering_info(self, icon, font):
+        # default to 'oi' (material icons)
+        info = {
+            'path': '/web/static/src/libs/materialsymbols/material_symbols_outlined_subset.woff2',
+            'layout_engine': ImageFont.Layout.RAQM,
+            'features': ['liga'],
+        }
+        if font == 'oi' and icon.isdigit():
+            info['path'] = '/web/static/lib/odoo_ui_icons/fonts/odoo_ui_icons.woff'
+            info['layout_engine'] = None
+            info['features'] = None
+        elif font == 'fa':
+            info['path'] = '/web/static/src/libs/fontawesome/fonts/fontawesome-webfont.ttf'
+            info['layout_engine'] = None
+            info['features'] = None
+        return info

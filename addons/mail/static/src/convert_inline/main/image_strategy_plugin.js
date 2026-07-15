@@ -248,7 +248,9 @@ export class ImageStrategyPlugin extends Plugin {
      */
     // TODO EGGMAIL: implement the parsing variant to support OI icons (vs FA icons)
     buildFontIconImageRef({ imageNode: fontIcon, shouldBeBlock }) {
+        const font = fontIcon.matches(".fa") ? "fa" : "oi";
         const content = this.getFontIconContent(fontIcon) || " ";
+        const icon = font === "fa" ? content.codePointAt(0) : content;
         const color = this.getFontIconPropertyValue(fontIcon, "color").replace(/\s/g, "");
         let bg, isTransparent;
         let element = fontIcon;
@@ -268,7 +270,7 @@ export class ImageStrategyPlugin extends Plugin {
         const renderWidth = Math.max(1, Math.round(width.number * 2));
         const renderHeight = Math.max(1, Math.round(height.number * 2));
         const renderFontSize = Math.max(1, Math.round(fontSize.number * 2));
-        const src = `/mail/font_to_img/${content.charCodeAt(0)}/${encodeURIComponent(
+        const src = `/mail/font_to_img/${icon}/${font}/${encodeURIComponent(
             color
         )}/${encodeURIComponent(bg)}/${renderWidth}x${renderHeight}fs${renderFontSize}`;
         const defaultStyleInfo = StyleInfo.from({
