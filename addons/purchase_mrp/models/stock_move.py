@@ -11,9 +11,19 @@ class StockMove(models.Model):
 
     def _get_cost_ratio(self, quantity):
         self.ensure_one()
+<<<<<<< a6532eb922ea4a871634f3b4b0a694c3dcf42ccd
         if self.bom_line_id.bom_id.type == "phantom":
             uom_quantity = self.uom_id._compute_quantity(self.quantity, self.product_id.uom_id)
             if not self.uom_id.is_zero(uom_quantity):
+||||||| e60fc03e1c86d30c9ac019aef0dc5f14a7cf6163
+        if self.bom_line_id.bom_id.type == "phantom":
+            uom_quantity = self.product_uom._compute_quantity(self.quantity, self.product_id.uom_id)
+            if not self.product_uom.is_zero(uom_quantity):
+=======
+        if self.bom_line_id.bom_id.type == "phantom" and self.purchase_line_id.product_id != self.product_id:
+            uom_quantity = self.product_uom._compute_quantity(self.quantity, self.product_id.uom_id)
+            if not self.product_uom.is_zero(uom_quantity):
+>>>>>>> ddd07d232df76dd8373f1fd59a14488b9221f9f7
                 unit_kit_purchase = 1
                 if self.purchase_line_id:
                     active_moves = self.purchase_line_id.move_ids.filtered(lambda m:
