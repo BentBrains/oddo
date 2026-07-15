@@ -4,10 +4,19 @@ import os
 from collections.abc import Iterable
 from os.path import join as opj
 
+<<<<<<< ff1e936a7fe482a5180d09d54fd58f5796f50392
 from odoo.modules import Manifest
 from odoo.tests import BaseCase
+||||||| 6aca71c9522b3be5b221847e8b005f233d3ea872
+from odoo.modules import get_modules, get_module_path
+from odoo.tests import BaseCase
+=======
+from odoo.modules import get_modules, get_module_path
+from odoo.tests import BaseCase, no_retry
+>>>>>>> e17ec4c03516b0c24a606860af21d841725abd36
 
 
+@no_retry
 class LintCase(BaseCase):
     """ Utility method for lint-type cases
     """
