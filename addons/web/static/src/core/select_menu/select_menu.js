@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "@web/owl2/utils";
-import { Component, onWillUpdateProps, props, proxy, t } from "@odoo/owl";
+import { useRef } from "@web/owl2/utils";
+import { Component, computed, signal, untrack, useEffect, props, proxy, t } from "@odoo/owl";
 import { hasTouch } from "@web/core/browser/feature_detection";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { useDropdownState } from "@web/core/dropdown/dropdown_hooks";
@@ -93,6 +93,23 @@ export class SelectMenu extends Component {
         distanceBeforeReload: 500,
     };
 
+    inputRefToggler = signal.ref();
+    inputRefMenu = signal.ref();
+
+    selectedChoice = computed(() => {
+        const allChoices = [
+            ...this.props.choices,
+            ...this.props.groups.flatMap((g) => g.choices || []),
+        ];
+        if (!this.props.multiSelect) {
+            return allChoices.find((c) => c.value === this.props.value);
+        }
+        const byValue = new Map(allChoices.map((c) => [c.value, c]));
+        return (this.props.value || [])
+            .map((v) => byValue.get(v) || this._seenChoices.get(v))
+            .filter(Boolean);
+    });
+
     setup() {
         this.selectMenuId = selectMenuId++;
         this.state = proxy({
@@ -100,11 +117,6 @@ export class SelectMenu extends Component {
             displayedOptions: [],
             isFocused: false,
         });
-
-        this.inputRefs = {
-            toggler: useRef("inputRefToggler"),
-            menu: useRef("inputRefMenu"),
-        };
 
         this.menuRef = useChildRef();
         this.choicesRef = useRef("choicesRef");
@@ -117,30 +129,18 @@ export class SelectMenu extends Component {
         }, DEBOUNCED_DELAY);
         this.dropdownState = useDropdownState();
 
-        this.selectedChoice = this.getSelectedChoice(this.props);
-        onWillUpdateProps((nextProps) => {
-            const choicesChanged = this.state.choices !== nextProps.choices;
-            if (choicesChanged) {
-                this.state.choices = nextProps.choices;
-            }
-            if (choicesChanged || this.props.value !== nextProps.value) {
-                this.selectedChoice = this.getSelectedChoice(nextProps);
-            }
-        });
-        useLayoutEffect(
-            () => {
+        this._seenChoices = new Map();
+        useEffect(() => {
+            const choices = this.props.choices;
+            const groups = this.props.groups;
+            untrack(() => {
+                this._updateSeenChoices({ choices, groups });
                 if (this.dropdownState.isOpen) {
-                    const groups = [{ choices: this.props.choices }, ...this.props.groups];
-                    this.filterOptions(this.pendingValue, groups);
+                    this.filterOptions(this.pendingValue, [{ choices, section: "" }, ...groups]);
                 }
-            },
-            () => [this.props.choices, this.props.groups]
-        );
-
-        useLayoutEffect(
-            () => this.updateInputValue(),
-            () => [this.selectedChoice]
-        );
+            });
+        });
+        useEffect(() => this.updateInputValue());
 
         const navigationCallback = (navigator) => {
             if (navigator.activeItem) {
@@ -190,10 +190,14 @@ export class SelectMenu extends Component {
     }
 
     updateInputValue(value = null) {
-        for (const ref of Object.values(this.inputRefs)) {
-            if (ref.el) {
-                ref.el.value = value || this.pendingValue || this.selectedChoice?.label || "";
-            }
+        const newValue = value || this.pendingValue || this.selectedChoice()?.label || "";
+        const toggler = this.inputRefToggler();
+        const menu = this.inputRefMenu();
+        if (toggler) {
+            toggler.value = newValue;
+        }
+        if (menu) {
+            menu.value = newValue;
         }
     }
 
@@ -210,11 +214,11 @@ export class SelectMenu extends Component {
     }
 
     get canDeselect() {
-        return !this.props.required && this.selectedChoice !== undefined;
+        return !this.props.required && this.selectedChoice() !== undefined;
     }
 
     get multiSelectChoices() {
-        return this.selectedChoice.map((c) => ({
+        return this.selectedChoice().map((c) => ({
             id: c.value,
             text: c.label,
             onDelete: () => {
@@ -307,7 +311,7 @@ export class SelectMenu extends Component {
                 document.activeElement.blur();
             }
             if (this.displayInputInDropdown && !this.isBottomSheet) {
-                this.inputRefs.menu.el?.focus();
+                this.inputRefMenu()?.focus();
             }
             this.choicesRef.el?.addEventListener("scroll", (ev) => this.onScroll(ev));
             const selectedElement = this.menuRef.el?.querySelectorAll(".selected")[0];
@@ -343,20 +347,10 @@ export class SelectMenu extends Component {
         }
     }
 
-    getSelectedChoice(props) {
-        const choices = [...props.choices, ...props.groups.flatMap((g) => g.choices || [])];
-        if (!this.props.multiSelect) {
-            return choices.find((c) => c.value === props.value);
+    _updateSeenChoices(props) {
+        for (const c of [...props.choices, ...props.groups.flatMap((g) => g.choices || [])]) {
+            this._seenChoices.set(c.value, c);
         }
-
-        const valueSet = new Set(props.value);
-        // Combine previously selected choices + newly selected choice from
-        // the searched choices and then filter the choices based on
-        // props.value i.e. valueSet.
-        return [...(this.selectedChoice || []), ...choices].filter(
-            (c, index, self) =>
-                valueSet.has(c.value) && self.findIndex((t) => t.value === c.value) === index
-        );
     }
 
     onItemSelected(value) {
@@ -370,7 +364,7 @@ export class SelectMenu extends Component {
             } else {
                 this.props.onSelect([...this.props.value, value]);
             }
-        } else if (!this.selectedChoice || this.selectedChoice.value !== value) {
+        } else if (!this.selectedChoice() || this.selectedChoice().value !== value) {
             this.props.onSelect(value);
             if (this.state.choices && this.state.choices.length) {
                 this.updateInputValue(this.state.choices.find((c) => c.value === value).label);
