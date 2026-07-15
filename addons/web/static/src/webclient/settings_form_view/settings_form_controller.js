@@ -1,5 +1,5 @@
-import { proxy } from "@odoo/owl";
-import { useLayoutEffect, useRef, useSubEnv } from "@web/owl2/utils";
+import { proxy, onWillRender, onMounted, onPatched } from "@odoo/owl";
+import { useRef, useSubEnv } from "@web/owl2/utils";
 import { _t } from "@web/core/l10n/translation";
 import { useAutofocus } from "@web/core/utils/hooks";
 import { pick } from "@web/core/utils/objects";
@@ -33,30 +33,32 @@ export class SettingsFormController extends formView.Controller {
         this.rootRef = useRef("root");
         this.canCreate = false;
         useSubEnv({ searchState: this.searchState });
-        useLayoutEffect(
-            () => {
-                if (this.searchState.value) {
-                    if (
-                        this.rootRef.el.querySelector(".o_settings_container:not(.d-none)") ||
-                        this.rootRef.el.querySelector(
-                            ".settings .o_settings_container:not(.d-none) .o_setting_box.o_searchable_setting"
-                        )
-                    ) {
-                        this.state.displayNoContent = false;
-                    } else {
-                        this.state.displayNoContent = true;
-                    }
-                } else {
+        onWillRender(() => this.searchState.value);
+        const updateDisplayNoContent = () => {
+            if (this.searchState.value) {
+                if (
+                    this.rootRef.el.querySelector(".o_settings_container:not(.d-none)") ||
+                    this.rootRef.el.querySelector(
+                        ".settings .o_settings_container:not(.d-none) .o_setting_box.o_searchable_setting"
+                    )
+                ) {
                     this.state.displayNoContent = false;
+                } else {
+                    this.state.displayNoContent = true;
                 }
-            },
-            () => [this.searchState.value]
-        );
-        useLayoutEffect(() => {
+            } else {
+                this.state.displayNoContent = false;
+            }
+        };
+        onMounted(updateDisplayNoContent);
+        onPatched(updateDisplayNoContent);
+        const removeLocalState = () => {
             if (this.env.__getLocalState__) {
                 this.env.__getLocalState__.remove(this);
             }
-        });
+        };
+        onMounted(removeLocalState);
+        onPatched(removeLocalState);
 
         this.searchBarToggler = useSearchBarToggler();
         this.initialApp = "module" in this.props.context ? this.props.context.module : "";
