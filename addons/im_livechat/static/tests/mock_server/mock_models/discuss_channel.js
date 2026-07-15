@@ -73,7 +73,44 @@ export class DiscussChannel extends mailModels.DiscussChannel {
         ];
     }
 
-    _store_livechat_extra_fields(res) {}
+    _store_livechat_extra_fields(res) {
+        /** @type {import("mock_models").DiscussChannel} */
+        const DiscussChannel = this.env["discuss.channel"];
+        res.many("visitor_recent_channel_ids", "_store_channel_fields", {
+            predicate: isLivechatChannel,
+            value: (channel) => DiscussChannel._get_visitor_recent_channels(channel.id),
+        });
+    }
+
+    _get_visitor_recent_channels(channel_id) {
+        /** @type {import("mock_models").DiscussChannel} */
+        const DiscussChannel = this.env["discuss.channel"];
+        /** @type {import("mock_models").LivechatChannelMemberHistory} */
+        const LivechatMemberHistory = this.env["im_livechat.channel.member.history"];
+        const [channel] = DiscussChannel.browse(channel_id);
+        const visitorHistories = LivechatMemberHistory.browse(
+            channel.livechat_channel_member_history_ids
+        ).filter((history) => history.livechat_member_type === "visitor");
+        const livechatCustomerPartnerIds = new Set(
+            visitorHistories.map((history) => history.partner_id).filter(Boolean)
+        );
+        const livechatCustomerGuestIds = new Set(
+            visitorHistories.map((history) => history.guest_id).filter(Boolean)
+        );
+        const recentChannelIds = new Set();
+        for (const history of LivechatMemberHistory.browse(
+            LivechatMemberHistory.search([
+                "&",
+                "|",
+                ["partner_id", "in", [...livechatCustomerPartnerIds]],
+                ["guest_id", "in", [...livechatCustomerGuestIds]],
+                ["livechat_member_type", "=", "visitor"],
+            ])
+        )) {
+            recentChannelIds.add(history.channel_id);
+        }
+        return DiscussChannel.browse(Array.from(recentChannelIds));
+    }
 
     _store_channel_fields(res) {
         super._store_channel_fields(res);
