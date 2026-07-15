@@ -1,4 +1,4 @@
-import { Component, onWillPatch, onWillStart, plugin, props, proxy, t } from "@odoo/owl";
+import { Component, onWillPatch, onWillStart, plugin, props, proxy, signal, t, useEffect } from "@odoo/owl";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { _t } from "@web/core/l10n/translation";
 import { OfflinePlugin } from "@web/core/offline/offline_plugin";
@@ -9,7 +9,7 @@ import { omit } from "@web/core/utils/objects";
 import { useModelWithSampleData } from "@web/model/model";
 import { DynamicRecordList } from "@web/model/relational_model/dynamic_record_list";
 import { extractFieldsFromArchInfo } from "@web/model/relational_model/utils";
-import { onWillRender, render, useLayoutEffect, useRef, useSubEnv } from "@web/owl2/utils";
+import { onWillRender, render, useSubEnv } from "@web/owl2/utils";
 import { useSetupAction } from "@web/search/action_hook";
 import { ActionMenus, STATIC_ACTIONS_GROUP_NUMBER } from "@web/search/action_menus/action_menus";
 import { Layout } from "@web/search/layout";
@@ -58,13 +58,14 @@ export class ListController extends Component {
         selectRecord: t.function().optional(() => () => {}),
     });
 
+    rootRef = signal.ref();
+
     setup() {
         this.actionService = useService("action");
         this.dialogService = useService("dialog");
         this.uiService = useService("ui");
         this.orm = useService("orm");
         this.offlinePlugin = plugin(OfflinePlugin);
-        this.rootRef = useRef("root");
 
         this.archInfo = this.props.archInfo;
         this.activeActions = this.archInfo.activeActions;
@@ -90,6 +91,12 @@ export class ListController extends Component {
         this.editedRecord = null;
         onWillRender(() => {
             this.editedRecord = this.model.root.editedRecord;
+            // Subscribe the render to the selection so the slot-based control panel
+            // (Save/Discard buttons, pager) stays in sync on selection changes.
+            if (this.model.isReady()) {
+                void this.model.root.selection.length;
+                void this.model.root.isDomainSelected;
+            }
         });
 
         onWillStart(async () => {
@@ -113,7 +120,7 @@ export class ListController extends Component {
             beforeLeave: this.beforeLeave.bind(this),
             beforeUnload: this.beforeUnload.bind(this),
             getLocalState: () => {
-                const renderer = this.rootRef.el.querySelector(".o_list_renderer");
+                const renderer = this.rootRef().querySelector(".o_list_renderer");
                 return {
                     modelState: this.model.exportState(),
                     rendererScrollPositions: {
@@ -131,24 +138,21 @@ export class ListController extends Component {
             },
         });
 
-        useLayoutEffect(
-            (isReady) => {
-                if (!isReady) {
-                    return;
+        useEffect(() => {
+            if (!this.model.isReady() || !this.rootRef()) {
+                return;
+            }
+            if (this.uiService.isSmall) {
+                setScrollFromState();
+            } else {
+                const { rendererScrollPositions } = this.props.state || {};
+                if (rendererScrollPositions) {
+                    const renderer = this.rootRef().querySelector(".o_list_renderer");
+                    renderer.scrollLeft = rendererScrollPositions.left;
+                    renderer.scrollTop = rendererScrollPositions.top;
                 }
-                if (this.uiService.isSmall) {
-                    setScrollFromState();
-                } else {
-                    const { rendererScrollPositions } = this.props.state || {};
-                    if (rendererScrollPositions) {
-                        const renderer = this.rootRef.el.querySelector(".o_list_renderer");
-                        renderer.scrollLeft = rendererScrollPositions.left;
-                        renderer.scrollTop = rendererScrollPositions.top;
-                    }
-                }
-            },
-            () => [this.model.isReady()]
-        );
+            }
+        });
 
         usePager(() => {
             if (this.model.useSampleModel) {
@@ -175,12 +179,11 @@ export class ListController extends Component {
             };
         });
 
-        useLayoutEffect(
-            () => {
+        useEffect(() => {
+            if (this.model.isReady() && this.rootRef()) {
                 this.onSelectionChanged();
-            },
-            () => [this.model.root.selection.length, this.model.root.isDomainSelected]
-        );
+            }
+        });
         this.searchBarToggler = useSearchBarToggler();
         this.firstLoad = true;
         onWillPatch(() => {
@@ -393,17 +396,17 @@ export class ListController extends Component {
     }
 
     async onClickCreate() {
-        return executeButtonCallback(this.rootRef.el, () => this.createRecord());
+        return executeButtonCallback(this.rootRef(), () => this.createRecord());
     }
 
     async onClickDiscard() {
-        return executeButtonCallback(this.rootRef.el, () =>
+        return executeButtonCallback(this.rootRef(), () =>
             this.model.root.leaveEditMode({ discard: true })
         );
     }
 
     async onClickSave() {
-        return executeButtonCallback(this.rootRef.el, async () => {
+        return executeButtonCallback(this.rootRef(), async () => {
             const saved = await this.editedRecord.save();
             if (saved) {
                 await this.model.root.leaveEditMode();
@@ -429,11 +432,11 @@ export class ListController extends Component {
     }
 
     onPageChange() {
-        if (this.rootRef && this.rootRef.el) {
+        if (this.rootRef()) {
             if (this.uiService.isSmall) {
-                this.rootRef.el.scrollTop = 0;
+                this.rootRef().scrollTop = 0;
             } else {
-                this.rootRef.el.querySelector(".o_content .o_list_renderer").scrollTop = 0;
+                this.rootRef().querySelector(".o_content .o_list_renderer").scrollTop = 0;
             }
         }
     }
