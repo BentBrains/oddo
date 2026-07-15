@@ -1,4 +1,3 @@
-import re
 from odoo import models, fields, _
 from odoo.exceptions import UserError
 
@@ -65,16 +64,3 @@ class ResCompany(models.Model):
         :return:
         """
         return '1100'
-
-    def _l10n_sa_check_organization_unit(self):
-        """
-            Check company Organization Unit according to ZATCA specifications
-            Standards:
-                BR-KSA-39
-                BR-KSA-40
-            See https://zatca.gov.sa/ar/RulesRegulations/Taxes/Documents/20210528_ZATCA_Electronic_Invoice_XML_Implementation_Standard_vShared.pdf
-        """
-        self.ensure_one()
-        if not self.vat:
-            return False
-        return len(self.vat) == 15 and bool(re.match(r'^3\d{13}3$', self.vat))

@@ -1,4 +1,5 @@
 from odoo import fields, models
+from odoo.exceptions import UserError
 
 
 class PosOrder(models.Model):
@@ -39,6 +40,10 @@ class PosOrder(models.Model):
 
         for order in orders_needing_invoice:
             invoice = order.account_move
+            if alerts := invoice._l10n_sa_get_alerts():
+                error_msg = '\n'.join('- %s' % alert['message'] for alert in alerts.values())
+                raise UserError(self.env._("Invalid invoice configuration:\n\n%s", error_msg))
+
             if invoice and invoice._l10n_sa_is_phase_2_applicable():
                 invoice.sudo().l10n_sa_edi_document_id._l10n_sa_post_zatca_edi(False)
 
