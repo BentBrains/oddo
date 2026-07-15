@@ -9,11 +9,11 @@ import {
     RequestEntityTooLargeErrorDialog,
     RPCErrorDialog,
 } from "./error_dialogs";
-import { UncaughtClientError, ThirdPartyScriptError, UncaughtPromiseError } from "./error_service";
+import { UncaughtClientError, ThirdPartyScriptError, UncaughtPromiseError } from "./error_plugin";
 
 /**
  * @typedef {import("../../env").OdooEnv} OdooEnv
- * @typedef {import("./error_service").UncaughtError} UncaughError
+ * @typedef {import("./error_plugin").UncaughtError} UncaughError
  */
 
 const errorHandlerRegistry = registry.category("error_handlers");
@@ -99,7 +99,9 @@ export function requestEntityTooLargeHandler(env, error, originalError) {
         return true;
     }
 }
-errorHandlerRegistry.add("requestEntityTooLargeHandler", requestEntityTooLargeHandler, { sequence: 99 });
+errorHandlerRegistry.add("requestEntityTooLargeHandler", requestEntityTooLargeHandler, {
+    sequence: 99,
+});
 
 // -----------------------------------------------------------------------------
 // Default handler
