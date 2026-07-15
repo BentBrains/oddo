@@ -7,7 +7,14 @@ from odoo.addons.website_sale.tests.common import WebsiteSaleCommon
 
 @tagged("post_install", "-at_install")
 class TestWebsiteSaleCheckoutSteps(WebsiteSaleCommon):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = (
+        'base.group_user',
+        'product.group_product_manager',
+        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+        'website.group_website_designer',  # website + website.checkout.step
+    )
+
+    _test_user_name = 'Test Sales & Product Manager'
 
     def test_get_existing_specific_extra_step(self):
         specific_extra_step = self.website._get_checkout_step("/shop/extra_info")
@@ -18,7 +25,7 @@ class TestWebsiteSaleCheckoutSteps(WebsiteSaleCommon):
     def test_translate_checkout_steps(self):
         """Verify that loading languages correctly translates website-specific steps."""
         CheckoutStep = self.env["website.checkout.step"]
-        IrModuleModule = self.env["ir.module.module"]
+        IrModuleModule = self.env["ir.module.module"].sudo()
 
         if self.env["website"].search_count([]) == 1:
             self.env["website"].create({"name": "My Website 2"})
@@ -32,7 +39,7 @@ class TestWebsiteSaleCheckoutSteps(WebsiteSaleCommon):
 
         # Activate French
         if not (lang_fr := self.env.ref("base.lang_fr")).active:
-            lang_fr.active = True
+            lang_fr.sudo().active = True
         for fname, field in CheckoutStep._fields.items():
             if field.translate and default_payment_step[fname]:
                 default_payment_step_FR[fname] = f"{default_payment_step[fname]} (FR)"

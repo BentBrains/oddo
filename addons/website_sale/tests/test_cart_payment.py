@@ -12,7 +12,14 @@ from odoo.addons.website_sale.tests.common import WebsiteSaleCommon
 
 @tagged("post_install", "-at_install")
 class WebsiteSaleCartPayment(PaymentHttpCommon, WebsiteSaleCommon):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = (
+        'base.group_user',
+        'product.group_product_manager',
+        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+        'website.group_website_designer',  # website config (salesperson_id)
+    )
+
+    _test_user_name = 'Test Sales & Product Manager'
 
     @classmethod
     def setUpClass(cls):
@@ -34,7 +41,7 @@ class WebsiteSaleCartPayment(PaymentHttpCommon, WebsiteSaleCommon):
         'cancel', or 'error' returns the orders.
         """
         for unpaid_order_tx_state in ("draft", "cancel", "error"):
-            self._update_transaction(self.tx, state=unpaid_order_tx_state)
+            self._update_transaction(self.tx.sudo(), state=unpaid_order_tx_state)
             with self.mock_request(sale_order_id=self.cart.id) as request:
                 self.assertEqual(
                     request.cart,
@@ -47,9 +54,9 @@ class WebsiteSaleCartPayment(PaymentHttpCommon, WebsiteSaleCommon):
         """Test that fetching sales orders linked to a payment transaction in the states 'pending',
         'authorized', or 'done' returns an empty recordset to prevent updating the paid orders.
         """
-        self.tx.provider_id.support_manual_capture = "full_only"
+        self.tx.provider_id.sudo().support_manual_capture = "full_only"
         for paid_order_tx_state in ("pending", "authorized", "done"):
-            self._update_transaction(self.tx, state=paid_order_tx_state)
+            self._update_transaction(self.tx.sudo(), state=paid_order_tx_state)
             with self.mock_request(sale_order_id=self.cart.id) as request:
                 self.assertFalse(
                     request.cart,
@@ -74,7 +81,7 @@ class WebsiteSaleCartPayment(PaymentHttpCommon, WebsiteSaleCommon):
         salesperson = self.env.ref("base.user_admin")
         self.website.salesperson_id = salesperson
         self.cart.user_id = False
-        self._update_transaction(self.tx, state="pending")
+        self._update_transaction(self.tx.sudo(), state="pending")
         with patch.object(self.env.registry["sale.order"], "_send_order_notification_mail") as mock:
             self._run_post_processing(self.tx)
             self.assertEqual(mock.call_count, 1, "One payment confirmation mail should be sent")

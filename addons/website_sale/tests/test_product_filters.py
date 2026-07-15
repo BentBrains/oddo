@@ -16,7 +16,14 @@ from odoo.addons.website_sale.tests.common import WebsiteSaleCommon
 
 @tagged("post_install", "-at_install")
 class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValueCommon, HttpCase):
-    _test_user_groups = None  # FIXME list needed groups
+    _test_user_groups = (
+        'base.group_user',
+        'product.group_product_manager',
+        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+        'website.group_website_designer',  # website / website.track / product.public.category
+    )
+
+    _test_user_name = 'Test Sales & Product Manager'
 
     @classmethod
     def setUpClass(cls):
@@ -174,7 +181,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
         )
         dyn_filter = self.env.ref("website_sale.dynamic_filter_latest_sold_products")
         with self.mock_request():
-            products = self.WebsiteSnippetFilter.with_context(
+            products = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, website_id=self.website.id
             )._get_products("latest_sold")
         self.assertEqual(products[0]["product_id"], self.pink_case_M.id)
@@ -191,7 +198,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
         )
         dyn_filter = self.env.ref("website_sale.dynamic_filter_latest_sold_products")
         with self.mock_request():
-            products = self.WebsiteSnippetFilter.with_context(
+            products = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, website_id=self.website.id, limit=2
             )._get_products("latest_sold")
         product_ids = {p["product_id"] for p in products}
@@ -211,7 +218,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
         )
         dyn_filter = self.env.ref("website_sale.dynamic_filter_latest_sold_products")
         with self.mock_request():
-            products = self.WebsiteSnippetFilter.with_context(
+            products = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=True, website_id=self.website.id
             )._get_products("latest_sold")
         product_ids = {p["product_id"] for p in products}
@@ -235,7 +242,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
         )
         dyn_filter = self.env.ref("website_sale.dynamic_filter_latest_sold_products")
         with self.mock_request():
-            products = self.WebsiteSnippetFilter.with_context(
+            products = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, website_id=self.website.id
             )._get_products("latest_sold")
         self.assertTrue(all(p["_record"].sale_ok for p in products))
@@ -258,7 +265,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
                 {"visitor_id": visitor[0], "product_id": product_id}
                 for product_id in viewed_products.ids
             ])
-            with_variants = self.WebsiteSnippetFilter.with_context(
+            with_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=False,
                 website_id=self.ref('base.default_website'),
             )._get_products("latest_viewed")
@@ -268,7 +275,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
                 'When showing variants, "Latest viewed" filter should return viewed variants',
             )
 
-            no_variants = self.WebsiteSnippetFilter.with_context(
+            no_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=True,
                 website_id=self.ref('base.default_website'),
             )._get_products("latest_viewed")
@@ -306,7 +313,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
 
         dyn_filter = self.env.ref("website_sale.dynamic_filter_cross_selling_recently_sold_with")
         with self.mock_request():
-            with_variants = self.WebsiteSnippetFilter.with_context(
+            with_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=False, website_id=self.website.id
             )._get_products("recently_sold_with", product_template_id=str(self.computer.id))
             self.assertSetEqual(
@@ -315,7 +322,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
                 '"Recently sold with" filter should return sold variants when showing variants',
             )
 
-            no_variants = self.WebsiteSnippetFilter.with_context(
+            no_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=True, website_id=self.website.id
             )._get_products("recently_sold_with", product_template_id=str(self.computer.id))
             self.assertSetEqual(
@@ -336,7 +343,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
         """
         dyn_filter = self.env.ref("website_sale.dynamic_filter_cross_selling_accessories")
         with self.mock_request():
-            with_variants = self.WebsiteSnippetFilter.with_context(
+            with_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=False,
                 website_id=self.ref('base.default_website'),
             )._get_products("accessories", product_template_id=str(self.computer.id))
@@ -346,7 +353,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
                 "Accessories filter should return 16 results when showing variants",
             )
 
-            no_variants = self.WebsiteSnippetFilter.with_context(
+            no_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=True,
                 website_id=self.ref('base.default_website'),
             )._get_products("accessories", product_template_id=str(self.computer.id))
@@ -370,7 +377,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
         """
         dyn_filter = self.env.ref("website_sale.dynamic_filter_cross_selling_alternative_products")
         with self.mock_request():
-            with_variants = self.WebsiteSnippetFilter.with_context(
+            with_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=False,
                 website_id=self.ref('base.default_website'),
             )._get_products("alternative_products", product_template_id=str(self.mac.id))
@@ -380,7 +387,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
                 "Alternative products filter should return 16 results when showing variants",
             )
 
-            no_variants = self.WebsiteSnippetFilter.with_context(
+            no_variants = self.WebsiteSnippetFilter.sudo().with_context(
                 dynamic_filter=dyn_filter, hide_variants=True,
                 website_id=self.ref('base.default_website'),
             )._get_products("alternative_products", product_template_id=str(self.mac.id))
@@ -411,7 +418,7 @@ class TestWebsiteSaleProductFilters(WebsiteSaleCommon, TestProductAttributeValue
             "sale_ok": False
         })
 
-        dyn_filter = self.env.ref("website_sale.dynamic_filter_newest_products").with_context(website_id=self.ref('base.default_website'))
+        dyn_filter = self.env.ref("website_sale.dynamic_filter_newest_products").sudo().with_context(website_id=self.ref('base.default_website'))
         with self.mock_request():
             with_variants = dyn_filter._prepare_values(search_domain=[])
             self.assertEqual(
