@@ -18,14 +18,6 @@ patch(ProductScreen.prototype, {
             this.notification.add(res, { type: "danger" });
         }
     },
-    async _barcodeProductAction(code) {
-        await super._barcodeProductAction(code);
-        this.pos.updateRewards();
-    },
-    async _barcodeGS1Action(code) {
-        await super._barcodeGS1Action(code);
-        this.pos.updateRewards();
-    },
     async _barcodePartnerAction(code) {
         await super._barcodePartnerAction(code);
         this.pos.updateRewards();

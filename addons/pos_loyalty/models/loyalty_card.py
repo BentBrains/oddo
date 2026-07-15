@@ -1,18 +1,19 @@
-# -*- coding: utf-8 -*-
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-from odoo import fields, models, api
-
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 class LoyaltyCard(models.Model):
-    _name = 'loyalty.card'
-    _inherit = ['loyalty.card', 'pos.load.mixin']
+    _name = "loyalty.card"
+    _inherit = ["loyalty.card", "pos.load.mixin"]
 
-    source_pos_order_id = fields.Many2one('pos.order', "PoS Order Reference", index=True,
-        help="PoS order where this coupon was generated.")
-    source_pos_order_partner_id = fields.Many2one(
-        'res.partner', "PoS Order Customer",
-        related="source_pos_order_id.partner_id")
+    source_pos_order_id = fields.Many2one(
+        string="POS Order Reference",
+        help="The POS order from which coupon is generated",
+        comodel_name="pos.order",
+        readonly=True,
+        index="btree_not_null",
+    )
 
     @api.model
     def _load_pos_data_domain(self, data, config):
@@ -22,60 +23,69 @@ class LoyaltyCard(models.Model):
     def _load_pos_data_fields(self, config):
         return ['partner_id', 'code', 'points', 'points_display', 'program_id', 'expiration_date', 'write_date']
 
-    def _has_source_order(self):
-        return super()._has_source_order() or bool(self.source_pos_order_id)
-
-    def _get_default_template(self):
-        self.ensure_one()
-        if self.source_pos_order_id:
-            return self.env.ref('pos_loyalty.mail_coupon_template', False)
-        return super()._get_default_template()
-
-    def _mail_get_partner_fields(self, introspect_fields=False):
-        return super()._mail_get_partner_fields(introspect_fields=introspect_fields) + ['source_pos_order_partner_id']
-
-    def _get_signature(self):
-        return self.source_pos_order_id.user_id.signature or super()._get_signature()
-
-    def _compute_use_count(self):
-        super()._compute_use_count()
-        read_group_res = self.env['pos.order.line']._read_group(
-            [('coupon_id', 'in', self.ids)], ['coupon_id'], ['__count'])
-        count_per_coupon = {coupon.id: count for coupon, count in read_group_res}
-        for card in self:
-            card.use_count += count_per_coupon.get(card.id, 0)
-
     @api.model
-    def get_gift_card_status(self, gift_code, config_id):
-        card = self.search([('code', '=', gift_code)], limit=1)
-        is_valid = card.exists() and (not card.expiration_date or card.expiration_date > fields.Date.context_today(self)) and card.points > 0
-        is_valid = is_valid and (card.program_id.program_type == 'gift_card') and not card.partner_id
-        is_valid = is_valid and len([id for id in card.history_ids.mapped('order_id') if id != 0]) == 0
-        card_fields = self._load_pos_data_fields(config_id)
+    def get_card_by_code(self, code, config_id):
+        """Resolve a scanned/typed code to a loyalty card and return its POS data.
+
+        Loyalty cards are not loaded into the POS (there can be very many and they hold
+        customer balances), so a code entered at the register is resolved here. The search
+        is scoped to the config's currently valid programs (`_get_program_ids`), which
+        already enforces program-level date/pricelist/usage validity. Returns the card's
+        POS fields plus `has_source_order` (used to warn about an unpaid gift card), or
+        False when no card matches the code. Card-level checks (ownership, expiry) are left
+        to the client, which has the returned fields.
+        """
+        config = self.env['pos.config'].browse(config_id)
+        card = self.search(
+            [('program_id', 'in', config._get_program_ids().ids), ('code', '=', code)],
+            order='partner_id, points desc',
+            limit=1,
+        )
+        if not card:
+            return False
         return {
-            'status': bool(is_valid) or not card.exists(),
-            'data': {
-                'loyalty.card': card.read(card_fields, load=False),
-            }
+            'loyalty.card': card.read(self._load_pos_data_fields(config_id), load=False),
+            'has_source_order': card._has_source_order(),
         }
 
     @api.model
-    def get_loyalty_card_partner_by_code(self, code):
-        return self.env['loyalty.card'].search([
-            ('code', '=', code),
-            ('program_type', '=', 'loyalty'),
-        ], limit=1).partner_id or False
+    def create_pos_cards(self, requests, config_id):
+        """Create/resolve the loyalty cards funded by trigger-product lines at payment time.
 
-    def _send_creation_communication(self, force_send=False):
+        Each request is ``{'program_id', 'partner_id'}`` for one gift-card/eWallet line.
+        A nominative program (eWallet) requires a partner and reuses their existing card;
+        a gift card always gets a fresh card. Cards are created with a zero balance: the
+        amount paid is credited server-side in ``pos.order._process_loyalty`` when the order
+        is saved. Returns the cards' POS data plus ``card_ids`` aligned to ``requests`` so the
+        client can stamp ``card_id`` on the matching line.
         """
-        Override to log gift card emails in pos.order chatter
-        """
-        mail_ids = super()._send_creation_communication(force_send=force_send)
-        for mail in self.env['mail.mail'].browse([mid for mid in mail_ids if mid]).exists():
-            if mail.model != 'loyalty.card' or mail.res_id not in self.ids:
-                continue
-
-            card = self.browse(mail.res_id)
-            if card.program_id.program_type == 'gift_card' and card.source_pos_order_id:
-                card.source_pos_order_id.message_post(body=mail.body_content)
-        return mail_ids
+        valid_program_ids = set(self.env['pos.config'].browse(config_id)._get_program_ids().ids)
+        LoyaltyCard = self.with_context(action_no_send_mail=True).sudo()
+        card_ids = []
+        cards = self.env['loyalty.card'].sudo()
+        for req in requests:
+            program = self.env['loyalty.program'].browse(req['program_id'])
+            if program.id not in valid_program_ids or program.program_type not in ('gift_card', 'ewallet'):
+                raise UserError(_("This program cannot be used to create a card."))
+            partner_id = req.get('partner_id') or False
+            card = self.env['loyalty.card']
+            if program.is_nominative:
+                if not partner_id:
+                    raise UserError(_("A customer is required to create a %s card.", program.name))
+                card = LoyaltyCard.search([
+                    ('program_id', '=', program.id),
+                    ('partner_id', '=', partner_id),
+                ], limit=1)
+            if not card:
+                card = LoyaltyCard.create({
+                    'program_id': program.id,
+                    'partner_id': partner_id if program.is_nominative else False,
+                    'points': 0,
+                    'expiration_date': program.date_to or False,
+                })
+            card_ids.append(card.id)
+            cards |= card
+        return {
+            'card_ids': card_ids,
+            'loyalty.card': cards.read(self._load_pos_data_fields(config_id), load=False),
+        }

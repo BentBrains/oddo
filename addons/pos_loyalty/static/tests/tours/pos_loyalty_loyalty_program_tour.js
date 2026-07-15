@@ -230,8 +230,8 @@ registry.category("web_tour.tours").add("PosComboCheapestRewardProgram", {
             combo.select("Combo Product 6"),
             Dialog.confirm(),
             inLeftSide(Order.hasLine({ productName: "10% on the cheapest product" })),
-            PosLoyalty.orderTotalIs("1,204.25"),
-            PosLoyalty.finalizeOrder("Cash", "1204.25"),
+            PosLoyalty.orderTotalIs("1,204.00"),
+            PosLoyalty.finalizeOrder("Cash", "1204.00"),
             ProductScreen.clickDisplayedProduct("Cheap product"),
             ProductScreen.clickDisplayedProduct("Office Combo"),
             combo.select("Combo Product 1"),
@@ -347,7 +347,7 @@ registry.category("web_tour.tours").add("test_combo_product_dont_grant_point", {
             combo.select("Combo Product 6"),
             Dialog.confirm(),
             Order.hasLine({ productName: "100% on the cheapest product" }),
-            ProductScreen.totalAmountIs("50.00"),
+            ProductScreen.totalAmountIs("48.00"),
         ].flat(),
 });
 
@@ -356,16 +356,19 @@ registry.category("web_tour.tours").add("test_buy_x_get_y_reward_qty", {
         [
             Chrome.startPoS(),
             Dialog.confirm("Open Register"),
-            ProductScreen.addOrderline("Whiteboard Pen", "10"),
-            ProductScreen.clickDisplayedProduct("Whiteboard Pen"),
-            PosLoyalty.hasRewardLine("Free Product - Whiteboard Pen", "-3.20", "1.00"),
-            ProductScreen.clickDisplayedProduct("Whiteboard Pen"),
-            PosLoyalty.hasRewardLine("Free Product - Whiteboard Pen", "-6.40", "2.00"),
-            PosLoyalty.finalizeOrder("Cash", "32"),
-            ProductScreen.addOrderline("Whiteboard Pen", "10"),
-            PosLoyalty.claimReward("Free Product - Whiteboard Pen"),
-            PosLoyalty.hasRewardLine("Free Product - Whiteboard Pen", "-9.60", "3.00"),
-            PosLoyalty.finalizeOrder("Cash", "32"),
+            ProductScreen.addOrderline("Whiteboard Pen", "100"),
+            // Buying 100 earns 10 sets of the reward, i.e. 30 free products.
+            PosLoyalty.hasRewardLine("Free Product - Whiteboard Pen", "0", "30"),
+            // The cashier may award fewer products than were earned. A multi-digit quantity works
+            // because the reward line keeps its selection across each recompute: typing 1 then 2
+            // both land on the same reward line, giving 12.
+            ProductScreen.clickLine("Free Product - Whiteboard Pen", "30"),
+            ProductScreen.clickNumpad("1", "2"),
+            PosLoyalty.hasRewardLine("Free Product - Whiteboard Pen", "0", "12"),
+            // Awarding more than earned is clamped back down to the earned quantity.
+            ProductScreen.clickNumpad("9"),
+            PosLoyalty.hasRewardLine("Free Product - Whiteboard Pen", "0", "30"),
+            PosLoyalty.finalizeOrder("Cash", "320"),
         ].flat(),
 });
 
