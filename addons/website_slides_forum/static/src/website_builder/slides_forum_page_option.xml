@@ -8,7 +8,7 @@
 </t>
 
 <t t-inherit="website.BuilderOptions" t-inherit-mode="extension">
-    <xpath expr="//t[@id='page_options_hook']" position="after">
+    <xpath expr="//forum_page_option" position="after">
         <slides_forum_option
             template="website_slides_forum.slidesForumOption"
             selector="main:has(#o_wforum_forums_index_list)"
