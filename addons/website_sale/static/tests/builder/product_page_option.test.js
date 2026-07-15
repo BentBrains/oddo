@@ -55,7 +55,7 @@ test("Product page options", async () => {
                                         data-oe-xpath="/t[1]/div[2]/div[1]" data-oe-model="product.product" data-oe-id="13"
                                         data-oe-field="image_1920" data-oe-type="image"
                                         data-oe-expression="product_image.image_1920" contenteditable="false">
-                                        <img>
+                                        <img src="/web/image/product.product/13/image_1920">
                                     </div>
                                 </div>
                                 <div class="carousel-item h-100 text-center active o_colored_level" style="min-height: 693px;">
@@ -108,15 +108,25 @@ test("Product page options", async () => {
         // converted image won't be used if original is not larger
         return dataURItoBlob(base64Image + "A".repeat(1000));
     });
+    onRpc("/html_editor/modify_image/1", () => {
+        expect.step("modify_image");
+        return {
+            image_src: "/web/image/hoot.png",
+            access_token: "1234",
+            public: false,
+        };
+    });
 
     await contains(":iframe .o_wsale_product_page").click();
-    await contains("[data-action-id=productReplaceMainImage]").click();
+    await contains(":iframe [data-oe-id='13'] img").click();
+    await contains("[data-action-id=replaceMedia]").click();
     await contains(".o_select_media_dialog .o_existing_attachment_cell button").click();
-    await expect.waitForSteps(["theme_customize_data_get", "get_image_info", "product_write"]);
+    await expect.waitForSteps(["theme_customize_data_get", "get_image_info", "get_image_info"]);
     await waitForNone(".o_select_media_dialog");
 
     expect(":iframe #product_detail_main img[src^='data:image/webp;base64,']").toHaveCount(1);
     expect(":iframe img").toHaveCount(2);
+    await contains("[data-container-title='Product Page'] button").click();
     await contains("button#o_wsale_image_width").click();
     // Avoid selecting the first option to prevent the image layout option from disappearing
     await contains("[data-action-id=productPageImageWidth][data-action-value='50_pc']").click();
@@ -129,6 +139,8 @@ test("Product page options", async () => {
     await expect.waitForSteps([
         // Activate the carousel view and change the shop config
         "config",
+        // Modify the image
+        "modify_image",
         // Save the pending image width class changes
         "save",
         // Save the image changes
