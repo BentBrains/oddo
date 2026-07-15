@@ -20,7 +20,6 @@ export const MO_OVERVIEW_SUMMARY_SHAPE = {
 };
 
 export const moOverviewOperationsBlockProps = {
-    unfoldAll: t.boolean().optional(false),
     operations: t.array(),
     summary: t.object(MO_OVERVIEW_SUMMARY_SHAPE),
     showOptions: SHOW_OPTIONS,
@@ -37,13 +36,12 @@ export class MoOverviewOperationsBlock extends Component {
         this.formatFloatTime = formatFloatTime;
         this.state = proxy({
             // Unfold the main MO's operations by default
-            isFolded: this.level > 0 && !this.props.unfoldAll,
+            isFolded: this.level > 0,
         });
-        if (this.props.unfoldAll) {
-            this.env.overviewBus.trigger("update-folded", { indexes: [this.index], isFolded: false });
-        }
 
-        useBus(this.env.overviewBus, "unfold-all", () => this.unfold());
+        useBus(this.env.overviewBus, "toggle-fold-all-mo", (ev) =>
+            this._onToggleFoldedAll(ev.detail.isFolded)
+        );
     }
 
     //---- Handlers ----
@@ -53,9 +51,9 @@ export class MoOverviewOperationsBlock extends Component {
         this.env.overviewBus.trigger("update-folded", { indexes: [this.index], isFolded: this.state.isFolded });
     }
 
-    unfold() {
-        this.state.isFolded = false;
-        this.env.overviewBus.trigger("update-folded", { indexes: [this.index], isFolded: false });
+    _onToggleFoldedAll(isFolded) {
+        this.state.isFolded = isFolded;
+        this.env.overviewBus.trigger("update-folded", { indexes: [this.index], isFolded });
     }
 
     //---- Helpers ----

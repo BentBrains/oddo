@@ -13,7 +13,6 @@
 
                 <t t-if="!this.state[this.getIdentifier(line)] &amp;&amp; this.hasComponents">
                     <BomOverviewComponentsBlock
-                        unfoldAll="this.state.unfoldAll"
                         showOptions="this.props.showOptions"
                         currentWarehouseId="this.props.currentWarehouseId"
                         data="line"
@@ -24,7 +23,6 @@
         </t>
         <t name="operations" t-if="!!this.data.operations &amp;&amp; this.data.operations.length > 0">
             <BomOverviewExtraBlock
-                unfoldAll="this.state.unfoldAll"
                 type="'operations'"
                 showOptions="this.props.showOptions"
                 data="this.data"
@@ -33,7 +31,6 @@
         </t>
         <t name="byproducts" t-if="!!this.data.byproducts &amp;&amp; this.data.byproducts.length > 0">
             <BomOverviewExtraBlock
-                unfoldAll="this.state.unfoldAll"
                 type="'byproducts'"
                 showOptions="this.props.showOptions"
                 data="this.data"
