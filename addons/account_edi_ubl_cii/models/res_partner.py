@@ -281,7 +281,11 @@ class ResPartner(models.Model):
     @api.depends('company_id')
     def _compute_available_peppol_eas(self):
         # TO OVERRIDE
-        self.available_peppol_eas = list(dict(self._fields['peppol_eas'].selection))
+        deprecated_eas = {'0037', '0213', '9955', '0193'}
+        self.available_peppol_eas = [
+            eas for eas in dict(self._fields['peppol_eas'].selection)
+            if eas not in deprecated_eas
+        ]
 
     def _build_error_peppol_endpoint(self, eas, endpoint):
         """ This function contains all the rules regarding the peppol_endpoint."""
