@@ -379,6 +379,9 @@ class HrLeave(models.Model):
 
                 holiday.date_from = self._to_utc(compensated_request_date_from, hour_from, holiday.employee_id or holiday)
                 holiday.date_to = self._to_utc(compensated_request_date_to, hour_to, holiday.employee_id or holiday)
+        # A base.automation acting during create can flush duration before the dates
+        # are set (storing 0); flag the dates changed so duration recomputes.
+        self.modified(['date_from', 'date_to'])
 
     @api.depends('holiday_status_id', 'request_unit_hours')
     def _compute_request_unit_half(self):
