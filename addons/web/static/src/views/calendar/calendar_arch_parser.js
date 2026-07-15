@@ -1,6 +1,7 @@
 import { evaluateExpr } from "@web/core/py_js/py";
 import { exprToBoolean } from "@web/core/utils/strings";
 import { visitXML } from "@web/core/utils/xml";
+import { parsePopoverNode } from "@web/views/card/card_popover/card_popover_arch_parser";
 import { Field } from "@web/views/fields/field";
 
 const FIELD_ATTRIBUTE_NAMES = ["date_start", "date_stop", "all_day", "create_name_field", "color"];
@@ -57,26 +58,12 @@ export class CalendarArchParser {
         const showUnusualDays = exprToBoolean(xmlDoc.getAttribute("show_unusual_days"));
 
         const popoverFieldNodes = {};
-        const popoverTemplates = {};
-        const popoverFieldNames = [];
-        let popoverCardId = false;
+        let popover = { cardId: false, fields: [], templates: {} };
         const filtersInfo = {};
         visitXML(xmlDoc, (node) => {
             switch (node.tagName) {
                 case "popover": {
-                    popoverCardId = parseInt(node.getAttribute("card_id"), 10) || false;
-                    for (const childNode of node.children) {
-                        if (childNode.tagName === "field") {
-                            popoverFieldNames.push(childNode.getAttribute("name"));
-                        } else if (childNode.tagName === "templates") {
-                            for (const templateNode of childNode.children) {
-                                const name = templateNode.getAttribute("t-name");
-                                if (name) {
-                                    popoverTemplates[name] = templateNode;
-                                }
-                            }
-                        }
-                    }
+                    popover = parsePopoverNode(node);
                     return false;
                 }
                 case "field": {
@@ -156,10 +143,8 @@ export class CalendarArchParser {
             isTimeHidden,
             monthOverflow,
             popover: {
-                cardId: popoverCardId,
-                fields: popoverFieldNames,
+                ...popover,
                 fieldNodes: popoverFieldNodes, // temporarily kept for backward compatibility
-                templates: popoverTemplates,
             },
             scale,
             scales,
