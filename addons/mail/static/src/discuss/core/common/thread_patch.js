@@ -1,14 +1,15 @@
-import { useLayoutEffect } from "@web/owl2/utils";
 import { Thread } from "@mail/core/common/thread";
 
 import { _t } from "@web/core/l10n/translation";
 import { patch } from "@web/core/utils/patch";
+import { useOnChange } from "@mail/utils/common/hooks";
 
 /** @type {Thread} */
 const threadPatch = {
     setup() {
         super.setup(...arguments);
-        useLayoutEffect(
+        useOnChange(
+            () => [this.props.thread.loadNewer, this.state.mountedAndLoaded, this.state.scrollTop],
             (loadNewer, mountedAndLoaded) => {
                 if (
                     loadNewer ||
@@ -22,8 +23,7 @@ const threadPatch = {
                 if (Math.abs(el.scrollTop + el.clientHeight - el.scrollHeight) <= 1) {
                     this.channel.self_member_id.hideUnreadBanner = true;
                 }
-            },
-            () => [this.props.thread.loadNewer, this.state.mountedAndLoaded, this.state.scrollTop]
+            }
         );
     },
     /** @override */
