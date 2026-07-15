@@ -17,15 +17,15 @@ registry.category("web_tour.tours").add("discuss_configuration_tour", {
             run: "click",
         },
         {
-            trigger: "button:contains('All Messages')",
+            trigger: "label:contains('All Messages')",
             run: "click",
         },
         {
-            trigger: "button:contains('Mentions Only')",
+            trigger: "label:contains('Mentions Only')",
             run: "click",
         },
         {
-            trigger: "button:contains('Nothing')",
+            trigger: "label:contains('Nothing')",
             run: "click",
         },
         {
