@@ -1,16 +1,25 @@
-import { getDeepestPosition, isParagraphRelatedElement } from "@html_editor/utils/dom_info";
+import {
+    allowsParagraphRelatedElements,
+    getDeepestPosition,
+    isEditionBoundary,
+    isParagraphRelatedElement,
+} from "@html_editor/utils/dom_info";
 import { Plugin } from "../plugin";
 import { isNotAllowedContent } from "./selection_plugin";
 import { endPos, startPos } from "@html_editor/utils/position";
-import { childNodes } from "@html_editor/utils/dom_traversal";
+import { childNodes, getConnectedParents } from "@html_editor/utils/dom_traversal";
 
+/**
+ * @typedef {((el: HTMLElement) => boolean | void)[]} are_inlines_allowed_at_root_predicates
+ */
 export class NoInlineRootPlugin extends Plugin {
     static id = "noInlineRoot";
-    static dependencies = ["baseContainer", "selection", "history"];
+    static dependencies = ["baseContainer", "selection", "history", "dom"];
 
     /** @type {import("plugins").EditorResources} */
     resources = {
         fix_selection_on_editable_root_overrides: this.fixSelectionOnEditableRoot.bind(this),
+        on_inserted_handlers: this.onInserted.bind(this),
     };
 
     setup() {
@@ -25,6 +34,18 @@ export class NoInlineRootPlugin extends Plugin {
         });
     }
 
+    /**
+     * Return true if inlines are allowed at root, false otherwise.
+     *
+     * @param {Node} node
+     * @returns {boolean}
+     */
+    areInlinesAllowedAtRoot(node) {
+        return (
+            this.checkPredicates("are_inlines_allowed_at_root_predicates", node) ??
+            this.config.allowInlineAtRoot
+        );
+    }
     /**
      * Places the cursor in a safe place (not the editable root).
      * Inserts an empty paragraph if selection results from mouse click and
@@ -89,5 +110,25 @@ export class NoInlineRootPlugin extends Plugin {
             return true;
         }
         return false;
+    }
+    /**
+     * When insertion produced inline siblings in places where inline content is
+     * not allowed, wrap them into base containers.
+     *
+     * @param {Node[]} insertedNodes
+     */
+    onInserted(insertedNodes) {
+        for (const parent of getConnectedParents(insertedNodes)) {
+            if (
+                !this.areInlinesAllowedAtRoot(parent) &&
+                isEditionBoundary(parent, this.editable) &&
+                allowsParagraphRelatedElements(parent)
+            ) {
+                // Ensure that edition boundaries do not have inline content.
+                this.dependencies.dom.wrapInlinesInBlocks(parent, {
+                    baseContainerNodeName: this.dependencies.baseContainer.getDefaultNodeName(),
+                });
+            }
+        }
     }
 }
