@@ -8,6 +8,7 @@ from odoo.tests.common import TransactionCase
 from odoo.tools.translate import TranslationFileReader
 
 
+@no_retry
 class PotLinter(TransactionCase):
     def test_pot_duplicate_entries(self):
         def format(entry):
