@@ -331,13 +331,13 @@ class ProductProduct(models.Model):
             ('product_id', 'in', self.ids), ('date', '>', from_date),
             ('company_id', '=', self.env.company.id),
             '|', ('is_in', '=', True), ('is_out', '=', True),
-        ], order='product_id, date').grouped('product_id')
+        ], order='product_id, date, id').grouped('product_id')
 
     def _get_std_price_history_by_product(self, from_date):
         return self.env['product.value'].search([
             ('product_id', 'in', self.ids), ('move_id', '=', False), ('date', '>', from_date),
             ('company_id', '=', self.env.company.id),
-        ], order='product_id, date').grouped('product_id')
+        ], order='product_id, date, id').grouped('product_id')
 
     def _get_last_product_value(self, date=None, lot=False):
         domain = Domain([
@@ -374,11 +374,13 @@ class ProductProduct(models.Model):
     def _get_remaining_moves(self):
         moves_qty_by_product = {}
         for product in self:
-            moves, remaining_qty = product._run_fifo_get_stack()
+            moves, remaining_qty = product._run_fifo_get_stack(allow_negative=True)
             moves = self.env['stock.move'].concat(moves)
             if not moves:
                 continue
-            qty_by_move = {m: m.quantity for m in moves[1:]}
+            # An oversold stack is made of out moves: their remaining quantity is negative.
+            sign = -1 if moves[0].is_out else 1
+            qty_by_move = {m: sign * m.quantity for m in moves[1:]}
             qty_by_move[moves[0]] = remaining_qty
             moves_qty_by_product[product] = qty_by_move
         return moves_qty_by_product
@@ -712,8 +714,12 @@ class ProductProduct(models.Model):
                 fifo_cost += quantity * self.standard_price
         return fifo_cost
 
-    def _run_fifo_get_stack(self, lot=None, at_date=None):
+    def _run_fifo_get_stack(self, lot=None, at_date=None, allow_negative=False):
         # TODO: return a list of tuple (move, valued_qty) instead
+        # :param allow_negative: when the on hand is negative (oversold), build a stack of
+        #     the outgoing moves that make up that shortage instead of returning an empty
+        #     one. Only the re-costing/replay paths want this; a plain consumption does not,
+        #     as it has nothing on hand to consume and extrapolates the price instead.
         fifo_stack = []
         fifo_stack_size = 0
         if lot:
@@ -723,8 +729,19 @@ class ProductProduct(models.Model):
         if self.env.context.get('fifo_qty_already_processed'):
             # When validating multiple moves at the same time, the qty_available won't be up to date yet
             fifo_stack_size -= self.env.context['fifo_qty_already_processed']
-        if self.uom_id.compare(fifo_stack_size, 0) <= 0:
+        if self.uom_id.is_zero(fifo_stack_size):
             return fifo_stack, 0
+
+        # A positive on hand is covered by incoming moves; a negative one (oversold) is
+        # made of the outgoing moves whose delivered quantity was not in stock. In the
+        # latter case the stack holds those out moves and their remaining quantity is
+        # negative, so a later incoming move can find them and re-cost them.
+        oversold = self.uom_id.compare(fifo_stack_size, 0) < 0
+        if oversold and not allow_negative:
+            # Nothing on hand to consume; leave the stack empty so the caller extrapolates.
+            return fifo_stack, 0
+        sign = -1 if oversold else 1
+        remaining_size = abs(fifo_stack_size)
 
         moves_domain = Domain([
             ('product_id', '=', self.id),
@@ -734,26 +751,26 @@ class ProductProduct(models.Model):
             moves_domain &= Domain([('move_line_ids.lot_id', 'in', lot.id)])
         if at_date:
             moves_domain &= Domain([('date', '<=', at_date)])
-        moves_domain &= Domain([('is_in', '=', True)])
+        moves_domain &= Domain([('is_out' if oversold else 'is_in', '=', True)])
 
         # Arbitrary limit as we can't guess how many moves correspond to the qty_available, but avoid fetching all moves at the same time.
         initial_limit = 100
-        moves_in = self.env['stock.move'].search(moves_domain, order='date desc, id desc', limit=initial_limit)
+        moves = self.env['stock.move'].search(moves_domain, order='date desc, id desc', limit=initial_limit)
 
         remaining_qty_on_first_stack_move = 0
         current_offset = 0
         # Go to the bottom of the stack
-        while self.uom_id.compare(fifo_stack_size, 0) > 0 and moves_in:
-            move = moves_in[0]
-            moves_in = moves_in[1:]
-            in_qty = move._get_valued_qty()
+        while self.uom_id.compare(remaining_size, 0) > 0 and moves:
+            move = moves[0]
+            moves = moves[1:]
+            move_qty = move._get_valued_qty()
             fifo_stack.append(move)
-            remaining_qty_on_first_stack_move = min(in_qty, fifo_stack_size)
-            fifo_stack_size -= in_qty
-            if self.uom_id.compare(fifo_stack_size, 0) > 0 and not moves_in:
+            remaining_qty_on_first_stack_move = sign * min(move_qty, remaining_size)
+            remaining_size -= move_qty
+            if self.uom_id.compare(remaining_size, 0) > 0 and not moves:
                 # We need to fetch more moves
                 current_offset += 1
-                moves_in = self.env['stock.move'].search(moves_domain, order='date desc, id desc', offset=current_offset * initial_limit, limit=initial_limit)
+                moves = self.env['stock.move'].search(moves_domain, order='date desc, id desc', offset=current_offset * initial_limit, limit=initial_limit)
         fifo_stack.reverse()
         return fifo_stack, remaining_qty_on_first_stack_move
 

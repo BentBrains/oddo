@@ -309,7 +309,7 @@ class TestStockValuation(TestStockValuationCommon):
 
         # stock values for move1
         self.assertEqual(move1.value, -400.0)
-        self.assertEqual(move1.remaining_qty, 0.0)  # normally unused in out moves, but as it moved negative stock we mark it
+        self.assertEqual(move1.remaining_qty, -50.0)  # normally unused in out moves, but as it moved negative stock we mark it
 
         closing_move = self._close()
         valuation_aml = closing_move.line_ids.filtered(lambda l: l.account_id == self.account_stock_valuation)

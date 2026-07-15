@@ -1,6 +1,7 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 from collections import defaultdict
+from datetime import timedelta
 
 from odoo import api, fields, models, _, Command
 from odoo.fields import Domain
@@ -324,9 +325,24 @@ class StockMove(models.Model):
         :param skip_check: internal flag set while replaying, to only refresh in-move
             values without re-triggering the replay detection below (which would loop).
         """
-        # If an in move value is update, but it's already out of stock. Then we need to replay the valuation
-        if not recompute_date and not skip_check and any(m.is_in and m.remaining_qty != m._get_valued_qty() for m in self):
-            self._set_value(recompute_date=min(self.mapped('date')))
+        # If an in move is valued while the product is oversold, its quantity back-fills the
+        # out moves that were valued at an extrapolated cost. Replay from the oldest of those
+        # oversold out moves so their real cost is applied (they would otherwise sit before
+        # the replay window and keep their stale value).
+        moves_already_sold = self.filtered(lambda m: m.is_in and m.remaining_qty != m._get_valued_qty())
+        if not recompute_date and not skip_check and moves_already_sold:
+            recompute_date = min(self.mapped('date'))
+            for move in moves_already_sold:
+                product = move.product_id.with_company(move.company_id)
+                # Only FIFO tracks the oversold quantity per out move; for the other cost
+                # methods replaying from the incoming move's date is enough.
+                if product.cost_method != 'fifo':
+                    continue
+                oversold_stack = product._run_fifo_get_stack(at_date=move.date - timedelta(seconds=1), allow_negative=True)[0]
+                oversold_moves = self.env['stock.move'].concat(oversold_stack).filtered(lambda m: m.is_out)
+                if oversold_moves:
+                    recompute_date = min(recompute_date, min(oversold_moves.mapped('date')))
+            self._set_value(recompute_date=recompute_date)
             return
 
         # If we ask for a recomputation but everything still in inventory. Then it's useless and can be skipped.
@@ -343,7 +359,7 @@ class StockMove(models.Model):
 
         for move in self:
             move = move.with_company(move.company_id)
-            # Incoming movesF
+            # Incoming moves
             if move.is_dropship or move.is_in:
                 products_to_recompute.add(move.product_id.id)
                 if move.product_id.lot_valuated:
@@ -352,7 +368,7 @@ class StockMove(models.Model):
                             "A lot/serial number is required for product '%s' as it has lot valuation enabled.",
                             move.product_id.display_name))
                     lots_to_recompute.update(move.move_line_ids.lot_id.ids)
-            if move.is_in:
+            if move.is_in or move.is_dropship:
                 move.value = move.sudo()._get_value()
                 continue
             # Outgoing moves
