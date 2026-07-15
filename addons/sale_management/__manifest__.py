@@ -34,6 +34,7 @@ The Dashboard for the Sales Manager will include
 * My Quotations
 * Monthly Turnover (Graph)
     """,
+    "version": "1.0.1",
     "website": "https://www.odoo.com/app/sales",
     "depends": ["sale", "digest"],
     "data": [
@@ -43,11 +44,13 @@ The Dashboard for the Sales Manager will include
         "views/digest_views.xml",
         "views/res_config_settings_views.xml",
         "views/sale_order_views.xml",
+        "views/sale_margin_views.xml",
+        "views/sale_report_margin_views.xml",
         "views/sale_portal_templates.xml",
         "views/sale_management_menus.xml",
         'security/ir.access.csv',
     ],
-    "demo": ["data/sale_order_template_demo.xml"],
+    "demo": ["data/sale_order_template_demo.xml", "data/sale_margin_demo.xml"],
     "assets": {
         "web.assets_backend": [
             "sale_management/static/src/fields/**/*",
