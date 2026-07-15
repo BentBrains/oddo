@@ -79,12 +79,12 @@ test("should get ready to type without color after removing format on a collapse
 
 test("collapsed remove-format defers color removal when the color is on an ancestor", async () => {
     const { el, editor } = await setupEditor(
-        '<p><font style="color: rgb(255, 0, 0);"><strong>ab[]cd</strong></font></p>'
+        '<p><span style="color: rgb(255, 0, 0);"><strong>ab[]cd</strong></span></p>'
     );
     execCommand(editor, "removeFormat");
     await insertText(editor, "x");
     expect(getContent(el)).toBe(
-        `<p><font style="color: rgb(255, 0, 0);"><strong>ab</strong></font>x[]<font style="color: rgb(255, 0, 0);"><strong>cd</strong></font></p>`
+        `<p><span style="color: rgb(255, 0, 0);"><strong>ab</strong></span>x[]<span style="color: rgb(255, 0, 0);"><strong>cd</strong></span></p>`
     );
 });
 

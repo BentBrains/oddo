@@ -332,8 +332,12 @@ export class FormatPlugin extends Plugin {
             for (const spec of specs) {
                 // Read the props before removing, since removeFormat strips them.
                 const formatProps = spec.getFormatProps?.(element);
-                removeFormat(element, spec, cursor);
                 this.activeFormats[spec.id] = { applyStyle: true, formatProps };
+                // removeFormat may replace the element (e.g. renaming a tag such
+                // as <i> to a <span> when it still carries other formats), so
+                // track the current element for the next spec and the cleanup
+                // below rather than operating on a detached node.
+                element = removeFormat(element, spec, cursor) ?? element;
             }
             if (
                 element.isConnected &&
@@ -1027,6 +1031,13 @@ function getOrCreateSpan(node, ancestor, cursor) {
     span.append(wrapTarget);
     return span;
 }
+/**
+ * Removes a format from an element.
+ *
+ * @returns {Element | undefined} the replacement element when the removal
+ *  renames the element's tag (e.g. `<i>` to `<span>` because it still carries
+ *  other formats), so a caller can keep tracking it; `undefined` otherwise.
+ */
 export function removeFormat(node, formatSpec, cursor) {
     const document = node.ownerDocument;
     node = closestElement(node);
@@ -1034,7 +1045,8 @@ export function removeFormat(node, formatSpec, cursor) {
         formatSpec.removeStyle(node);
         if (["SPAN", "FONT"].includes(node.tagName) && !node.getAttributeNames().length) {
             cursor?.update(callbacksForCursorUpdate.unwrap(node));
-            return unwrapContents(node);
+            unwrapContents(node);
+            return;
         }
     }
 
@@ -1054,6 +1066,7 @@ export function removeFormat(node, formatSpec, cursor) {
             }
             cursor?.remapNode(node, newNode);
             node.parentNode.replaceChild(newNode, node);
+            return newNode;
         } else if (
             node.getAttributeNames().length === 1 &&
             node.hasAttribute("data-oe-zws-empty-inline")

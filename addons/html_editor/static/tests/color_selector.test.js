@@ -109,7 +109,7 @@ test("default opacity should get applied when applying background color to icon"
     expect(".o_font_color_selector").toHaveCount(0); // selector closed
     // To confirm with DMO
     expect(getContent(el)).toBe(
-        `<p><span style="background-color: rgba(255, 0, 0, 0.6);">[ab</span>\ufeff<span class="oi" data-icon="local_bar" contenteditable="false" style="background-color: rgba(255, 0, 0, 0.6);">\u200b</span>\ufeff<span style="background-color: rgba(255, 0, 0, 0.6);">cd]</span></p>`
+        `<p><span style="background-color: rgba(255, 0, 0, 0.6);">[ab\ufeff<span class="oi" data-icon="local_bar" contenteditable="false">\u200b</span>\ufeffcd]</span></p>`
     );
 });
 

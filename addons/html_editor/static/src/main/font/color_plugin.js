@@ -9,10 +9,11 @@ import {
 } from "@html_editor/utils/color";
 import { removeClass, removeStyle, unwrapContents } from "@html_editor/utils/dom";
 import { isRedundantElement, isTextNode } from "@html_editor/utils/dom_info";
-import { closestElement, selectElements } from "@html_editor/utils/dom_traversal";
+import { closestElement, findUpTo, selectElements } from "@html_editor/utils/dom_traversal";
 import { isColorGradient, normalizeCSSColor } from "@web/core/utils/colors";
 import { backgroundImageCssToParts, backgroundImagePartsToCss } from "@html_editor/utils/image";
 import { isHtmlContentSupported } from "@html_editor/core/selection_plugin";
+import { closestBlock } from "@html_editor/utils/blocks";
 
 const COLOR_COMBINATION_CLASSES = [1, 2, 3, 4, 5].map((i) => `o_cc${i}`);
 const COLOR_COMBINATION_SELECTOR = COLOR_COMBINATION_CLASSES.map((c) => `.${c}`).join(", ");
@@ -68,12 +69,16 @@ export class ColorPlugin extends Plugin {
                 // formatted only if it carries that exact color/class -
                 // otherwise a different color must still be applied over an
                 // ancestor's color (e.g. a blue span inside a red list item).
-                // With no color (removal, or toolbar state) fall back to
-                // "has any color".
                 if (formatProps?.color) {
                     return getColorOrClass(el, mode)?.value === formatProps.color;
                 }
-                return hasColor(el, mode);
+                // With no color (removal query, or toolbar state) report "has
+                // any color", counting a color inherited from an ancestor up to
+                // the block - so a collapsed remove-format defers removal of an
+                // ancestor's color, mirroring how bold reads inherited weight.
+                // (`hasStyle` stays element-scoped: it decides what a given
+                // element actually gets stripped.)
+                return !!findUpTo(el, closestBlock(el), (n) => hasColor(n, mode));
             },
             removeStyle: (node) => {
                 const el = closestElement(node);
