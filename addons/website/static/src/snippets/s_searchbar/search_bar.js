@@ -17,6 +17,14 @@ export class SearchBar extends Interaction {
                 "show": this.hasDropdown,
             }),
         },
+        ".oe_search_found small": {
+            "t-out": () => {
+                if (this.foundResult !== undefined) {
+                    return `(${this.foundResult} found)`;
+                }
+                return Interaction.INITIAL_VALUE;
+            },
+        },
         ".search-query": {
             "t-on-input": this.debounced(this.onInput, 400),
             "t-on-keydown": this.onKeydown,
@@ -110,6 +118,7 @@ export class SearchBar extends Interaction {
      * @param {Object} res
      */
     render(res) {
+        this.foundResult = undefined;
         if (this.menuEl) {
             this.services["public.interactions"].stopInteractions(this.menuEl);
         }
@@ -129,6 +138,7 @@ export class SearchBar extends Interaction {
                 fuzzySearch: res["fuzzy_search"],
                 widget: this.options,
             }, this.el)[0];
+            this.foundResult = res.results_count;
         }
         this.hasDropdown = !!res;
         prevMenuEl?.remove();
