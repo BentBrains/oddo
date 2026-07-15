@@ -397,6 +397,7 @@ class PosOrderReceipt(models.AbstractModel):
         first_categ = product.pos_categ_ids[:1]
 
         return {
+            "uuid": line.uuid,
             "basic_name": product.name if is_restaurant else product.display_name,
             "product_id": product.id,
             "attribute_value_names": attributes.mapped("name"),
@@ -408,6 +409,7 @@ class PosOrderReceipt(models.AbstractModel):
             "group": False,
             "combo_line_ids": line.combo_line_ids.ids,
             "combo_parent_uuid": line.combo_parent_id.uuid,
+            "uom_is_base_unit": line.product_id.uom_id.id == self.env.ref('uom.product_uom_unit').id
         }
 
     # Preparation ticket generation
