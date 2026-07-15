@@ -11,7 +11,8 @@
                 <DatiIVA>
                     <Imposta t-out="format_monetary(line.price_total - line.price_subtotal, currency)"/>
                 </DatiIVA>
-                <Natura t-if="line.tax_ids.l10n_it_exempt_reason" t-out="line.tax_ids.l10n_it_exempt_reason"/>
+                <t t-set="natura" t-value="line.tax_ids.filtered('l10n_it_exempt_reason')"/>
+                <Natura t-if="natura" t-out="natura.l10n_it_exempt_reason"/>
             </DatiBeniServizi>
         </template>
 
