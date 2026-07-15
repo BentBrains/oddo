@@ -9,6 +9,7 @@ import {
     queryOne,
     test,
 } from "@odoo/hoot";
+import { Component, onMounted, props, proxy, signal, t, xml } from "@odoo/owl";
 import {
     contains,
     destroyApp,
@@ -17,8 +18,6 @@ import {
     mountWithCleanup,
     patchWithCleanup,
 } from "@web/../tests/web_test_helpers";
-
-import { Component, onMounted, props, proxy, signal, types as t, xml } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
 import { CommandPalette } from "@web/core/commands/command_palette";
 import { registry } from "@web/core/registry";

@@ -1,4 +1,4 @@
-import { useChildEnv, useChildSubEnv, useRef } from "@web/owl2/utils";
+import { useChildSubEnv, useRef } from "@web/owl2/utils";
 import { Component, onMounted, onWillDestroy, proxy } from "@odoo/owl";
 import { toolbarButtonProps } from "@html_editor/main/toolbar/toolbar";
 import { AnimateOption } from "./animate_option";
@@ -59,7 +59,6 @@ export class AnimateText extends Component {
             services: this.props.config.editor.services,
         });
         this.popover = usePopover(AnimateTextPopover, {
-            env: useChildEnv(),
             onClose: () => {
                 if (!this.props.config.editor.isDestroyed) {
                     this.updateState();
