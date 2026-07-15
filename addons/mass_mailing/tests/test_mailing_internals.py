@@ -505,6 +505,19 @@ class TestMassMailValues(MassMailCommon):
         self.assertSetEqual(set(mail_thread_attachments.ids), {png_duplicate_of_svg_attachment.id, original_png_attachment.id})
 
     @users('user_marketing')
+    def test_mailing_test_wizard_reply_to(self):
+        """Use the mailing's reply-to in the Preview & Test wizard when 'Specified Email Address' is selected."""
+        mailing = self.env['mailing.mailing'].create({
+            'subject': 'Test',
+            'mailing_type': 'mail',
+            'body_html': '<p>Hello</p>',
+            'mailing_model_id': self.env['ir.model']._get('mailing.list').id,
+            'reply_to': self.email_reply_to
+        })
+        test_wizard = self.env['mailing.mailing.test'].create({'mass_mailing_id': mailing.id})
+        self.assertEqual(test_wizard.reply_to, self.email_reply_to, 'Preview should use the mailing reply-to')
+
+    @users('user_marketing')
     @mute_logger('odoo.addons.mail.models.mail_mail')
     def test_process_mailing_queue_without_html_body(self):
         """ Test mailing with past schedule date and without any html body """
