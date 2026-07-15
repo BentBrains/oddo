@@ -58,3 +58,10 @@ class AccountAnalyticLine(models.Model):
             Domain('holiday_id', '=', False),
             Domain('global_leave_id', '=', False),
         ])
+
+    def _get_effective_timesheets_domain(self):
+        return Domain.AND([
+            super()._get_effective_timesheets_domain(),
+            Domain('holiday_id', '=', False),
+            Domain('global_leave_id', '=', False),
+        ])

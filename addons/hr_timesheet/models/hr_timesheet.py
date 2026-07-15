@@ -22,6 +22,9 @@ class AccountAnalyticLine(models.Model):
             ('project_id.allow_timesheets', '=', True)
         ]
 
+    def _get_effective_timesheets_domain(self):
+        return Domain('project_id', '!=', False)
+
     @api.model
     def _get_favorite_project_id(self, employee_id=False):
         """ Return the project linked to at least 3 of the employee's 5 most recent
