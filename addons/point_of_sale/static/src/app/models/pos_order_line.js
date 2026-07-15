@@ -362,7 +362,9 @@ export class PosOrderline extends PosOrderlineAccounting {
     }
 
     get isValidForRefund() {
-        return this.qty - this.refundedQty > 0 && !this.combo_parent_id;
+        // The service fee is auto-managed by recomputeServiceFees: it is refunded
+        // proportionally on the refund order, not selected as an individual line.
+        return this.qty - this.refundedQty > 0 && !this.combo_parent_id && !this.isServiceFeeLine();
     }
 
     // FIXME all below should be removed

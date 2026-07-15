@@ -1106,3 +1106,90 @@ class TestFrontend(TestFrontendCommon):
 
         self.pos_config.with_user(self.pos_user).open_ui()
         self.start_pos_tour('ServiceFeeTour', login="pos_admin")
+
+    def test_service_fee_quantity(self):
+        # A fixed service fee is a per-unit amount: editing its quantity must
+        # scale it exactly, even when it inherits a tax from the ordered
+        # products (5 x $2 = $10.00, not 9.99 from per-unit tax rounding).
+        tax_15 = self.env['account.tax'].create({
+            'name': 'Tax 15%',
+            'amount': 15,
+            'amount_type': 'percent',
+            'type_tax_use': 'sale',
+        })
+        self.env['product.product'].create({
+            'available_in_pos': True,
+            'list_price': 9.50,
+            'name': 'Taxed Dish',
+            'pos_categ_ids': self.coca_cola_test.pos_categ_ids.ids,
+            'taxes_id': [Command.set(tax_15.ids)],
+        })
+        preset_fixed_service_fee = self.env['pos.preset'].create({
+            'name': 'Fixed 2',
+            'service_fee': True,
+            'service_fee_type': 'fixed',
+            'service_fee_amount': 2,
+        })
+        self.main_pos_config.write({
+            'use_presets': True,
+            'iface_tax_included': 'total',
+            'default_preset_id': preset_fixed_service_fee.id,
+            'available_preset_ids': [(6, 0, [])],
+        })
+        self.pos_config.with_user(self.pos_user).open_ui()
+        self.start_pos_tour('ServiceFeeQuantityTour', login="pos_admin")
+
+    def test_service_fee_course(self):
+        # A service fee applies to the whole order, so it must stay at the bottom
+        # of the order even as the cashier splits it into courses.
+        preset_fixed_service_fee = self.env['pos.preset'].create({
+            'name': 'Fixed 10',
+            'service_fee': True,
+            'service_fee_type': 'fixed',
+            'service_fee_amount': 10,
+        })
+        self.main_pos_config.write({
+            'use_presets': True,
+            'default_preset_id': preset_fixed_service_fee.id,
+            'available_preset_ids': [(6, 0, [])],
+        })
+        self.pos_config.with_user(self.pos_user).open_ui()
+        self.start_pos_tour('ServiceFeeCourseTour', login="pos_admin")
+
+    def test_service_fee_refund(self):
+        # A refund order has no preset of its own, so the service fee is mirrored
+        # from the refunded order and given back in proportion to the goods being
+        # returned (a percentage fee here).
+        preset_percentage_service_fee = self.env['pos.preset'].create({
+            'name': 'Percentage',
+            'service_fee': True,
+            'service_fee_type': 'percent',
+            'service_fee_amount': 0.1,
+            'service_fee_based_on': 'pre_discount',
+        })
+        self.main_pos_config.write({
+            'use_presets': True,
+            'use_order_printer': False,  # avoid the preparation printer dialog when paying
+            'default_preset_id': preset_percentage_service_fee.id,
+            'available_preset_ids': [(6, 0, [])],
+        })
+        self.pos_config.with_user(self.pos_user).open_ui()
+        self.start_pos_tour('ServiceFeeRefundTour', login="pos_admin")
+
+    def test_service_fee_fixed_refund(self):
+        # A fixed fee is a flat amount that ignores the basket sign; on a full
+        # refund it must be given back in full (-$10), not charged again.
+        preset_fixed_service_fee = self.env['pos.preset'].create({
+            'name': 'Fixed 10',
+            'service_fee': True,
+            'service_fee_type': 'fixed',
+            'service_fee_amount': 10,
+        })
+        self.main_pos_config.write({
+            'use_presets': True,
+            'use_order_printer': False,  # avoid the preparation printer dialog when paying
+            'default_preset_id': preset_fixed_service_fee.id,
+            'available_preset_ids': [(6, 0, [])],
+        })
+        self.pos_config.with_user(self.pos_user).open_ui()
+        self.start_pos_tour('ServiceFeeFixedRefundTour', login="pos_admin")
