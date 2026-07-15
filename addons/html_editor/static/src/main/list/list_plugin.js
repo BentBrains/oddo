@@ -214,6 +214,12 @@ export class ListPlugin extends Plugin {
                 }
             }
         },
+        is_node_in_boundary_predicates: (n, rootNode) => {
+            const listAncestor = closestElement(n, "ul, ol");
+            if (listAncestor && rootNode.contains(listAncestor)) {
+                return false;
+            }
+        },
 
         /** Providers */
         color_target_providers: (node) => {
@@ -1209,22 +1215,23 @@ export class ListPlugin extends Plugin {
         cursors.restore();
     }
 
-    postFormatAppliedOnList(node, formatName, applyStyle) {
-        if (formatName !== "fontSize") {
-            return;
-        }
+    postFormatAppliedOnList(node, { id: formatName, addNeutralStyle, removeStyle }, applyStyle) {
         const listsSet = new Set();
         if (isListItem(node)) {
             const sublists = childNodes(node).filter(isListElement);
             for (const list of sublists) {
                 if (applyStyle) {
-                    list.classList.add("o_default_font_size");
+                    addNeutralStyle?.(list);
+                } else {
+                    removeStyle(list);
                 }
             }
             listsSet.add(node.parentElement);
         }
-        for (const list of listsSet) {
-            this.adjustListPadding(list);
+        if (formatName === "fontSize") {
+            for (const list of listsSet) {
+                this.adjustListPadding(list);
+            }
         }
     }
 
