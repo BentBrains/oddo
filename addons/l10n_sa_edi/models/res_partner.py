@@ -1,4 +1,7 @@
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
+from odoo.addons.l10n_sa_edi.tools.partner_identifiers import SA_ADDITIONAL_IDENTIFIERS_METADATA
+
 
 COMPANY_SCHEMES = {'CRN', 'MOM', 'MLS', '700', 'SAG', 'OTH'}
 
@@ -69,6 +72,30 @@ class ResPartner(models.Model):
             if scheme:
                 partner._set_additional_identifier(f'SA_{scheme}', number or False)
 
+    @api.depends('additional_identifiers')
+    def _compute_available_additional_identifiers_metadata(self):
+        super()._compute_available_additional_identifiers_metadata()
+
+        for partner in self:
+            metadata = partner.available_additional_identifiers_metadata
+            if partner.country_code == 'SA' and metadata:
+                sa_identifier_in_use = [k for k in (partner.additional_identifiers or {}) if 'SA' in (metadata[k].get('countries') or [])]
+                if not sa_identifier_in_use:
+                    continue
+                partner.available_additional_identifiers_metadata = {
+                    k: v for k, v in partner.available_additional_identifiers_metadata.items()
+                    if 'SA' not in (v.get('countries') or []) or k in sa_identifier_in_use
+                }
+
+    @api.onchange('vat', 'additional_identifiers')
+    def _populate_sa_tin_from_vat(self):
+        identifiers = self.additional_identifiers or {}
+        if 'SA_TIN' not in identifiers or identifiers.get('SA_TIN'):
+            return
+        tin = (self.vat or '')[:10]
+        if tin:
+            self.additional_identifiers = {**identifiers, 'SA_TIN': tin}
+
     @api.model
     def _commercial_fields(self):
         return super()._commercial_fields() + ['l10n_sa_edi_building_number',
@@ -79,3 +106,24 @@ class ResPartner(models.Model):
     def _address_fields(self):
         return super()._address_fields() + ['l10n_sa_edi_building_number',
                                             'l10n_sa_edi_plot_identification']
+
+    def _get_all_additional_identifiers_metadata(self):
+        return {
+            **super()._get_all_additional_identifiers_metadata(),
+            **SA_ADDITIONAL_IDENTIFIERS_METADATA,
+        }
+
+    def _clean_additional_identifiers(self, vals):
+        """Only one 'SA' additional identifier should be present in additional identifiers"""
+        super()._clean_additional_identifiers(vals)
+
+        identifiers = vals.get('additional_identifiers')
+        if not identifiers:
+            return vals
+
+        metadata = self._get_all_additional_identifiers_metadata()
+        sa_keys = [k for k in identifiers if 'SA' in (metadata.get(k, {}).get('countries') or [])]
+        if len(sa_keys) > 1:
+            raise ValidationError(self.env._("Only one Saudi Arabia identifier can be set at a time."))
+
+        return vals
