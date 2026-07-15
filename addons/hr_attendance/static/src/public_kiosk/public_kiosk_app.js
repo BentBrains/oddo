@@ -1,3 +1,4 @@
+import { BreakDurationDialog } from "@hr_attendance/components/break_duration_dialog/break_duration_dialog";
 import { CardLayout } from "@hr_attendance/components/card_layout/card_layout";
 import { KioskConfirmation } from "@hr_attendance/components/confirmation/confirmation";
 import { KioskGreetings } from "@hr_attendance/components/greetings/greetings";
@@ -8,6 +9,7 @@ import { KioskPinCode } from "@hr_attendance/components/pin_code/pin_code";
 import { Component, proxy, whenReady } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
 import { isIosApp } from "@web/core/browser/feature_detection";
+import { deserializeDateTime } from "@web/core/l10n/dates";
 import { _t } from "@web/core/l10n/translation";
 import { MainComponentsContainer } from "@web/core/main_components_container";
 import { rpc } from "@web/core/network/rpc";
@@ -16,6 +18,8 @@ import { url } from "@web/core/utils/urls";
 import { mountComponent } from "@web/env";
 import { session } from "@web/session";
 import { DocumentationLink } from "@web/views/widgets/documentation_link/documentation_link";
+
+const { DateTime } = luxon;
 
 class kioskAttendanceApp extends Component {
     static template = "hr_attendance.public_kiosk_app";
@@ -58,6 +62,7 @@ class kioskAttendanceApp extends Component {
         });
         this.lockScanner = false;
         this.cameraCapture = null;
+        this.lastIdentification = null;
         if (this.state.kioskMode === "settings" || this.props.fromTrialMode) {
             this.manualKioskMode = false;
             useBus(this.barcode.bus, "barcode_scanned", (ev) =>
@@ -196,6 +201,10 @@ class kioskAttendanceApp extends Component {
             check_in_image: checkInImage,
         });
         if (result && result.attendance) {
+            this.lastIdentification = {
+                employeeId,
+                params: { employee_id: employeeId, pin_code: enteredPin },
+            };
             this.employeeData = result;
             this.displayServerNotification(result.notification);
             this.switchDisplay("greet");
@@ -223,6 +232,10 @@ class kioskAttendanceApp extends Component {
             });
 
             if (result && result.employee_name) {
+                this.lastIdentification = {
+                    employeeId: result.id,
+                    params: { barcode },
+                };
                 this.employeeData = result;
                 this.displayServerNotification(result.notification);
                 this.switchDisplay("greet");
@@ -239,10 +252,86 @@ class kioskAttendanceApp extends Component {
         }
     }
 
+    async continueAsBreakTime() {
+        const employee = this.employeeData;
+        if (!employee?.id) {
+            this.kioskReturn();
+            return;
+        }
+
+        const minutes = await this.requestBreakDuration(
+            employee.employee_name,
+            this._getAttendanceMaxBreakMinutes(employee)
+        );
+        if (minutes === null) {
+            this.kioskReturn();
+            return;
+        }
+
+        this.ui.block();
+        try {
+            const identificationParams =
+                this.lastIdentification?.employeeId === employee.id
+                    ? this.lastIdentification.params
+                    : { employee_id: employee.id };
+            const result = await rpc("update_break_duration", {
+                token: this.props.token,
+                ...identificationParams,
+                attendance_id: employee.attendance.id,
+                break_duration: minutes / 60,
+            });
+
+            if (result && result.attendance) {
+                this.employeeData = result;
+                this.displayServerNotification(result.notification);
+            } else {
+                this.displayNotification(_t("Could not save break duration. Please identify again."));
+            }
+            this.kioskReturn();
+        } catch (error) {
+            this.displayNotification(error?.data?.message || error?.message);
+            this.kioskReturn();
+        } finally {
+            this.ui.unblock();
+        }
+    }
+
     removeDemoMessage() {
         this.state.displayDemoMessage = false;
         browser.localStorage.setItem("hr_attendance.ShowDemoMessage", "false");
         return;
+    }
+
+    _getAttendanceMaxBreakMinutes(employeeData) {
+        const attendance = employeeData?.attendance;
+        if (!attendance?.check_in) {
+            return null;
+        }
+        const checkInDate = deserializeDateTime(attendance.check_in);
+        const checkOutDate = attendance.check_out ? deserializeDateTime(attendance.check_out) : DateTime.now();
+        if (!(checkInDate?.isValid && checkOutDate?.isValid)) {
+            return null;
+        }
+        const durationMinutes = checkOutDate.diff(checkInDate, "minutes").minutes;
+        return Math.max(Math.floor(durationMinutes || 0), 0);
+    }
+
+    requestBreakDuration(employeeName, maxMinutes = null) {
+        return new Promise((resolve) => {
+            let selectedMinutes = null;
+            this.dialogService.add(
+                BreakDurationDialog,
+                {
+                    employeeName,
+                    defaultMinutes: 0,
+                    maxMinutes: typeof maxMinutes === "number" ? maxMinutes : undefined,
+                    onConfirm: (minutes) => (selectedMinutes = minutes),
+                },
+                {
+                    onClose: () => resolve(selectedMinutes),
+                }
+            );
+        });
     }
 
     setCameraCapture(capturePicture) {
