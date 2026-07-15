@@ -86,6 +86,58 @@ class TestL10nEsEdiVerifactuDocument(TestL10nEsEdiVerifactuCommon):
         }
         self.assertRecordValues(credit_note, [expected_record_values])
 
+    def test_refund_reason_simplified_invoice(self):
+        """A credit note of a simplified invoice must be simplified too and get reason R5;
+        a credit note of a non-simplified invoice must default to R4."""
+        simplified_partner = self.env.ref('l10n_es.partner_simplified')
+        invoice = self.env['account.move'].create({
+            'move_type': 'out_invoice',
+            'invoice_date': '2019-01-30',
+            'date': '2019-01-30',
+            'partner_id': simplified_partner.id,
+            'invoice_line_ids': [
+                Command.create({'product_id': self.product_1.id, 'price_unit': 100.0, 'tax_ids': [Command.set(self.tax21_goods.ids)]}),
+            ],
+        })
+        invoice.action_post()
+        self.assertTrue(invoice.l10n_es_is_simplified)
+
+        self.env['account.move.reversal'].with_company(self.company).create({
+            'move_ids': [Command.set(invoice.ids)],
+            'date': '2019-02-10',
+            'journal_id': invoice.journal_id.id,
+        }).reverse_moves()
+        credit_note = invoice.reversal_move_ids
+
+        self.assertTrue(credit_note.l10n_es_is_simplified)
+        self.assertEqual(credit_note.l10n_es_edi_verifactu_refund_reason, 'R5')
+
+    def test_refund_reason_mixed_batch(self):
+        """Reversing a simplified and a non-simplified invoice together in one wizard call
+        (e.g. selecting both in the list view) must give each resulting credit note its own
+        correct reason, instead of forcing a single shared reason onto both."""
+        simplified_partner = self.env.ref('l10n_es.partner_simplified')
+        simplified_invoice = self.env['account.move'].create({
+            'move_type': 'out_invoice',
+            'invoice_date': '2019-01-30',
+            'date': '2019-01-30',
+            'partner_id': simplified_partner.id,
+            'invoice_line_ids': [
+                Command.create({'product_id': self.product_1.id, 'price_unit': 100.0, 'tax_ids': [Command.set(self.tax21_goods.ids)]}),
+            ],
+        })
+        simplified_invoice.action_post()
+        normal_invoice = self._create_dummy_invoice(name='INV/2019/00027', invoice_date='2019-01-30')
+
+        self.env['account.move.reversal'].with_company(self.company).create({
+            'move_ids': [Command.set((simplified_invoice + normal_invoice).ids)],
+            'date': '2019-02-10',
+            'journal_id': normal_invoice.journal_id.id,
+        }).reverse_moves()
+
+        self.assertEqual(simplified_invoice.reversal_move_ids.l10n_es_edi_verifactu_refund_reason, 'R5')
+        self.assertEqual(normal_invoice.reversal_move_ids.l10n_es_edi_verifactu_refund_reason, 'R4')
+
     def test_substitution_without_documents_errors(self):
         invoice = self._create_dummy_invoice(name='INV/2019/00026', invoice_date='2019-01-30')
 

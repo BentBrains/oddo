@@ -159,8 +159,7 @@ class TestL10nEsEdiVerifactuJson(TestL10nEsEdiVerifactuCommon):
                 'move_ids': [Command.set((invoice.id,))],
                 'date': '2019-02-10',
                 'journal_id': invoice.journal_id.id,
-                # By default:
-                # 'l10n_es_edi_verifactu_refund_reason': 'R1',
+                # Not set: the reason is derived automatically from `l10n_es_is_simplified` (R4 here).
             }
         ).reverse_moves(is_modify=True)
 
