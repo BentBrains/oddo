@@ -35,6 +35,46 @@ class TestUBLTR(TestUBLTRCommon):
         cls.reason_351 = cls.env['account.chart.template'].ref('l10n_tr_nilvera_einvoice.account_tax_code_351')
         cls.incoterm = cls.env['account.chart.template'].ref('l10n_tr_nilvera_einvoice.incoterm_DAF')
 
+    def _create_ecommerce_sale_order(self, product):
+        self.env.user.group_ids += self.env.ref('sales_team.group_sale_salesman')
+        with freeze_time('2025-03-05'):
+            self.provider = self.env['payment.provider'].create({
+                'name': 'Wire Transfer',
+                'code': 'custom',
+                'custom_mode': 'wire_transfer',
+            })
+            self.payment_method = self.env["payment.method"].create({
+                'name': 'Wire Transfer',
+                'code': 'wire_transfer',
+                'provider_id': self.provider.id,
+            })
+            self.website = self.env['website'].create({
+                'name': 'Test Website',
+                'domain': 'testwebsite.com',
+            })
+
+            self.sale_order = self.env['sale.order'].create({
+                'partner_id': self.earchive_partner.id,
+                'website_id': self.website.id,
+                'order_line': [Command.create({
+                    'product_id': product.id,
+                    'product_uom_qty': 1,
+                    'price_unit': 150.0,
+                })]
+            })
+            self.sale_order.action_confirm()
+
+            self.env['payment.transaction'].create({
+                'provider_id': self.provider.id,
+                'payment_method_id': self.payment_method.id,
+                'sale_order_ids': [Command.set(self.sale_order.ids)],
+                'state': 'done',
+                'amount': self.sale_order.amount_total,
+                'currency_id': self.sale_order.currency_id.id,
+                'partner_id': self.earchive_partner.id,
+            })
+        return self.sale_order
+
     def test_xml_invoice_basic_export_registered_einvoice(self):
         with freeze_time('2025-03-05'):
             generated_xml = self._generate_invoice_xml(self.einvoice_partner, l10n_tr_gib_invoice_type="IHRACKAYITLI", l10n_tr_exemption_code_id=self.reason_701.id)
@@ -209,3 +249,24 @@ class TestUBLTR(TestUBLTRCommon):
 
         self.assertEqual(product_line.discount, 12.0)
         self.assertFalse(global_discount_line, "Nilvera moves should not have any global discount line")
+
+    def test_xml_invoice_earchive_ecommerce_sale_without_transfer(self):
+        if self.env['ir.module.module']._get('website_sale').state != 'installed':
+            self.skipTest("E-commerce modules are not installed. Skipping e-commerce sale without transfer test.")
+
+        with freeze_time('2025-03-05'):
+            service_product = self.env['product.product'].create({
+                'name': 'Service Product',
+                'type': 'service',
+                'list_price': 150.0,
+                'taxes_id': [Command.set(self.tax_20.ids)],
+            })
+            sale_order = self._create_ecommerce_sale_order(service_product)
+            invoice = sale_order._create_invoices()
+            invoice.action_post()
+            generated_xml = self.env['account.edi.xml.ubl.tr']._export_invoice(invoice)[0]
+
+        with file_open('l10n_tr_nilvera_einvoice/tests/expected_xmls/invoice_earchive_ecommerce_sale_without_transfer.xml', 'rb') as expected_xml_file:
+            expected_xml = expected_xml_file.read()
+
+        self.assertXmlTreeEqual(self.get_xml_tree_from_string(generated_xml), self.get_xml_tree_from_string(expected_xml))

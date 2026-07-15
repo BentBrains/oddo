@@ -95,11 +95,19 @@ class AccountEdiXmlUblTr(models.AbstractModel):
         document_node['cac:OrderReference']['cbc:IssueDate'] = {'_text': invoice.invoice_date}
 
         if invoice.partner_id.l10n_tr_nilvera_customer_status == 'earchive':
-            document_node['cac:AdditionalDocumentReference'] = {
-                'cbc:ID': {'_text': 'ELEKTRONIK'},
-                'cbc:IssueDate': {'_text': invoice.invoice_date},
-                'cbc:DocumentTypeCode': {'_text': 'SEND_TYPE'},
-            }
+            additional_ref_data = [('SEND_TYPE', 'ELEKTRONIK')]
+            # If invoice originates from an e-commerce sale, extract website, payment,
+            # and delivery details into separate cac:AdditionalDocumentReference nodes.
+            if invoice.l10n_tr_sales_type == 'website':
+                additional_ref_data.extend(self._l10n_tr_get_ecommerce_sale_additional_reference_data(vals))
+            document_node['cac:AdditionalDocumentReference'] = [
+                {
+                    'cbc:ID': {'_text': value},
+                    'cbc:IssueDate': {'_text': invoice.invoice_date},
+                    'cbc:DocumentTypeCode': {'_text': code},
+                }
+                for code, value in additional_ref_data if value
+            ]
         document_node['cbc:Note'] = [
             document_node['cbc:Note'],
             {'_text': self._l10n_tr_get_amount_integer_partn_text_note(invoice.amount_residual_signed, self.env.ref('base.TRY')), 'note_attrs': {}}
@@ -111,6 +119,59 @@ class AccountEdiXmlUblTr(models.AbstractModel):
         if invoice.move_type == "out_refund":
             # For credit notes, we need to add cac:BillingReference (i.e. reference to the original invoice)
             self._l10n_tr_add_billing_reference_node(document_node, vals)
+
+    def _l10n_tr_get_ecommerce_sale_additional_reference_data(self, vals):
+        invoice = vals['invoice']
+        ecomm_errors = []
+        additional_ref_data = []
+
+        # Website Data
+        if 'website_id' in invoice._fields and invoice.website_id:
+            additional_ref_data.extend([
+                ('IS_INTERNET', '.'),
+                ('INT_WEBSITE', invoice.website_id.domain or invoice.website_id.name),
+            ])
+        else:
+            ecomm_errors.append(self.env._("A Website must be linked to the invoice for e-Commerce sales."))
+
+        # Payment Data
+        if transaction := invoice.transaction_ids.filtered(lambda t: t.state in ('done', 'authorized'))[:1]:
+            if 'card' in transaction.payment_method_id.code:
+                pm_code = 'KREDIKARTI/BANKAKARTI'
+            elif transaction.provider_id.custom_mode == 'wire_transfer':
+                pm_code = 'EFT/HAVALE'
+            else:
+                pm_code = 'ODEMEARACISI'
+            additional_ref_data.extend([
+                ('INT_PAYMENT_AGENT_NAME', transaction.provider_id.name),
+                ('INT_PAYMENT_METHOD', pm_code),
+                ('INT_PAYMENTDATE', transaction.create_date.strftime('%d.%m.%Y')),
+            ])
+        else:
+            ecomm_errors.append(self.env._("A completed or authorized Payment Transaction is required."))
+
+        # Delivery Data
+        if 'l10n_tr_nilvera_edispatch_ids' in invoice._fields and (picking := invoice.l10n_tr_nilvera_edispatch_ids[:1]):
+            carrier = picking.l10n_tr_nilvera_carrier_id or picking.l10n_tr_nilvera_driver_ids[0]
+            transport_date = picking.date_done or picking.scheduled_date
+            if carrier.name and carrier.vat:
+                additional_ref_data.extend([
+                    ('INT_TRANSPORTER', carrier.name),
+                    ('INT_TRANSPORTER_REGISTER_NUMBER', carrier.vat),
+                    ('INT_TRANSPORT_DATE', transport_date.strftime('%d.%m.%Y')),
+                ])
+            else:
+                ecomm_errors.append(self.env._("Carrier VAT/TCKN is missing on the delivery order."))
+
+        if ecomm_errors:
+            raise UserError(
+                self.env._(
+                    "Cannot generate e-Archive XML. The following e-commerce data is missing:\n"
+                    "- %(errors)s",
+                    errors="\n- ".join(ecomm_errors)
+                )
+            )
+        return additional_ref_data
 
     @api.model
     def _l10n_tr_add_billing_reference_node(self, document_node, vals):

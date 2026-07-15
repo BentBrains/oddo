@@ -129,6 +129,17 @@ class AccountMove(models.Model):
         string="GİB Product Export Invoice",
         help="Check this box if this is a product export invoice.",
     )
+    l10n_tr_sales_type = fields.Selection(
+        selection=[
+            ('normal', "Normal Sale"),
+            ('website', "Website Sale"),
+        ],
+        compute='_compute_l10n_tr_sales_type',
+        store=True,
+        readonly=False,
+        string="Sales Type",
+        help="Specifies whether the invoice is for a normal sale or an e-commerce sale.",
+    )
     l10n_tr_shipping_type = fields.Selection(
         selection=[
             ('1', "Sea Transportation"),
@@ -270,6 +281,18 @@ class AccountMove(models.Model):
     def _compute_l10n_tr_exemption_code_id(self):
         for record in self:
             record.l10n_tr_exemption_code_id = False
+
+    @api.depends('partner_id')
+    def _compute_l10n_tr_sales_type(self):
+        for move in self:
+            if (
+                move.country_code == 'TR'
+                and move.is_sale_document()
+                and move.l10n_tr_nilvera_customer_status == 'earchive'
+            ):
+                move.l10n_tr_sales_type = 'website' if move._fields['website_id'] and move.website_id else 'normal'
+            else:
+                move.l10n_tr_sales_type = None
 
     @api.onchange("partner_id")
     def _onchange_partner_id(self):
