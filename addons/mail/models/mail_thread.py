@@ -641,6 +641,8 @@ class MailThread(models.AbstractModel):
             bodies = self.env.cr.precommit.data.get(f'mail.tracking.message.{self._name}', {})
             authors = self.env.cr.precommit.data.get(f'mail.tracking.author.{self._name}', {})
 
+        author_by_record = {}
+        subtype_by_record = {}
         for record in self:
             changes, tracking_values = trackings.get(record.id, (None, None))
             if not changes:
@@ -653,13 +655,15 @@ class MailThread(models.AbstractModel):
             # find subtypes and post messages or log if no subtype found
             subtype = record._track_log_get_default_subtype(record_init_values)
             author_id = authors[record.id].id if record.id in authors else None
+            author_by_record[record.id] = author_id
+            subtype_by_record[record.id] = subtype.id if subtype else False
             # _track_set_log_message takes priority over _track_log_get_default_body even if it's an empty string
             body = bodies[record.id] if record.id in bodies else record._track_log_get_default_body(record_init_values)
-            if subtype:
+            if subtype_by_record[record.id]:
                 record.message_post(
                     body=body,
                     author_id=author_id,
-                    subtype_id=subtype.id,
+                    subtype_id=subtype_by_record[record.id],
                     message_type="tracking",
                     tracking_values=tracking_values,
                 )
@@ -2273,35 +2277,84 @@ class MailThread(models.AbstractModel):
         """
         self.ensure_one()  # should always be posted on a record, use message_notify if no record
 
+        new_message = self._message_post_batch(
+            {self.id: body}, subject=subject, message_type=message_type,
+            email_from=email_from, author_id=author_id, parent_id=parent_id,
+            subtype_xmlid=subtype_xmlid, subtype_id=subtype_id,
+            partner_ids=partner_ids, partner_cc_ids=partner_cc_ids,
+            outgoing_email_to=outgoing_email_to,
+            incoming_email_to=incoming_email_to, incoming_email_cc=incoming_email_cc,
+            attachments={self.id: attachments} if attachments else False,
+            attachment_ids={self.id: attachment_ids} if attachment_ids else False,
+            body_is_html=body_is_html,
+            tracking_values={self.id: tracking_values} if tracking_values else False,
+            **kwargs,
+        )
+        return new_message
+
+    def _message_post_after_hook(self, message):
+        """ Hook to add custom behavior after having posted the message. Both
+        message and computed value are given, to try to lessen query count by
+        using already-computed values instead of having to rebrowse things. """
+        return
+
+    def _message_post_batch(self, bodies, subject=False,
+                            message_type='notification',
+                            email_from=None, author_id=None, parent_id=False,
+                            subtype_xmlid=None, subtype_id=False,
+                            partner_ids=None, partner_cc_ids=None, outgoing_email_to=False,
+                            incoming_email_to=False, incoming_email_cc=False,
+                            attachments=False, attachment_ids=False, body_is_html=False,
+                            tracking_values=False,
+                            **kwargs):
+        """ Batch-enabled version of ``message_post``, posting one message on
+        each record of self while sharing common values (author, subtype,
+        recipients, ...) across the whole batch. It pre-computes author,
+        alias domain, company and reply-to information once for the whole
+        recordset instead of once per record, and creates all messages
+        through a single ``_message_create`` call. See ``message_post`` for
+        the meaning of parameters shared with it.
+
+        :param dict bodies: {record_id: body}
+        :param dict attachments: optional dict {record_id: list of attachment
+          tuples in the form ``(name, content)`` or ``(name, content, info)``};
+        :param dict attachment_ids: optional dict {record_id: list of existing
+          attachment ids to link to that record's message};
+        :param dict tracking_values: optional dict {record_id: list of
+          tracking values}, rendered into each record's own body;
+        :return: created messages (as sudo)
+        """
+        if self._name == 'mail.thread' or not self:
+            raise ValueError(_("Posting a message should be done on a business document. Use message_notify to send a notification to an user."))
+        if message_type == 'user_notification':
+            raise ValueError(_("Use message_notify to send a notification to an user."))
         # preliminary value safety check
         self._raise_for_invalid_parameters(
             set(kwargs.keys()),
             forbidden_names={'model', 'res_id', 'subtype'}
         )
-        if self._name == 'mail.thread' or not self.id:
-            raise ValueError(_("Posting a message should be done on a business document. Use message_notify to send a notification to an user."))
-        if message_type == 'user_notification':
-            raise ValueError(_("Use message_notify to send a notification to an user."))
         if message_type != 'tracking' and tracking_values:
             raise ValueError(_('Posting with tracking should be done using tracking message type'))
         if attachments:
             # attachments should be a list (or tuples) of 3-elements list (or tuple)
-            format_error = not is_list_of(attachments, list) and not is_list_of(attachments, tuple)
-            if not format_error:
-                format_error = not all(len(attachment) in {2, 3} for attachment in attachments)
-            if format_error:
-                raise ValueError(
-                    _('Posting a message should receive attachments as a list of list or tuples (received %(aids)s)',
-                      aids=repr(attachment_ids),
-                     )
-                )
-        if attachment_ids and not is_list_of(attachment_ids, int):
-            raise ValueError(
-                _('Posting a message should receive attachments records as a list of IDs (received %(aids)s)',
-                  aids=repr(attachment_ids),
-                 )
-            )
-        attachment_ids = list(attachment_ids or [])
+            for record_attachments in attachments.values():
+                format_error = not is_list_of(record_attachments, list) and not is_list_of(record_attachments, tuple)
+                if not format_error:
+                    format_error = not all(len(attachment) in {2, 3} for attachment in record_attachments)
+                if format_error:
+                    raise ValueError(
+                        _('Posting a message should receive attachments as a list of list or tuples (received %(aids)s)',
+                          aids=repr(record_attachments),
+                         )
+                    )
+        if attachment_ids:
+            for record_attachment_ids in attachment_ids.values():
+                if record_attachment_ids and not is_list_of(record_attachment_ids, int):
+                    raise ValueError(
+                        _('Posting a message should receive attachments records as a list of IDs (received %(aids)s)',
+                          aids=repr(record_attachment_ids),
+                         )
+                    )
         if partner_ids and not is_list_of(partner_ids, int):
             raise ValueError(
                 _('Posting a message should receive partners as a list of IDs (received %(pids)s)',
@@ -2347,17 +2400,18 @@ class MailThread(models.AbstractModel):
             self.message_subscribe(partner_ids=list(all_partner_ids))
         # automatically subscribe customer recipient if model expects it
         elif all_partner_ids and self.env.context.get('mail_post_autofollow') is not False and self._mail_thread_customer:
-            customer = self._mail_get_customer()
-            if customer.id in all_partner_ids:
-                self.message_subscribe(partner_ids=customer.ids)
+            for record in self:
+                customer = record._mail_get_customer()
+                if customer.id in all_partner_ids:
+                    record.message_subscribe(partner_ids=customer.ids)
 
         msg_values = dict(msg_kwargs)
         if 'email_add_signature' not in msg_values:
             msg_values['email_add_signature'] = True
-        if body_is_html and self.env.user._is_internal():
+        body_is_html = bool(body_is_html and self.env.user._is_internal())
+        if body_is_html:
             _logger.warning("Posting HTML message using body_is_html=True, use a Markup object instead (user: %s)",
                 self.env.user.id)
-            body = Markup(body)
         msg_values.update({
             # author
             'author_id': author_id,
@@ -2365,14 +2419,10 @@ class MailThread(models.AbstractModel):
             'email_from': email_from,
             # document
             'model': self._name,
-            'res_id': self.id,
             # content
-            'body': escape(body),  # escape if text, keep if markup
             'message_type': message_type,
-            'parent_id': self._message_compute_parent_id(parent_id),
             'subject': subject or False,
             'subtype_id': subtype_id,
-            'tracking_values': tracking_values,
             # recipients
             'partner_ids': partner_ids,
             'partner_cc_ids': partner_cc_ids,
@@ -2381,19 +2431,47 @@ class MailThread(models.AbstractModel):
             'outgoing_email_to': outgoing_email_to,
         })
         # add default-like values afterwards, to avoid useless queries
-        if 'record_alias_domain_id' not in msg_values:
-            msg_values['record_alias_domain_id'] = self.sudo()._mail_get_alias_domains(default_company=self.env.company)[self.id].id
-        if 'record_company_id' not in msg_values:
-            msg_values['record_company_id'] = self._mail_get_companies(default=self.env.company)[self.id].id
-        if 'reply_to' not in msg_values:
-            msg_values['reply_to'] = self._notify_get_reply_to(default=email_from, author_id=author_id)[self.id]
+        need_alias_domain = 'record_alias_domain_id' not in msg_values
+        need_company = 'record_company_id' not in msg_values
+        need_reply_to = 'reply_to' not in msg_values
+        if need_alias_domain:
+            record_alias_domain_ids = self.sudo()._mail_get_alias_domains(default_company=self.env.company)
+        if need_company:
+            record_company_ids = self._mail_get_companies(default=self.env.company)
+        if need_reply_to:
+            reply_tos = self._notify_get_reply_to(default=email_from, author_id=author_id)
 
-        msg_values.update(
-            self._process_attachments_for_post(attachments, attachment_ids, msg_values)
-        )  # attachement_ids, body
-        if tracking_values:  # generate trackings in body so that 'body' is reliable in msg_vals
-            msg_values['body'] = self._message_compute_body_with_trackings(msg_values['body'], tracking_values)
-        new_message = self._message_create([msg_values])
+        vals_list = []
+        for record in self:
+            body = bodies.get(record.id, '')
+            record_values = dict(msg_values)
+            record_values.update({
+                'res_id': record.id,
+                'body': escape(Markup(body) if body_is_html else body),  # escape if text, keep if markup
+                'parent_id': record._message_compute_parent_id(parent_id),
+            })
+            if need_alias_domain:
+                record_values['record_alias_domain_id'] = record_alias_domain_ids[record.id].id
+            if need_company:
+                record_values['record_company_id'] = record_company_ids[record.id].id
+            if need_reply_to:
+                record_values['reply_to'] = reply_tos[record.id]
+
+            record_attachments = attachments.get(record.id) if attachments else None
+            record_attachment_ids = attachment_ids.get(record.id) if attachment_ids else None
+            if record_attachments or record_attachment_ids:
+                record_values.update(
+                    record._process_attachments_for_post(record_attachments, list(record_attachment_ids or []), record_values)
+                )  # attachement_ids, body
+
+            record_tracking_values = tracking_values.get(record.id) if tracking_values else False
+            if record_tracking_values:  # generate trackings in body so that 'body' is reliable in msg_vals
+                record_values['body'] = self._message_compute_body_with_trackings(record_values['body'], record_tracking_values)
+            record_values['tracking_values'] = record_tracking_values
+
+            vals_list.append(record_values)
+
+        new_messages = self._message_create(vals_list)
 
         # subscribe author(s) so that they receive answers; do it only when it is
         # a manual post by the author (aka not a system notification, not a message
@@ -2401,24 +2479,20 @@ class MailThread(models.AbstractModel):
         # customers should be proposed through suggested recipients.
         author_subscribe = (
             not self.env.context.get('mail_post_autofollow_author_skip') and
-            msg_values['message_type'] not in ('notification', 'user_notification', 'auto_comment', 'out_of_office') and
+            message_type not in ('notification', 'user_notification', 'auto_comment', 'out_of_office') and
             subtype_id == self.env['ir.model.data']._xmlid_to_res_id('mail.mt_comment')
         )
         if author_subscribe:
             # TDE note: somehow propagate "real author" ?
-            real_author = self._message_compute_real_author(msg_values['author_id'])
+            real_author = self._message_compute_real_author(author_id)
             if real_author and not real_author.partner_share:
                 self._message_subscribe(partner_ids=[real_author.id])
 
-        self._message_post_after_hook(new_message)
-        self._notify_thread(new_message, **notif_kwargs)
-        return new_message
+        for record, message in zip(self, new_messages):
+            record._message_post_after_hook(message)
+            record._notify_thread(message, **notif_kwargs)
 
-    def _message_post_after_hook(self, message):
-        """ Hook to add custom behavior after having posted the message. Both
-        message and computed value are given, to try to lessen query count by
-        using already-computed values instead of having to rebrowse things. """
-        return
+        return new_messages
 
     def _message_mail_after_hook(self, mails):
         """ Hook to add custom behavior after having sent an mass mailing.
@@ -2950,8 +3024,8 @@ class MailThread(models.AbstractModel):
             author_id=author_id, email_from=email_from,
             message_type=message_type,
             partner_ids=partner_ids,
-            attachment_ids=attachment_ids,
-            tracking_values=tracking_values,
+            attachment_ids={self.id: attachment_ids} if attachment_ids else False,
+            tracking_values={self.id: tracking_values} if tracking_values else False,
         )
 
     def _message_log_batch(self, bodies, subject=False,
@@ -2971,11 +3045,12 @@ class MailThread(models.AbstractModel):
         :param list partner_ids: optional partners, not used in any notification
           mechanism. This is mainly used to link a log to a specific customer
           like SMS or WhatsApp log;
+        :param dict attachment_ids: optional dict {record_id: list of
+          attachment ids}, linked to each record's own message;
+        :param dict tracking_values: optional dict {record_id: list of tracking
+          values}, rendered into each record's own body;
         :return: created messages (as sudo)
         """
-        # protect against side-effect prone usage
-        if len(self) > 1 and (attachment_ids or tracking_values):
-            raise ValueError(_('Batch log cannot support attachments or tracking values on more than 1 document'))
         if message_type != 'tracking' and tracking_values:
             raise ValueError(_('Posting with tracking should be done using tracking message type'))
 
@@ -2990,12 +3065,10 @@ class MailThread(models.AbstractModel):
             'record_alias_domain_id': False,
             'record_company_id': False,
             # content
-            'attachment_ids': attachment_ids,
             'message_type': message_type,
             'is_internal': True,
             'subject': subject,
             'subtype_id': self.env['ir.model.data']._xmlid_to_res_id('mail.mt_note'),
-            'tracking_values': tracking_values,
             # recipients
             'email_add_signature': False,  # False as no notification -> no need to compute signature
             'message_id': generate_tracking_message_id('message-notify'),  # why? this is all but a notify
@@ -3003,13 +3076,22 @@ class MailThread(models.AbstractModel):
             'reply_to': self.env['mail.thread']._notify_get_reply_to(default=email_from, author_id=author_id)[False],
         }
 
-        values_list = [dict(base_message_values,
-                            res_id=record.id,
-                            body=escape(bodies.get(record.id, '')))
-                       for record in self]
-        if tracking_values:  # generate trackings in body so that 'body' is reliable in msg_vals
-            values_list[0]['body'] = self._message_compute_body_with_trackings(values_list[0]['body'], tracking_values)
-        return self.sudo()._message_create(values_list)
+        vals_list = []
+        for record in self:
+            body = escape(bodies.get(record.id, ''))
+            record_tracking_values = tracking_values.get(record.id) if tracking_values else False
+            if record_tracking_values:
+                body = self._message_compute_body_with_trackings(body, record_tracking_values)
+
+            vals_list.append({
+                **base_message_values,
+                'res_id': record.id,
+                'body': body,
+                'attachment_ids': attachment_ids.get(record.id) if attachment_ids else False,
+                'tracking_values': record_tracking_values,
+            })
+
+        return self.sudo()._message_create(vals_list)
 
     def set_message_pin(self, message_id, pinned):
         """(Un)pin a message on the thread.
