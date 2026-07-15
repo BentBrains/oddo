@@ -3,6 +3,7 @@ import contextlib
 import functools
 import logging
 from lxml import etree
+import re
 import unittest
 
 import pytz
@@ -323,11 +324,12 @@ class IrHttp(models.AbstractModel):
     @classmethod
     def _serve_redirect(cls):
         req_page = request.httprequest.path
+        req_page_noslug = re.sub(r'[^/]+-(\d+)', r'\1', req_page)  # remove slug from url to match the rewrite
         req_page_with_qs = request.httprequest.environ['REQUEST_URI']
         domain = (
             Domain('redirect_type', 'in', ('301', '302'))
             # trailing / could have been removed by server_page
-            & Domain('url_from', 'in', [req_page_with_qs, req_page.rstrip('/'), req_page + '/'])
+            & Domain('url_from', 'in', [req_page_with_qs, req_page.rstrip('/'), req_page + '/', req_page_noslug])
             & request.website.website_domain()
         )
         return request.env['website.rewrite'].sudo().search(domain, order='url_from DESC', limit=1)
@@ -350,10 +352,16 @@ class IrHttp(models.AbstractModel):
 
         redirect = cls._serve_redirect()
         if redirect:
+            redirect_to = redirect.url_to
+            ends_with_digit = re.compile(r'\d+$')
+            if any(ends_with_digit.search(s) for s in redirect_to.split('/')):
+                # rewrite the url to add or fix the slug
+                redirect_to = request.env['ir.http']._url_localized(redirect_to, request.lang.code)
             return request.redirect(
-                _build_url_w_params(redirect.url_to, request.params),
+                _build_url_w_params(redirect_to, request.params),
                 code=redirect.redirect_type,
-                local=False)  # safe because only designers can specify redirects
+                local=False  # safe because only designers can specify redirects
+            )
 
     @classmethod
     def _get_exception_code_values(cls, exception):
