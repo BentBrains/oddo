@@ -4,6 +4,7 @@ import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { toolbarButtonProps } from "@html_editor/main/toolbar/toolbar";
 import {
     useDropdownAutoVisibility,
+    useToolbarDropdownPreview,
     useToolbarDropdownFocus,
 } from "@html_editor/toolbar_dropdown_hook";
 import { useChildRef } from "@web/core/utils/hooks";
@@ -19,6 +20,10 @@ export class FontFamilySelector extends Component {
         onSelected: Function,
         focusEditable: Function,
         ...toolbarButtonProps,
+        applyFontFamilyResetPreview: Function,
+        applyFontFamilyPreview: Function,
+        applyFontFamilyCommit: Function,
+        overlay: { type: Object, optional: true },
     };
     static components = { Dropdown, DropdownItem };
 
@@ -28,10 +33,27 @@ export class FontFamilySelector extends Component {
         this.dropdown = useDropdownState();
         useToolbarDropdownFocus(this.dropdown, this.fontFamilySelector);
         useDropdownAutoVisibility(this.env.overlayState, this.menuRef);
+        this.preview = useToolbarDropdownPreview({
+            dropdown: this.dropdown,
+            overlay: this.props.overlay,
+            preview: (item) => this.props.applyFontFamilyPreview(item, this.props.onSelected),
+            commit: (item) => {
+                this.props.applyFontFamilyCommit(item, this.props.onSelected);
+                this.props.focusEditable();
+            },
+            revert: () => this.props.applyFontFamilyResetPreview(),
+        });
     }
 
     onSelected(item) {
-        this.props.onSelected(item);
-        this.props.focusEditable();
+        this.preview.commit(item);
+    }
+
+    onItemHover(ev, item) {
+        this.preview.preview(ev, item);
+    }
+
+    onItemHoverOut() {
+        this.preview.reset();
     }
 }

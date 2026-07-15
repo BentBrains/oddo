@@ -105,6 +105,9 @@ export class ImagePlugin extends Plugin {
                     onSelected: (item) => {
                         this.setImageAlignment(item);
                     },
+                    applyAlignResetPreview: this.applyAlignResetPreview.bind(this),
+                    applyAlignPreview: this.applyAlignPreview.bind(this),
+                    applyAlignCommit: this.applyAlignCommit.bind(this),
                 },
                 isAvailable: isHtmlContentSupported,
             },
@@ -121,6 +124,9 @@ export class ImagePlugin extends Plugin {
                     onSelected: (item) => {
                         this.setImagePadding({ size: item.value });
                     },
+                    applyAlignResetPreview: this.applyAlignResetPreview.bind(this),
+                    applyAlignPreview: this.applyAlignPreview.bind(this),
+                    applyAlignCommit: this.applyAlignCommit.bind(this),
                 },
                 isAvailable: isHtmlContentSupported,
             },
@@ -139,6 +145,9 @@ export class ImagePlugin extends Plugin {
                         this.resizeImage({ size: item.value });
                         this.updateImageParams();
                     },
+                    applyAlignResetPreview: this.applyAlignResetPreview.bind(this),
+                    applyAlignPreview: this.applyAlignPreview.bind(this),
+                    applyAlignCommit: this.applyAlignCommit.bind(this),
                 },
                 isAvailable: (selection) =>
                     isHtmlContentSupported(selection) && (this.config.allowImageResize ?? true),
@@ -179,6 +188,9 @@ export class ImagePlugin extends Plugin {
             }
         });
         this.fileViewer = this.services.fileViewer();
+        this.previewableApplyAlign = this.dependencies.history.makePreviewableOperation(
+            (item, onSelected) => onSelected(item)
+        );
     }
 
     destroy() {
@@ -335,5 +347,18 @@ export class ImagePlugin extends Plugin {
             focusOffset,
         });
         this.dependencies.selection.focusEditable();
+    }
+
+    applyAlignCommit(item, onSelected) {
+        this.previewableApplyAlign.commit(item, onSelected);
+    }
+
+    applyAlignPreview(item, onSelected) {
+        this.previewableApplyAlign.preview(item, onSelected);
+    }
+
+    applyAlignResetPreview() {
+        this.previewableApplyAlign.revert();
+        this.updateImageParams();
     }
 }

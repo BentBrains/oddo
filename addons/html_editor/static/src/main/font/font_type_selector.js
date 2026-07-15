@@ -5,6 +5,7 @@ import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { toolbarButtonProps } from "@html_editor/main/toolbar/toolbar";
 import {
     useDropdownAutoVisibility,
+    useToolbarDropdownPreview,
     useToolbarDropdownFocus,
 } from "@html_editor/toolbar_dropdown_hook";
 import { useChildRef } from "@web/core/utils/hooks";
@@ -17,6 +18,10 @@ export class FontTypeSelector extends Component {
         getItems: Function,
         getDisplay: Function,
         onSelected: Function,
+        applyFontTypeResetPreview: Function,
+        applyFontTypePreview: Function,
+        applyFontTypeCommit: Function,
+        overlay: { type: Object, optional: true },
     };
     static components = { Dropdown, DropdownItem };
 
@@ -28,9 +33,24 @@ export class FontTypeSelector extends Component {
         this.dropdown = useDropdownState();
         useDropdownAutoVisibility(this.env.overlayState, this.menuRef);
         useToolbarDropdownFocus(this.dropdown, this.fontTypeSelector);
+        this.preview = useToolbarDropdownPreview({
+            dropdown: this.dropdown,
+            overlay: this.props.overlay,
+            preview: (item) => this.props.applyFontTypePreview(item, this.props.onSelected),
+            commit: (item) => this.props.applyFontTypeCommit(item, this.props.onSelected),
+            revert: () => this.props.applyFontTypeResetPreview(),
+        });
     }
 
     onSelected(item) {
-        this.props.onSelected(item);
+        this.preview.commit(item);
+    }
+
+    onItemHover(ev, item) {
+        this.preview.preview(ev, item);
+    }
+
+    onItemHoverOut() {
+        this.preview.reset();
     }
 }
