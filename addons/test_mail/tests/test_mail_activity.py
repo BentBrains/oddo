@@ -463,6 +463,7 @@ class TestActivitySystray(TestActivityCommon, HttpCase):
         cls.test_activities = cls.env['mail.activity']
         for record, summary, dt, creator in (
             (cls.test_record, "Summary Today'", cls.dt_reference, cls.user_employee),
+            (cls.test_record, "Summary Today Copy'", cls.dt_reference, cls.user_employee),
             (cls.test_record_2, "Summary Tomorrow'", cls.dt_reference + timedelta(days=1), cls.user_employee),
             (cls.test_lead_records[0], "Summary Today'", cls.dt_reference, cls.user_employee),
             (cls.test_lead_records[1], "Summary Tomorrow'", cls.dt_reference + timedelta(days=1), cls.user_employee),
@@ -476,7 +477,7 @@ class TestActivitySystray(TestActivityCommon, HttpCase):
                 user_id=cls.user_employee.id,
             )
 
-        cls.test_lead_activities = cls.test_activities[2:]
+        cls.test_lead_activities = cls.test_activities[3:]
         cls.test_activities_removed = cls.deleted_record.activity_ids
         cls.test_activities_company_2 = cls.test_lead_records[3].activity_ids
 
