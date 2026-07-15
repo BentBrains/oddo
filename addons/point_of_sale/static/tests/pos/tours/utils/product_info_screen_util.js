@@ -24,3 +24,17 @@ export function clickSnoozeDuration(button) {
         run: "click",
     };
 }
+export function clickSelfOrderToggle() {
+    return {
+        trigger: ".section-self-order-availability input.form-check-input",
+        content: "Toggle the self-order availability switch",
+        run: "click",
+    };
+}
+
+export function selfOrderDisabled() {
+    return {
+        trigger: ".section-self-order-availability input.form-check-input:not(:checked)",
+        content: "Verify self-order availability is disabled",
+    };
+}

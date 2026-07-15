@@ -6,6 +6,8 @@ import * as TicketScreen from "@point_of_sale/../tests/pos/tours/utils/ticket_sc
 import * as Chrome from "@point_of_sale/../tests/pos/tours/utils/chrome_util";
 import * as FloorScreen from "@pos_restaurant/../tests/tours/utils/floor_screen_util";
 import { registry } from "@web/core/registry";
+import * as Dialog from "@point_of_sale/../tests/generic_helpers/dialog_util";
+import * as ProductInfoScreen from "@point_of_sale/../tests/pos/tours/utils/product_info_screen_util";
 
 registry.category("web_tour.tours").add("test_pos_self_order_preparation_changes", {
     steps: () =>
@@ -39,5 +41,18 @@ registry.category("web_tour.tours").add("test_pos_self_order_table_transfer", {
             FloorScreen.clickTable("2"),
             ProductScreen.orderlinesHaveNoChange(),
             Chrome.flushPendingOrdersSync(),
+        ].flat(),
+});
+
+registry.category("web_tour.tours").add("test_self_order_availability_toggle", {
+    steps: () =>
+        [
+            Chrome.startPoS(),
+            Dialog.confirm("Open Register"),
+            FloorScreen.clickTable("1"),
+            ProductScreen.longPressProduct("Desk Organizer"),
+            ProductInfoScreen.clickSelfOrderToggle(),
+            ProductInfoScreen.selfOrderDisabled(),
+            Dialog.confirm("Close"),
         ].flat(),
 });
