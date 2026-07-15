@@ -1,4 +1,4 @@
-import { Component, onPatched, props, proxy, t } from "@odoo/owl";
+import { Component, onPatched, props, proxy, t, useEffect } from "@odoo/owl";
 
 export const ACCORDION = Symbol("Accordion");
 export class AccordionItem extends Component {
@@ -12,15 +12,21 @@ export class AccordionItem extends Component {
         selected: t.boolean().optional(false),
         class: t.string().optional(""),
         onWillToggle: t.function().optional(() => () => {}),
+        open: t.boolean().optional(),
     });
 
     setup() {
         this.state = proxy({
-            open: false,
+            open: this.props.open,
         });
         this.parentComponent = this.env[ACCORDION];
         onPatched(() => {
             this.parentComponent?.accordionStateChanged?.();
+        });
+        useEffect(() => {
+            if (this.props.open) {
+                this.state.open = true;
+            }
         });
     }
 
