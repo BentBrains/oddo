@@ -11,12 +11,13 @@ import {
     insertText,
     mockGetMedia,
     onRpcBefore,
+    setupChatHub,
     start,
     startServer,
     triggerHotkey,
 } from "@mail/../tests/mail_test_helpers";
 import { describe, expect, test } from "@odoo/hoot";
-import { getService, serverState, withUser } from "@web/../tests/web_test_helpers";
+import { Command, getService, serverState, withUser } from "@web/../tests/web_test_helpers";
 
 import { deserializeDateTime } from "@web/core/l10n/dates";
 import { rpc } from "@web/core/network/rpc";
@@ -205,3 +206,42 @@ test("Should not show IM status of agents", async () => {
     await contains(".o-mail-ChatBubble");
     await assertChatBubbleAndWindowImStatus("MitchellOp", 0);
 });
+
+test("Name is displayed in welcome message", async () => {
+    const pyEnv = await startServer();
+    const agentId = pyEnv["res.partner"].create({
+        name: "Jane",
+        user_ids: [Command.create({ name: "jane" })],
+    });
+    const botId = pyEnv["res.partner"].create({
+        name: "Bot",
+        user_ids: [Command.create({ name: "bot" })],
+    });
+    const guestId = pyEnv["mail.guest"].create({ name: "Visitor 2" });
+    const livechatChannelId = await loadDefaultEmbedConfig();
+    const [chatAsAgent, chatAsBot] = pyEnv["discuss.channel"].create([
+        {
+            channel_member_ids: [
+                Command.create({ partner_id: agentId, livechat_member_type: "agent" }),
+                Command.create({ guest_id: guestId, livechat_member_type: "visitor" }),
+            ],
+            livechat_channel_id: livechatChannelId,
+            channel_type: "livechat",
+        },
+        {
+            channel_member_ids: [
+                Command.create({ partner_id: botId, livechat_member_type: "bot" }),
+                Command.create({ guest_id: guestId, livechat_member_type: "visitor" }),
+            ],
+            livechat_channel_id: livechatChannelId,
+            channel_type: "livechat",
+        },
+    ]);
+    setupChatHub({ opened: [chatAsAgent, chatAsBot] });
+    await start({ authenticateAs: false});
+    await contains(".o-mail-ChatWindow", { count: 2 });
+    await contains(".o-mail-ChatWindow:eq(0) [data-name='LivechatWelcomeMessage']");
+    await contains(".o-mail-ChatWindow:eq(0) .o-mail-Message-author:contains('Jane')");
+    await contains(".o-mail-ChatWindow:eq(1) [data-name='LivechatWelcomeMessage']");
+    await contains(".o-mail-ChatWindow:eq(1) .o-mail-Message-author:text('Bot')");
+}); 
