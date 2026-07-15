@@ -36,3 +36,5 @@ product_wishlist_rule_1,See own wishlists,product.wishlist,base.group_user,crud,
 all_product_wishlist_rule,See all wishlists,product.wishlist,sales_team.group_sale_manager,crud,
 access_product_attribute_category_public_public,product.attribute.category public,product.attribute.category,base.group_everyone,r,
 access_product_attribute_category_public_saleman,product.attribute.category sale manager,product.attribute.category,sales_team.group_sale_manager,crud,
+product_stock_notification_rule,See own stock notifications,product.stock.notification,base.group_portal,crud,"[('partner_id','=', user.partner_id.id)]"
+product_stock_notification_rule_1,See own stock notifications,product.stock.notification,base.group_user,crud,"[('partner_id','=', user.partner_id.id)]"
