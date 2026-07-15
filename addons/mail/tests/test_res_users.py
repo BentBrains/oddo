@@ -6,9 +6,10 @@ from psycopg2 import IntegrityError
 from unittest import skip
 from unittest.mock import patch
 
-from odoo.addons.base.models.res_users import ResUsersPatchedInTest
+from odoo.addons.base.models.res_users import NO_GROUP_LOG, ResUsersPatchedInTest
 from odoo.addons.bus.tests.common import BusResult
 from odoo.addons.mail.tests.common import MailCommon, mail_new_test_user
+from odoo.fields import Command
 from odoo.tests import HttpCase, RecordCapturer, tagged, users
 from odoo.tools import mute_logger
 
@@ -274,3 +275,85 @@ class TestUserSettings(MailCommon):
             "no_notif",
             "channel_notifications state should be updated correctly"
         )
+
+
+@tagged('mail_tools', 'res_users')
+class TestUserGroups(MailCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.normal_user = cls.env['res.users'].create({
+            'name': 'Internal User',
+            'login': 'test_internal_user',
+            'group_ids': [Command.link(cls.env.ref('base.group_user').id)],
+        })
+
+    def test_add_group_log(self):
+        group = self.env.ref('base.group_partner_manager')
+        with self.mock_mail_app():
+            self.normal_user.write({'group_ids': [Command.link(group.id)]})
+            self.assertEqual(len(self._new_msgs), 1)
+            self.assertMessageFields(self._new_msgs[0], {'body_content': 'Added groups'})
+            self.assertMessageFields(self._new_msgs[0], {'body_content': group.display_name})
+
+    def test_remove_group_log(self):
+        group = self.env.ref('base.group_partner_manager')
+        self.normal_user.write({'group_ids': [Command.link(group.id)]})
+        with self.mock_mail_app():
+            self.normal_user.write({'group_ids': [Command.unlink(group.id)]})
+            self.assertEqual(len(self._new_msgs), 1)
+            self.assertMessageFields(self._new_msgs[0], {'body_content': 'Removed groups'})
+            self.assertMessageFields(self._new_msgs[0], {'body_content': group.display_name})
+
+    def test_no_group_log(self):
+        group = self.env.ref('base.group_partner_manager')
+        with self.mock_mail_app():
+            self.normal_user.with_context(no_group_log=NO_GROUP_LOG).write(
+                {'group_ids': [Command.link(group.id)]}
+            )
+            self.assertEqual(len(self._new_msgs), 0)
+
+    def test_no_log_existing_groups(self):
+        group = self.env.ref('base.group_partner_manager')
+        self.normal_user.write(
+            {'group_ids': [Command.link(group.id)]}
+        )
+        with self.mock_mail_app():
+            self.normal_user.write(
+                {'group_ids': [Command.link(group.id)]}
+            )
+            self.assertEqual(len(self._new_msgs), 0)
+
+    def test_group_add_members(self):
+        group = self.env.ref('base.group_partner_manager')
+        with self.mock_mail_app():
+            group.write({'user_ids': [Command.link(self.normal_user.id)]})
+            self.assertEqual(len(self._new_msgs), 1)
+            self.assertMessageFields(self._new_msgs[0], {'body_content': 'Added groups'})
+            self.assertMessageFields(self._new_msgs[0], {'body_content': group.display_name})
+
+    def test_group_remove_members(self):
+        group = self.env.ref('base.group_partner_manager')
+        group.write({'user_ids': [Command.link(self.normal_user.id)]})
+        with self.mock_mail_app():
+            group.write({'user_ids': [Command.unlink(self.normal_user.id)]})
+            self.assertEqual(len(self._new_msgs), 1)
+            self.assertMessageFields(self._new_msgs[0], {'body_content': 'Removed groups'})
+            self.assertMessageFields(self._new_msgs[0], {'body_content': group.display_name})
+
+    def test_logs_multiple_users(self):
+        second_user = self.env['res.users'].create({
+            'name': 'Second Internal User',
+            'login': 'test_internal_user_2',
+            'group_ids': [Command.link(self.env.ref('base.group_user').id)],
+        })
+        group = self.env.ref('base.group_partner_manager')
+        before_normal = len(self.normal_user.message_ids)
+        before_second = len(second_user.message_ids)
+        with self.mock_mail_app():
+            (self.normal_user | second_user).write({'group_ids': [Command.link(group.id)]})
+            self.assertEqual(len(self._new_msgs), 2)
+            for user in (self.normal_user, second_user):
+                self.assertMessageFields(user.message_ids[0], {'body_content': 'Added groups'})
+                self.assertMessageFields(user.message_ids[0], {'body_content': group.display_name})
