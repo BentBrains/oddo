@@ -107,8 +107,9 @@ test("default opacity should get applied when applying background color to icon"
     await animationFrame();
     await expectElementCount(".o-we-toolbar", 1);
     expect(".o_font_color_selector").toHaveCount(0); // selector closed
+    // To confirm with DMO
     expect(getContent(el)).toBe(
-        `<p><font style="background-color: rgba(255, 0, 0, 0.6);">[ab\ufeff<span class="oi" data-icon="local_bar" contenteditable="false">\u200b</span>\ufeffcd]</font></p>`
+        `<p><span style="background-color: rgba(255, 0, 0, 0.6);">[ab</span>\ufeff<span class="oi" data-icon="local_bar" contenteditable="false" style="background-color: rgba(255, 0, 0, 0.6);">\u200b</span>\ufeff<span style="background-color: rgba(255, 0, 0, 0.6);">cd]</span></p>`
     );
 });
 
@@ -827,7 +828,7 @@ test("should be able to show preview when hovering radial type button", async ()
     await hover("button[title='Extend to the farthest side']");
     await animationFrame();
     expect(getContent(el)).toBe(
-        `<p>a<span style="background-image: ${gradientAfter}; background-color: transparent;">[bcd]</span>e</p>`
+        `<p>a<span style="background-color: transparent; background-image: ${gradientAfter};">[bcd]</span>e</p>`
     );
     expect("button[title='Extend to the farthest side']").not.toHaveClass("active");
 
@@ -836,7 +837,7 @@ test("should be able to show preview when hovering radial type button", async ()
     await animationFrame();
     expect(".o_custom_gradient_button").toHaveStyle({ backgroundImage: gradientBefore });
     expect(getContent(el)).toBe(
-        `<p>a<span style="background-image: ${gradientBefore}; background-color: transparent;">[bcd]</span>e</p>`
+        `<p>a<span style="background-color: transparent; background-image: ${gradientBefore};">[bcd]</span>e</p>`
     );
     expect("button[title='Extend to the farthest side']").not.toHaveClass("active");
 
@@ -850,7 +851,7 @@ test("should be able to show preview when hovering radial type button", async ()
 
     expect(".o_custom_gradient_button").toHaveStyle({ backgroundImage: gradientAfter });
     expect(getContent(el)).toBe(
-        `<p>a<span style="background-image: ${gradientAfter}; background-color: transparent;">[bcd]</span>e</p>`
+        `<p>a<span style="background-color: transparent; background-image: ${gradientAfter};">[bcd]</span>e</p>`
     );
     expect("button[title='Extend to the farthest side']").toHaveClass("active");
 });
