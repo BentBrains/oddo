@@ -37,6 +37,12 @@ test("allowProductCreation", async () => {
     const emp = store.models["hr.employee"].get(3);
     store.setCashier(emp);
     expect(await store.allowProductCreation()).toBe(false);
+    const restrictive = store.models["hr.employee"].get(4);
+    store.setCashier(restrictive);
+    expect(await store.allowProductCreation()).toBe(false);
+    const supervised = store.models["hr.employee"].get(5);
+    store.setCashier(supervised);
+    expect(await store.allowProductCreation()).toBe(false);
 });
 test("addLineToCurrentOrder", async () => {
     const store = await setupPosEnv();
@@ -90,10 +96,17 @@ test("keybordInputRights", async () => {
     expect(line.qty).toBe(3);
     const emp = store.models["hr.employee"].get(4);
     store.setCashier(emp);
-
     const orderSummary = await mountWithCleanup(OrderSummary, { props: {} });
     orderSummary.numberBuffer._handleInput("-");
+
     expect(line.qty).toBe(3);
+
+    const cashier = store.models["hr.employee"].get(3);
+    store.setCashier(cashier);
+
+    orderSummary.numberBuffer._handleInput("-");
+
+    expect(line.qty).toBe(-3);
 });
 
 test("validateOrder", async () => {
