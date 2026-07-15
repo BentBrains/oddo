@@ -1303,8 +1303,8 @@ class SaleOrder(models.Model):
     @api.onchange("pricelist_id")
     def _onchange_pricelist_id_recompute_prices(self):
         # DO NOT ADD the `pricelist_id` as dependency to the order lines compute methods as it
-        # would trigger unwanted recomputations as the orm recomputes all depending fields regardless
-        # of whether the field was effectively modified.
+        # would trigger unwanted recomputations as the orm recomputes all depending fields
+        # regardless of whether the field was effectively modified.
         if self.order_line:
             self._recompute_prices()
 
@@ -1783,10 +1783,10 @@ class SaleOrder(models.Model):
 
         txs_to_be_linked = self.sudo().transaction_ids.filtered(
             lambda tx: (
-                tx.state in ('pending', 'authorized')
+                tx.state in ("pending", "authorized")
                 or (
-                    tx.state == 'done'
-                    and tx.payment_id.move_id.state == 'posted'
+                    tx.state == "done"
+                    and tx.payment_id.move_id.state == "posted"
                     and not tx.payment_id.is_reconciled
                 )
             )
@@ -2363,7 +2363,6 @@ class SaleOrder(models.Model):
             and not self.is_expired
             and self.prepayment_percent > 0
             and self.amount_total > 0
-            and not self._is_confirmation_amount_reached()
         )
 
     def _get_portal_return_action(self):
@@ -2547,11 +2546,9 @@ class SaleOrder(models.Model):
         }
 
     def _get_prepayment_required_amount(self):
-        """Return the minimum amount needed to automatically confirm the quotation.
+        """Return the default prepayment amount proposed in the payment link.
 
-        Note: self.ensure_one()
-
-        :return: The minimum amount needed to automatically confirm the quotation.
+        :return: The default prepayment amount.
         :rtype: float
         """
         self.ensure_one()
@@ -2561,18 +2558,11 @@ class SaleOrder(models.Model):
         return self.currency_id.round(self.amount_total * self.prepayment_percent)
 
     def _is_confirmation_amount_reached(self):
-        """Return whether `self.amount_paid` is higher than the prepayment required amount.
-
-        Note: self.ensure_one()
-
-        :return: Whether `self.amount_paid` is higher than the prepayment required amount.
-        :rtype: bool
-        """
+        """Override: confirm SO on first payment regardless of prepayment rules."""
         self.ensure_one()
-        amount_comparison = self.currency_id.compare_amounts(
-            self._get_prepayment_required_amount(), self.amount_paid
-        )
-        return amount_comparison <= 0
+
+        # Confirm SO on first successful payment (no minimum amount required)
+        return self.amount_paid > 0
 
     def _generate_downpayment_invoices(self):
         """Generate invoices as down payments for sale order.
