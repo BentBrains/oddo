@@ -1,0 +1,28 @@
+.o-hb-border-radius-text {
+    flex: 1;
+}
+
+.o-hb-border-radius-button {
+    border-width: 0;
+    padding: 10px;
+
+    &::before {
+        color: #{$o-we-color-global};
+    }
+    
+    &:hover::before {
+        color: lighten($o-we-color-global, 50%);
+    }
+}
+
+.hb-row-content {
+    .o-hb-border-radius-button {
+        display: none;
+    }
+}
+
+.o-hb-select-dropdown-item {
+    &:has(.o-hb-border-radius-button) {
+        padding-right: 0;
+    }
+}
