@@ -38,6 +38,8 @@ document.addEventListener("DOMContentLoaded", () => {
                         currentUrl.searchParams.set("enable_editor", 1);
                         currentUrl.searchParams.set("edit_translations", 1);
                         window.location.replace(currentUrl.href);
+                    } else if (ev.key === "h" && ev.altKey) {
+                        window.location.href = "/odoo";
                     }
                 },
                 true
