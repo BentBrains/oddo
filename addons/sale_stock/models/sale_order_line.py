@@ -344,6 +344,13 @@ class SaleOrderLine(models.Model):
             moves = moves.filtered(lambda r: fields.Date.context_today(r, r.date) <= accrual_date)
 
         for move in moves:
+            if (
+                move.to_refund
+                and move.location_usage == "transit"
+                and not move.picking_id.return_id
+                and self.product_uom_qty >= 0
+            ):
+                move.to_refund = False
             if not move._is_dropshipped_returned() and (
                 (strict and move.location_dest_id._is_outgoing()) or (
                 not strict and move.rule_id.id in triggering_rule_ids and
