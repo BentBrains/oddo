@@ -76,6 +76,7 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @typedef {((selection: EditorSelection) => boolean | undefined)[]} can_format_content_predicates
  * @typedef {((className: string) => boolean | undefined)[]} is_format_class_predicates
  * @typedef {((node: Node, formatName: string) => boolean | undefined)[]} is_formattable_node_predicates
+ * @typedef {((node: Node, formatName: string) => boolean | undefined)[]} atomic_format_leaf_predicates
  * @typedef {((node: Node) => boolean | undefined)[]} can_remove_format_predicates
  * @typedef {((ancestor: Node, formatName: string, formatProps: object) => boolean | undefined)[]} is_format_split_boundary_predicates
  * @typedef {((formatProps: object, formatName: string) => object)[]} format_props_processors
@@ -566,7 +567,16 @@ export class FormatPlugin extends Plugin {
         ];
 
         for (const node of unformattedNodes) {
-            if (isTextNode(node) || node.nodeName === "BR") {
+            // Text and BR are the natural format leaves. A plugin may also
+            // declare an atomic inline element (e.g. an icon) a leaf, so the
+            // format wraps it in a styled span and, on removal, splits/unwraps
+            // its colored ancestors - instead of being set directly on the
+            // element as a container would be.
+            if (
+                isTextNode(node) ||
+                node.nodeName === "BR" ||
+                this.checkPredicates("atomic_format_leaf_predicates", node, formatName) === true
+            ) {
                 const { inlineAncestor, parentNode } = this.splitInlineAncestors(node, {
                     formatName,
                     formatProps,
