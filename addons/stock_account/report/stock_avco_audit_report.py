@@ -45,7 +45,7 @@ SELECT
     sm.company_id,
     sm.reference,
     CASE WHEN sm.is_in THEN sm.value ELSE -sm.value END AS value,
-    CASE WHEN sm.is_in THEN sm.quantity ELSE -sm.quantity END AS quantity,
+    CASE WHEN sm.is_in THEN sm.quantity * (um.factor / up.factor) ELSE -sm.quantity * (um.factor / up.factor) END AS quantity,
     'stock.move' AS res_model_name,
     'Operation' AS description
 FROM
@@ -59,8 +59,18 @@ LEFT JOIN
 LEFT JOIN
     product_category pc ON pt.categ_id = pc.id
 LEFT JOIN
+<<<<<<< 32e8396cc1544036dbca5bae09e297a75eb0d39d
     ir_default cost_method_default ON cost_method_default.company_id = sm.company_id
                                   AND cost_method_default.field_id = (SELECT id FROM ir_model_fields WHERE name = 'property_cost_method' AND model = 'product.category')
+||||||| a6532eb922ea4a871634f3b4b0a694c3dcf42ccd
+    res_company company ON sm.company_id = company.id
+=======
+    res_company company ON sm.company_id = company.id
+LEFT JOIN
+    uom_uom um ON um.id = sm.uom_id
+LEFT JOIN
+    uom_uom up ON up.id = pt.uom_id
+>>>>>>> 483dfc9081baced51ea240212e8f440d112567ab
 WHERE
     sm.state = 'done'
     AND (sm.is_in = TRUE OR sm.is_out = TRUE)
