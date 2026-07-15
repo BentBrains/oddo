@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates>
+
+    <t t-name="web.ClickbotOverlay">
+        <div class="position-fixed bottom-0 end-0 m-3 p-3 bg-white border rounded shadow"
+             style="min-width: 300px; z-index: 9999;">
+
+            <!-- ── LAUNCHER ── -->
+            <t t-if="this.props.state.phase === 'launcher'">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <strong>ClickBot</strong>
+                    <button class="btn-close" t-on-click="this.props.onClose"/>
+                </div>
+
+                <div class="mb-3">
+                    <div class="form-check mb-1">
+                        <input type="checkbox" class="form-check-input" id="cb-offline"
+                               t-att-checked="this.props.state.offline"
+                               t-on-change="(ev) => this.props.state.offline = ev.target.checked"/>
+                        <label class="form-check-label" for="cb-offline">Offline</label>
+                    </div>
+                    <div class="form-check mb-1">
+                        <input type="checkbox" class="form-check-input" id="cb-logger"
+                               t-att-checked="this.props.state.logger"
+                               t-on-change="(ev) => this.props.state.logger = ev.target.checked"/>
+                        <label class="form-check-label" for="cb-logger">Logger</label>
+                    </div>
+                    <div class="form-check">
+                        <input type="checkbox" class="form-check-input" id="cb-light"
+                               t-att-checked="this.props.state.light"
+                               t-on-change="(ev) => this.props.state.light = ev.target.checked"/>
+                        <label class="form-check-label" for="cb-light">Light</label>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="form-check mb-1">
+                        <input type="radio" class="form-check-input" id="cb-all"
+                               name="appScope"
+                               t-att-checked="this.props.state.appScope === 'all'"
+                               t-on-change="() => this.props.state.appScope = 'all'"/>
+                        <label class="form-check-label" for="cb-all">All apps</label>
+                    </div>
+                    <div class="form-check">
+                        <input type="radio" class="form-check-input" id="cb-specific"
+                               name="appScope"
+                               t-att-checked="this.props.state.appScope === 'specific'"
+                               t-on-change="() => this.props.state.appScope = 'specific'"/>
+                        <label class="form-check-label" for="cb-specific">Specific app</label>
+                    </div>
+                    <div t-if="this.props.state.appScope === 'specific'" class="mt-2">
+                        <select class="form-select form-select-sm"
+                                t-on-change="(ev) => this.props.state.xmlId = ev.target.value">
+                            <option value="">-- Select app --</option>
+                            <t t-foreach="this.props.apps" t-as="app" t-key="app.xmlid">
+                                <option t-att-value="app.xmlid" t-esc="app.name"
+                                        t-att-selected="app.xmlid === this.props.state.xmlId"/>
+                            </t>
+                        </select>
+                    </div>
+                </div>
+
+                <button class="btn btn-primary w-100" t-on-click="this.props.onStart"
+                        t-att-disabled="this.props.state.appScope === 'specific' and !this.props.state.xmlId">
+                    Start
+                </button>
+            </t>
+
+            <!-- ── RUNNING ── -->
+            <t t-elif="this.props.state.phase === 'running'">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div>
+                        <strong>ClickBot</strong>
+                        <span t-if="this.props.state.testingOffline"
+                              class="badge bg-warning text-dark ms-1">offline</span>
+                        <span t-else="" class="badge bg-success ms-1">online</span>
+                    </div>
+                    <button class="btn btn-sm btn-danger" t-on-click="this.props.onStop" data-available-offline="">Stop</button>
+                </div>
+                <div t-if="this.props.state.currentApp"
+                     class="mb-2 text-muted small text-truncate">
+                    Testing: <t t-out="this.props.state.currentApp"/>
+                </div>
+                <t t-if="this.props.state.totalApps" t-call="web.ClickbotProgressBar"
+                   label="'Apps'"
+                   index="this.props.state.appIndex"
+                   total="this.props.state.totalApps"
+                   barClass="''"/>
+                <t t-if="this.props.state.totalMenus" t-call="web.ClickbotProgressBar"
+                   label="'Menus'"
+                   index="this.props.state.menuIndex"
+                   total="this.props.state.totalMenus"
+                   barClass="'bg-info'"/>
+                <div class="d-flex gap-3 small text-muted">
+                    <span>Views: <strong t-out="this.currentStats.testedViews"/></span>
+                    <span t-if="this.currentStats.testedFilters">
+                        Filters: <strong t-out="this.currentStats.testedFilters"/>
+                    </span>
+                    <span t-if="this.currentStats.errorMenuCount" class="text-danger">
+                        Errors: <strong t-out="this.currentStats.errorMenuCount"/>
+                    </span>
+                </div>
+            </t>
+
+            <!-- ── DONE ── -->
+            <t t-else="">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <strong t-if="!this.props.state.error" class="text-success">ClickBot ✓</strong>
+                    <strong t-else="" class="text-danger">ClickBot ✗</strong>
+                    <button class="btn btn-sm btn-secondary"
+                            t-on-click="this.props.onClose">Close</button>
+                </div>
+                <div t-if="this.props.state.error"
+                     class="mb-2 text-danger small"
+                     style="max-width: 260px; word-break: break-word;">
+                    <t t-out="this.props.state.error"/>
+                </div>
+                <table class="table table-sm table-borderless mb-0 small">
+                    <tbody>
+                        <tr>
+                            <td class="text-muted ps-0">Time</td>
+                            <td class="text-end pe-0 fw-bold">
+                                <t t-out="this.props.state.timeTaken.toFixed(1)"/>s
+                            </td>
+                        </tr>
+                        <t t-call="web.ClickbotStatsRows" stats="this.props.state.onlineStats"/>
+                    </tbody>
+                </table>
+                <t t-if="this.props.state.offline">
+                    <div class="text-muted small mt-2 mb-1 fw-bold">Offline</div>
+                    <table class="table table-sm table-borderless mb-0 small">
+                        <tbody>
+                            <t t-call="web.ClickbotStatsRows" stats="this.props.state.offlineStats"/>
+                        </tbody>
+                    </table>
+                </t>
+            </t>
+
+        </div>
+    </t>
+
+    <t t-name="web.ClickbotStatsRows">
+        <t t-foreach="this.statsRows(stats)" t-as="row" t-key="row.label">
+            <tr>
+                <td t-attf-class="text-muted ps-0 {{row.danger ? 'text-danger' : ''}}" t-esc="row.label"/>
+                <td t-attf-class="text-end pe-0 {{row.danger ? 'text-danger' : ''}}" t-esc="row.value"/>
+            </tr>
+        </t>
+    </t>
+
+    <t t-name="web.ClickbotProgressBar">
+        <div class="d-flex justify-content-between mb-1">
+            <small t-esc="label"/>
+            <small><t t-out="index"/> / <t t-out="total"/></small>
+        </div>
+        <div class="progress mb-2" style="height: 6px;">
+            <div t-attf-class="progress-bar {{barClass}}" role="progressbar"
+                 t-att-style="'width: ' + this.progressPercent(index, total) + '%'"
+                 t-att-aria-valuenow="index"
+                 aria-valuemin="0"
+                 t-att-aria-valuemax="total"/>
+        </div>
+    </t>
+
+</templates>
