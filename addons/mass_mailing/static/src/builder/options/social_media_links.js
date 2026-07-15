@@ -6,6 +6,11 @@ import { useSortable } from "@web/core/utils/sortable_owl";
 import { user } from "@web/core/user";
 import { ResCompanyUpdateDialog } from "../components/company_update_dialog";
 import { registry } from "@web/core/registry";
+import {
+    computeReorderMove,
+    dispatchReorderKey,
+    useReorderFocusRestore,
+} from "@html_builder/utils/keyboard_reorder";
 
 export class SocialMediaLinks extends BaseOptionComponent {
     static id = "social_media_links";
@@ -82,6 +87,14 @@ export class SocialMediaLinks extends BaseOptionComponent {
                 companyId: editingElement.dataset.companyId,
             };
         });
+        // Re-focus the moved link's handle after a keyboard reorder. The
+        // instance survives the reorder, so the stable platform is enough to
+        // locate the handle again.
+        this.reorderFocus = useReorderFocusRestore({
+            getHandle: (platform) =>
+                this.rootRef.el?.querySelector(`[data-sortable-platform="${platform}"]`),
+        });
+
         useSortable({
             ref: this.rootRef,
             elements: ".hb-row",
@@ -89,35 +102,84 @@ export class SocialMediaLinks extends BaseOptionComponent {
             cursor: "grabbing",
             placeholderClasses: ["d-table-row"],
             onDrop: ({ next, element }) => {
-                let nextPlatform = next?.querySelector("[data-sortable-platform]")?.dataset
+                const nextPlatform = next?.querySelector("[data-sortable-platform]")?.dataset
                     .sortablePlatform;
                 const elementPlatform = element.querySelector("[data-sortable-platform]").dataset
                     .sortablePlatform;
-                const index = this.getIndex(elementPlatform, false);
-                const [media] = this.domState.medias.splice(index, 1);
-                let nextIndex = this.getIndex(nextPlatform, false);
-                this.domState.medias.splice(nextIndex, 0, media);
-                if (!media[1].active && !media[1].custom) {
-                    return;
-                }
-
-                if (!this.domState.medias.at(++nextIndex)?.[1].active) {
-                    do {
-                        ++nextIndex;
-                    } while (
-                        this.domState.medias[nextIndex] &&
-                        !this.domState.medias[nextIndex]?.[1].active
-                    );
-                    nextPlatform = this.domState.medias.at(nextIndex)?.[0];
-                }
-
-                this.dependencies.massMailingSocialMediaOptionPlugin.reorderSocialMediaLinks({
-                    editingElement: this.env.getEditingElement(),
-                    platform: elementPlatform,
-                    platformAfter: nextPlatform,
-                });
+                this.moveMedia(elementPlatform, nextPlatform);
             },
         });
+    }
+
+    /**
+     * Moves the `elementPlatform` media so it ends up right before
+     * `nextPlatform` (appended when `nextPlatform` is undefined), updating both
+     * the panel order (`domState.medias`) and, for links that have a DOM node,
+     * the actual link order. Shared by drag-and-drop and keyboard reordering.
+     *
+     * @param {string} elementPlatform
+     * @param {string|undefined} nextPlatform
+     */
+    moveMedia(elementPlatform, nextPlatform) {
+        const index = this.getIndex(elementPlatform, false);
+        const [media] = this.domState.medias.splice(index, 1);
+        let nextIndex = this.getIndex(nextPlatform, false);
+        this.domState.medias.splice(nextIndex, 0, media);
+        if (!media[1].active && !media[1].custom) {
+            return;
+        }
+
+        if (!this.domState.medias.at(++nextIndex)?.[1].active) {
+            do {
+                ++nextIndex;
+            } while (
+                this.domState.medias[nextIndex] &&
+                !this.domState.medias[nextIndex]?.[1].active
+            );
+            nextPlatform = this.domState.medias.at(nextIndex)?.[0];
+        }
+
+        this.dependencies.massMailingSocialMediaOptionPlugin.reorderSocialMediaLinks({
+            editingElement: this.env.getEditingElement(),
+            platform: elementPlatform,
+            platformAfter: nextPlatform,
+        });
+    }
+
+    /**
+     * Reorders a social media link with the keyboard when its drag handle is
+     * focused, mirroring the drag-and-drop path.
+     *
+     * ↑ (ArrowUp):   move the link above its previous sibling.
+     * ↓ (ArrowDown): move the link below its next sibling.
+     *
+     * @param {KeyboardEvent} ev
+     * @param {string} platform The platform of the row whose handle is focused.
+     */
+    onHandleKeyDown(ev, platform) {
+        dispatchReorderKey(ev, {
+            onMove: (direction) => this.moveMediaByKeyboard(platform, direction),
+        });
+    }
+
+    /**
+     * Moves the link up (-1) or down (+1) via moveMedia — the same path as
+     * drag-and-drop's onDrop.
+     *
+     * @param {string} platform
+     * @param {-1|1} direction
+     */
+    moveMediaByKeyboard(platform, direction) {
+        const platforms = this.domState.medias.map(([mediaPlatform]) => mediaPlatform);
+        // moveMedia inserts before `nextPlatform` (undefined => appended).
+        const move = computeReorderMove(platforms, platforms.indexOf(platform), direction);
+        if (!move) {
+            return;
+        }
+        // The moved link keeps its stable platform, so its handle can be
+        // re-focused after the list rebuilds.
+        this.reorderFocus.setPendingFocus(platform);
+        this.moveMedia(platform, move.next);
     }
 
     updateCompany() {
