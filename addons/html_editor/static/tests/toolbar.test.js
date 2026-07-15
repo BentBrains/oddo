@@ -2444,3 +2444,46 @@ test("formats should be enabled when inline code selected", async () => {
 
     expect("strong").toHaveCount(0);
 });
+
+test("should format typed character after changing font size", async () => {
+    const { el, editor } = await setupEditor("<p>[test]</p>");
+    await waitFor(".o-we-toolbar");
+
+    await click(".o-we-toolbar [name='font_size']");
+    await waitFor(".o_font_size_selector_menu .dropdown-item:contains('21')");
+
+    await click(".o_font_size_selector_menu .dropdown-item:contains('21')");
+    await animationFrame();
+    expect(el).toBeFocused();
+    expect(getContent(el)).toBe(`<p><span class="h2-fs">[test]</span></p>`);
+
+    await insertText(editor, "a");
+    await animationFrame();
+    expect(getContent(el)).toBe(`<p><span class="h2-fs">a[]</span></p>`);
+});
+
+test("should format typed character after changing font size with inline style", async () => {
+    const { el, editor } = await setupEditor("<p>[test]</p>");
+    await waitFor(".o-we-toolbar");
+
+    const fontSizeInputEl = await getIframeInput(
+        ".o-we-toolbar [name='font_size'] iframe.o_font_size_selector_iframe",
+        "input[name='font_size_input']"
+    );
+    await click(fontSizeInputEl);
+
+    fontSizeInputEl.value = 21;
+    await manuallyDispatchProgrammaticEvent(fontSizeInputEl, "input", {
+        inputType: "insertText",
+    });
+    await advanceTime(200);
+    await press("Enter");
+    await animationFrame();
+
+    expect(el).toBeFocused();
+    expect(getContent(el)).toBe(`<p><span style="font-size: 21px;">[test]</span></p>`);
+
+    await insertText(editor, "a");
+    await animationFrame();
+    expect(getContent(el)).toBe(`<p><span style="font-size: 21px;">a[]</span></p>`);
+});
