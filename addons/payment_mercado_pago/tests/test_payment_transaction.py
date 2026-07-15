@@ -67,6 +67,21 @@ class TestPaymentTransaction(MercadoPagoCommon, PaymentHttpCommon):
         tx.with_context(payment_safe_write=True)._apply_updates(self.verification_data)
         self.assertEqual(tx.state, "done")
 
+    def test_pix_async_order_sets_pending_and_waits(self):
+        """Test that an asynchronously created Pix order sets the transaction as pending and
+        redirects the buyer to the payment status page instead of breaking."""
+        tx = self._create_transaction(flow="redirect", payment_method_id=self.pix_payment_method.id)
+        with patch(
+            "odoo.addons.payment.models.payment_provider.PaymentProvider._send_api_request",
+            return_value=self.pix_async_order_data,
+        ):
+            rendering_values = tx.with_context(
+                payment_safe_write=True
+            )._get_specific_rendering_values({})
+        self.assertEqual(tx.provider_reference, self.order_id)
+        self.assertEqual(tx.state, "pending")
+        self.assertTrue(rendering_values["api_url"].endswith("/payment/status"))
+
     @mute_logger("odoo.addons.payment_mercado_pago.models.payment_transaction")
     def test_apply_updates_rejects_transaction(self):
         """Test that the transaction state is set to 'error' when the payment data indicate a status

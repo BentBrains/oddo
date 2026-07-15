@@ -64,6 +64,14 @@ TRANSACTION_STATUS_MAPPING = {
     "error": ("rejected",),
 }
 
+# Mapping of transaction states to Mercado Pago order statuses.
+# See https://www.mercadopago.com/developers/en/reference/order/online-payments/create/post.
+ORDER_STATUS_MAPPING = {
+    "pending": ("created", "action_required", "processing"),
+    "done": ("processed",),
+    "canceled": ("canceled",),
+}
+
 # Mapping of error states to Mercado Pago error messages.
 # See https://www.mercadopago.com.ar/developers/en/docs/checkout-api/response-handling/collection-results
 ERROR_MESSAGE_MAPPING = {
