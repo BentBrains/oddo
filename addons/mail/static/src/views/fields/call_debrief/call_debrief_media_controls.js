@@ -21,7 +21,6 @@ export class CallDebriefMediaControls extends Component {
             onSetPlaybackRate: t.function(),
             onSetVolume: t.function(),
             onToggleMute: t.function(),
-            feedback: t.object().optional(),
             hasVideo: t.boolean().optional(),
             isFullscreen: t.boolean().optional(),
             onToggleFullscreen: t.function().optional(),

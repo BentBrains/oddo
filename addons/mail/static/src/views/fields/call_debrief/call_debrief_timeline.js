@@ -1,22 +1,24 @@
 import { Component, onWillUnmount, props, signal, t, proxy } from "@odoo/owl";
 import { formatDuration } from "@mail/views/fields/call_debrief/call_debrief_utils";
 
+export const callDebriefTimelineProps = {
+    // Total length of the call in seconds.
+    totalDuration: t.number(),
+    // Array of media segment objects { id, startSec, endSec, duration, ... }
+    mediaSegments: t.array().optional(),
+    media: t.object().optional(),
+    // Callback function called when the user clicks/drags to seek: ({ timestamp }) => void
+    onSeek: t.function(),
+    // The current playback position in global call seconds.
+    currentTime: t.number().optional(),
+};
+
 export class CallDebriefTimeline extends Component {
     static template = "mail.CallDebriefTimeline";
 
     setup() {
         super.setup();
-        this.props = props({
-            // Total length of the call in seconds.
-            totalDuration: t.number(),
-            // Array of media segment objects { id, startSec, endSec, duration, ... }
-            mediaSegments: t.array().optional(),
-            media: t.object().optional(),
-            // Callback function called when the user clicks/drags to seek: ({ timestamp }) => void
-            onSeek: t.function(),
-            // The current playback position in global call seconds.
-            currentTime: t.number().optional(),
-        });
+        this.props = props(callDebriefTimelineProps);
         this.timeline = signal(null);
         this.timestamp = signal(null);
         this.isDragging = false;
