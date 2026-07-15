@@ -30,7 +30,9 @@ class PaymentTransaction(models.Model):
         self.with_context(
             payment_safe_write=True  # No API call was made; safe to replay
         )._process(payment_data)
-        self._try_post_process()  # Post-process immediately; demo skips the processing cron
+        # Post-process immediately, as demo transactions skip the processing cron. The source
+        # transaction is included, as the processing might have updated its state.
+        (self | self.source_transaction_id)._try_post_process()
 
     def action_demo_set_canceled(self):
         """Set the state of the demo transaction to 'cancel'.
@@ -48,7 +50,9 @@ class PaymentTransaction(models.Model):
         self.with_context(
             payment_safe_write=True  # No API call was made; safe to replay
         )._process(payment_data)
-        self._try_post_process()  # Post-process immediately; demo skips the processing cron
+        # Post-process immediately, as demo transactions skip the processing cron. The source
+        # transaction is included, as the processing might have updated its state.
+        (self | self.source_transaction_id)._try_post_process()
 
     def action_demo_set_error(self):
         """Set the state of the demo transaction to 'error'.
@@ -66,7 +70,9 @@ class PaymentTransaction(models.Model):
         self.with_context(
             payment_safe_write=True  # No API call was made; safe to replay
         )._process(payment_data)
-        self._try_post_process()  # Post-process immediately; demo skips the processing cron
+        # Post-process immediately, as demo transactions skip the processing cron. The source
+        # transaction is included, as the processing might have updated its state.
+        (self | self.source_transaction_id)._try_post_process()
 
     # === BUSINESS METHODS === #
 

@@ -415,9 +415,9 @@ class TestPaymentTransaction(PaymentCommon):
     def test_try_post_process_skips_post_processed_transaction(self):
         PaymentTransaction = self.registry["payment.transaction"]
         tx = self._create_transaction("redirect", state="done", is_post_processed=True)
-        with patch.object(PaymentTransaction, "_post_process") as post_process_mock:
+        with patch.object(PaymentTransaction, "_post_process", autospec=True) as post_process_mock:
             tx._try_post_process()
-        self.assertEqual(post_process_mock.call_count, 0)
+        self.assertFalse(post_process_mock.call_args.args[0])  # Called on an empty recordset
 
     @mute_logger("odoo.addons.payment.models.payment_transaction")
     def test_try_post_process_rolls_back_post_processing_on_failure(self):

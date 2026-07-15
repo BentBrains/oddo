@@ -59,11 +59,9 @@ class PaymentData(models.Model):
             IrCron._commit_progress(remaining=len(pending_payment_data))
 
             for payment_data in pending_payment_data:
-                # Lock the records to prevent concurrent processing and restrict prefetching. The
-                # source transaction is locked too, as the processing might update its state
-                # (e.g., when the last partial capture confirms the source transaction).
+                # Lock relevant records to prevent concurrent handling and to restrict prefetching
                 tx = payment_data.transaction_id
-                txs_to_lock = tx | tx.source_transaction_id
+                txs_to_lock = tx | tx.source_transaction_id  # Processing might update the source tx
                 locked_txs = txs_to_lock.try_lock_for_update()
                 payment_data = payment_data.try_lock_for_update()
                 if locked_txs != txs_to_lock or not payment_data:  # Not all locks were acquired
@@ -77,8 +75,7 @@ class PaymentData(models.Model):
                         payment_safe_write=True
                     )._process(payment_data.payload)
                     payment_data.unlink()
-                    # Commit the processing; the post-processing must not roll it back
-                    IrCron._commit_progress()
+                    IrCron._commit_progress()  # Post-processing must not roll back the processing
                 except Exception:
                     IrCron._rollback_progress()
                     payment_data.write({"errored": True, "error_traceback": traceback.format_exc()})
@@ -87,7 +84,6 @@ class PaymentData(models.Model):
                         payment_data.id,
                         tx.reference,
                     )
-                    # Commit the progress and get the remaining time
                     remaining_time = IrCron._commit_progress(processed=1)
                 else:
                     remaining_time = self._post_process_transaction(tx)
@@ -97,36 +93,30 @@ class PaymentData(models.Model):
 
     @api.model
     def _post_process_transaction(self, tx):
-        """Post-process the transaction, notify the client, and commit the progress.
+        """Post-process the transaction and notify the client.
 
-        In case of failure, only the post-processing is rolled back, as the processing was already
-        committed by the caller, and the transaction is deferred to the post-processing cron.
-
-        :param payment.transaction tx: The transaction whose processing was just committed.
-        :return: The remaining cron time budget.
+        :param payment.transaction tx: The transaction to post-process
+        :return: The remaining time for the cron run
         :rtype: float
         """
         IrCron = self.env["ir.cron"]
         try:
-            # Post-process the transaction, along with its source transaction whose state might
-            # have been updated by the processing (e.g., when the last partial capture confirms
-            # the source transaction). The processing commit released the locks; re-lock the
-            # transactions to not post-process transactions that a concurrent flow is handling.
-            txs_to_post_process = (tx | tx.source_transaction_id).try_lock_for_update()
-            txs_to_post_process = txs_to_post_process.filtered(lambda t: not t.is_post_processed)
-            if txs_to_post_process:
-                txs_to_post_process.with_context(
-                    # Post-processing is idempotent; it can be rolled back on failure
-                    payment_safe_write=True
-                )._post_process()
+            # Re-lock relevant txs to prevent concurrent handling, as the commit released the locks
+            txs_to_lock = tx | tx.source_transaction_id  # The source tx's state might have changed
+            locked_txs = txs_to_lock.try_lock_for_update()
+            txs_to_post_process = locked_txs.filtered(lambda t: not t.is_post_processed)
+
+            # Post-process the transaction(s)
+            txs_to_post_process.with_context(
+                # Post-processing is idempotent and can be rolled back in case of failure
+                payment_safe_write=True
+            )._post_process()
 
             # Notify the client that the transaction was processed and post-processed
             tx._bus_send("payment.notify_transaction_processed", {})
 
-            # Commit the progress and get the remaining time
-            return IrCron._commit_progress(processed=1)
+            remaining_time = IrCron._commit_progress(processed=1)
         except Exception:
-            # Roll back only the post-processing; the processing is committed already
             IrCron._rollback_progress()
             _logger.exception(
                 "Failed to post-process transaction %s; deferring to the post-processing cron.",
@@ -134,9 +124,8 @@ class PaymentData(models.Model):
             )
             self.env.ref("payment.cron_post_process_payment_tx")._trigger()
 
-            # Notify the client that the transaction was processed; the post-processing was
-            # deferred, so the status page can redirect without waiting for it
+            # Notify the client that the transaction was processed and the post-processing deferred
             tx._bus_send("payment.notify_transaction_processed", {})
 
-            # Commit the progress and get the remaining time
-            return IrCron._commit_progress(processed=1)
+            remaining_time = IrCron._commit_progress(processed=1)
+        return remaining_time

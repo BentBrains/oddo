@@ -121,9 +121,9 @@ class TestPaymentData(PaymentCommon):
     def test_processing_cron_skips_post_processing_of_post_processed_transaction(self):
         PaymentTransaction = self.registry["payment.transaction"]
         self._update_transaction(self.payment_data.transaction_id, is_post_processed=True)
-        with patch.object(PaymentTransaction, "_post_process") as post_process_mock:
+        with patch.object(PaymentTransaction, "_post_process", autospec=True) as post_process_mock:
             self._run_processing()
-        self.assertEqual(post_process_mock.call_count, 0)
+        self.assertFalse(post_process_mock.call_args.args[0])  # Called on an empty recordset
 
     @mute_logger("odoo.addons.payment.models.payment_data")
     def test_processing_cron_preserves_processing_when_post_processing_fails(self):

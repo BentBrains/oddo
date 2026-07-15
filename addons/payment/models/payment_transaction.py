@@ -938,9 +938,11 @@ class PaymentTransaction(models.Model):
         if self.state in {"authorized", "done"}:  # The payment was successful
             # Check that the payment data match the initial payment request
             self._validate_amount(payment_data)
+            if self.state == "error":
+                return
 
             # Tokenize the transaction if needed
-            if self.state != "error" and self.tokenize:
+            if self.tokenize:
                 self._tokenize(payment_data)
 
     def _apply_updates(self, payment_data):  # noqa: ARG002
@@ -1232,26 +1234,21 @@ class PaymentTransaction(models.Model):
     def _try_post_process(self):
         """Try to post-process the transactions and defer to the cron in case of failure.
 
-        As the post-processing depends on business configuration (e.g., journal settings), it is
-        more likely to fail than the processing. In case of failure, the post-processing is rolled
-        back and left to the post-processing cron to be retried later.
+        This method must be called on every transaction whose state may have changed, including
+        source transactions updated as a side effect of the child transaction's processing.
 
-        This method must not be called from a loop; it creates a savepoint at each call.
+        Caution: This method must not be called from a loop as it creates a savepoint on each call.
 
-        :return: None
+        :rtype: None
         """
         try:
-            # Include the source transactions; their state might have been updated as a result of
-            # a child transaction's state change (e.g., when the last partial capture confirms the
-            # source transaction). Lock the transactions to not post-process transactions that a
-            # concurrent flow is handling.
-            txs_to_post_process = (self | self.source_transaction_id).try_lock_for_update()
-            txs_to_post_process = txs_to_post_process.filtered(lambda tx: not tx.is_post_processed)
-            if not txs_to_post_process:
-                return
-            with self.env.cr.savepoint():
-                txs_to_post_process.with_context(
-                    # Post-processing is idempotent and can be rolled back on failure
+            with self.env.cr.savepoint():  # Protect the caller's uncommitted work
+                # Lock the transactions to prevent concurrent handling
+                locked_txs = self.try_lock_for_update()
+
+                # Post-process the transactions
+                locked_txs.filtered(lambda tx: not tx.is_post_processed).with_context(
+                    # Post-processing is idempotent and can be rolled back in case of failure
                     payment_safe_write=True
                 )._post_process()
         except Exception:
@@ -1264,13 +1261,7 @@ class PaymentTransaction(models.Model):
     def _cron_post_process(self):
         """Post-process the transactions that were not post-processed synchronously.
 
-        Transactions are post-processed synchronously after their state is updated by the
-        processing of payment data or by a satellite flow that calls :meth:`_try_post_process`.
-        This cron post-processes the remaining transactions: those whose state was updated by a
-        flow that doesn't post-process (e.g., transactions canceled when returning from a failed
-        payment), and those whose synchronous post-processing failed.
-
-        :return: None
+        :rtype: None
         """
         txs_to_post_process = self
         if not txs_to_post_process:
@@ -1283,11 +1274,14 @@ class PaymentTransaction(models.Model):
                 ("last_state_change", ">=", retry_limit_date),
             ])
         for tx in txs_to_post_process:
-            tx = tx.with_prefetch()  # Restrict prefetching; each commit invalidates the cache
             try:
-                # Lock the transaction and recheck that it was not post-processed since the search
+                # Lock the transaction to prevent concurrent handling and to restrict prefetching
                 locked_tx = tx.try_lock_for_update()
-                if locked_tx and not locked_tx.is_post_processed:
+                if not locked_tx:
+                    continue
+
+                # Post-process the transaction
+                if not locked_tx.is_post_processed:  # It was not post-processed since the search
                     locked_tx.with_context(
                         # Post-processing is idempotent and can be rolled back in case of failure
                         payment_safe_write=True
