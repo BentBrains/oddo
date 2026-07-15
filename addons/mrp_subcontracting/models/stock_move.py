@@ -39,7 +39,7 @@ class StockMove(models.Model):
             productions = move._get_subcontract_production()
             if not productions or (productions[:1].consumption == 'strict' and not productions[:1]._has_tracked_component()):
                 continue
-            move.show_subcontracting_details_visible = move.picked or any(p.subcontracting_has_been_recorded and p.state != 'done' for p in productions)
+            move.show_subcontracting_details_visible = move.state == 'done' or any(p.subcontracting_has_been_recorded and p.state != 'done' for p in productions)
 
     def _compute_show_details_visible(self):
         """ If the move is subcontract and the components are tracked. Then the
@@ -77,7 +77,11 @@ class StockMove(models.Model):
         to_set_moves = self
         for move in self:
             if move.is_subcontract and move._subcontracting_possible_record():
-                move_line_quantities = sum(move.move_line_ids.filtered(lambda ml: ml.picked).mapped('quantity'))
+                recorded_productions = move._get_subcontract_production().filtered(
+                    lambda p: p.state not in ('done', 'cancel') and p.subcontracting_has_been_recorded)
+                move_line_quantities = sum(
+                    p.product_uom_id._compute_quantity(p.qty_producing, move.product_uom)
+                    for p in recorded_productions)
                 delta_qty = move.quantity - move_line_quantities
                 if float_compare(delta_qty, 0, precision_rounding=move.product_uom.rounding) > 0:
                     move._auto_record_components(delta_qty)
@@ -194,6 +198,16 @@ class StockMove(models.Model):
             'domain': [('id', 'in', moves.ids)],
             'context': ctx
         }
+
+    def _action_done(self, cancel_backorder=False):
+        # A subcontracted receipt records its produced quantity on the move lines
+        # without picking them, so it stays un-picked until validation (like a
+        # regular receipt). Mark those recorded lines as picked now so the produced
+        # quantity is validated here, covering flows that reach `_action_done`
+        # directly (e.g. dropshipping) without `button_validate`'s auto-pick.
+        for move in self.filtered(lambda m: m.is_subcontract):
+            move.move_line_ids.filtered(lambda ml: not ml.picked).picked = True
+        return super()._action_done(cancel_backorder=cancel_backorder)
 
     def _action_cancel(self):
         productions_to_cancel_ids = OrderedSet()

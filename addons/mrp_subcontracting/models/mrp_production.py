@@ -116,52 +116,43 @@ class MrpProduction(models.Model):
         return super()._should_postpone_date_finished(date_finished) and not self._get_subcontract_move()
 
     def _update_finished_move(self):
-        """ After producing, set the move line on the subcontract picking. """
+        """ After producing, (re)build the receipt move lines from the recorded
+        productions. The lines are deliberately left un-picked: a subcontracted
+        receipt is only marked as picked when it is validated, like a regular
+        receipt (the produced quantity is tracked on the productions, not through
+        the `picked` flag). """
         self.ensure_one()
         subcontract_move_id = self._get_subcontract_move().filtered(lambda m: m.state not in ('done', 'cancel'))
-        if subcontract_move_id:
-            quantity = self.qty_producing
-            if self.lot_producing_id:
-                move_lines = subcontract_move_id.move_line_ids.filtered(lambda ml: not ml.picked and ml.lot_id == self.lot_producing_id or not ml.lot_id)
-            else:
-                move_lines = subcontract_move_id.move_line_ids.filtered(lambda ml: not ml.picked and not ml.lot_id)
-            # Update reservation and quantity done
-            for ml in move_lines:
-                rounding = ml.product_uom_id.rounding
-                if float_compare(quantity, 0, precision_rounding=rounding) <= 0:
-                    break
-                quantity_to_process = min(quantity, ml.quantity)
-                quantity -= quantity_to_process
-
-                # on which lot of finished product
-                if float_compare(quantity_to_process, ml.quantity, precision_rounding=rounding) >= 0:
-                    ml.write({
-                        'quantity': quantity_to_process,
-                        'picked': True,
-                        'lot_id': self.lot_producing_id and self.lot_producing_id.id,
-                    })
-                else:
-                    ml.write({
-                        'quantity': quantity_to_process,
-                        'picked': True,
-                        'lot_id': self.lot_producing_id and self.lot_producing_id.id,
-                    })
-
-            if float_compare(quantity, 0, precision_rounding=self.product_uom_id.rounding) > 0:
-                self.env['stock.move.line'].create({
-                    'move_id': subcontract_move_id.id,
-                    'picking_id': subcontract_move_id.picking_id.id,
-                    'product_id': self.product_id.id,
-                    'location_id': subcontract_move_id.location_id.id,
-                    'location_dest_id': subcontract_move_id.location_dest_id.id,
-                    'product_uom_id': self.product_uom_id.id,
-                    'quantity': quantity,
-                    'picked': True,
-                    'lot_id': self.lot_producing_id and self.lot_producing_id.id,
-                })
-            if not self._get_quantity_to_backorder():
-                subcontract_move_id.move_line_ids.filtered(lambda ml: not ml.picked).unlink()
-                subcontract_move_id._recompute_state()
+        if not subcontract_move_id:
+            return
+        # The still-open productions whose components have been recorded (the
+        # current one is being recorded right now, before
+        # `subcontracting_has_been_recorded` is set) drive the produced quantity of
+        # the receipt move. Done productions are already validated on their own
+        # (earlier) receipt move and must not be re-added on a backorder move.
+        recorded_productions = subcontract_move_id._get_subcontract_production().filtered(
+            lambda p: p.state not in ('done', 'cancel') and (p == self or p.subcontracting_has_been_recorded))
+        # Rebuild the move lines to mirror the recorded productions. Subcontract
+        # moves bypass reservation, so their lines don't impact quants and can be
+        # safely recreated.
+        subcontract_move_id.move_line_ids.unlink()
+        move_line_vals = []
+        for production in recorded_productions:
+            if float_compare(production.qty_producing, 0, precision_rounding=production.product_uom_id.rounding) <= 0:
+                continue
+            move_line_vals.append({
+                'move_id': subcontract_move_id.id,
+                'picking_id': subcontract_move_id.picking_id.id,
+                'product_id': production.product_id.id,
+                'location_id': subcontract_move_id.location_id.id,
+                'location_dest_id': subcontract_move_id.location_dest_id.id,
+                'product_uom_id': production.product_uom_id.id,
+                'quantity': production.qty_producing,
+                'lot_id': production.lot_producing_id.id or False,
+            })
+        if move_line_vals:
+            self.env['stock.move.line'].create(move_line_vals)
+        subcontract_move_id._recompute_state()
 
     def _subcontracting_filter_to_done(self):
         """ Filter subcontracting production where composant is already recorded and should be consider to be validate """
