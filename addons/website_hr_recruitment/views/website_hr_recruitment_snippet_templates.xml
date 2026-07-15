@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="dynamic_filter_template_hr_job_card" name="list" data-extra-classes="g-3"
+        data-column-classes="col-12 col-sm-6 col-lg-4 col-xxl-3">
+        <div t-foreach="records" t-as="data" class="w-100 h-100">
+            <t t-set="record" t-value="data['_record']"/>
+            <div class="card h-100">
+                <a t-att-href="data['call_to_action_url']" t-att-title="record.name" class="text-decoration-none text-reset d-flex flex-column h-100">
+                    <div class="card-body flex-column">
+                        <div class="o_line_clamp o_line_clamp_1 card-title h5" t-field="record.name"/>
+                        <div t-if="record.no_of_recruitment >= 1">
+                            <span t-field="record.no_of_recruitment"/>
+                            <t t-if="record.no_of_recruitment == 1">open position</t>
+                            <t t-else="">open positions</t>
+                        </div>
+                        <div class="o_line_clamp o_line_clamp_3 small text-muted mt-2" t-field="record.description"/>
+                        <div class="o_job_infos d-flex flex-column small text-muted mt-2">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <span t-field="record.address_id" class="o_line_clamp o_line_clamp_1"
+                                    t-options='{"widget": "contact", "fields": ["city"], "no_tag_br": True, "null_text": "Remote"}'/>
+                            </div>
+                            <div t-if="record.department_id" class="d-inline-flex align-items-center gap-1">
+                                <i class="fa fa-sitemap fa-fw" title="Department" role="img" aria-label="Department"/>
+                                <span class="o_line_clamp o_line_clamp_1" t-field="record.department_id" t-options='{"fields": ["name"], "no_tag_br": True}'/>
+                            </div>
+                            <div t-if="record.employee_type_id" class="d-inline-flex align-items-center gap-1">
+                                <i class="fa fa-suitcase fa-fw" title="Employment type" role="img" aria-label="Employment type"/>
+                                <span class="o_line_clamp o_line_clamp_1" t-field="record.employee_type_id" t-options='{"fields": ["name"], "no_tag_br": True}'/>
+                            </div>
+                        </div>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </template>
+</odoo>
