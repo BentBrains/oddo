@@ -1,13 +1,15 @@
 import {
+    assertSteps,
     click,
     contains,
     defineMailModels,
     openDiscuss,
     start,
     startServer,
+    step,
 } from "@mail/../tests/mail_test_helpers";
 import { describe, test } from "@odoo/hoot";
-import { Command, getService, serverState, withUser } from "@web/../tests/web_test_helpers";
+import { Command, getService, onRpc, serverState, withUser } from "@web/../tests/web_test_helpers";
 
 describe.current.tags("desktop");
 defineMailModels();
@@ -106,6 +108,29 @@ test("chat with member should be opened after clicking on channel member", async
     await contains(".o_avatar_card .o_card_user_infos", { text: "Demo" });
     await click(".o_avatar_card button", { text: "Send message" });
     await contains(".o-mail-AutoresizeInput[title='Demo']");
+});
+
+test("clicking on channel member without user should not open avatar card", async () => {
+    const pyEnv = await startServer();
+    const partnerId = pyEnv["res.partner"].create({ name: "Partner only" });
+    const channelId = pyEnv["discuss.channel"].create({
+        name: "TestChannel",
+        channel_member_ids: [
+            Command.create({ partner_id: serverState.partnerId }),
+            Command.create({ partner_id: partnerId }),
+        ],
+        channel_type: "channel",
+    });
+    onRpc("res.users", "search", ({ method }) => {
+        step(method);
+    });
+    await start();
+    await openDiscuss(channelId);
+    await click(".o-discuss-ChannelMember.cursor-pointer", { text: "Mitchell Admin" });
+    await contains(".o_avatar_card .o_card_user_infos", { text: "Mitchell Admin" });
+    await click(".o-discuss-ChannelMember.cursor-pointer", { text: "Partner only" });
+    await assertSteps(["search user"]);
+    await contains(".o_avatar_card", { count: 0 });
 });
 
 test("should show a button to load more members if they are not all loaded", async () => {
