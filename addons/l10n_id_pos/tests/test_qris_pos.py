@@ -1,16 +1,16 @@
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
-from odoo.addons.account.tests.common import AccountTestInvoicingHttpCommon
+from odoo.addons.point_of_sale.tests.common import CommonPosTest
 from unittest.mock import patch
 from freezegun import freeze_time
 
 
 @tagged('post_install_l10n', 'post_install', '-at_install')
-class TestPosQris(AccountTestInvoicingHttpCommon):
+class TestPosQris(CommonPosTest):
     """ Testing QRIS payment via PoS """
 
     @classmethod
-    @AccountTestInvoicingHttpCommon.setup_chart_template('id')
+    @CommonPosTest.setup_chart_template('id')
     def setUpClass(cls):
         super().setUpClass()
         cls.company_data['company'].qr_code = True
