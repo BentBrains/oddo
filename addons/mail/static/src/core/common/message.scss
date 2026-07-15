@@ -45,6 +45,7 @@
 
 .o-mail-Message-body {
 
+    white-space: pre;
     &:not(.o-note) {
         padding-left: (map-get($spacers, 2) + map-get($spacers, 3)) / 2;
         padding-right: (map-get($spacers, 2) + map-get($spacers, 3)) / 2;
