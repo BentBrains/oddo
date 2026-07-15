@@ -144,10 +144,12 @@ class WebsitePage(models.Model):
             return vals_list
         for page, vals in zip(self, vals_list):
             if not default.get('view_id'):
-                new_view = page.view_id.copy({'website_id': default.get('website_id')})
+                new_view = page.view_id.copy({'website_id': page.website_id.id})
                 vals['view_id'] = new_view.id
                 vals['key'] = new_view.key
-            vals['url'] = default.get('url', self.env['website'].get_unique_path(page.url))
+            else:
+                new_view = self.env['ir.ui.view'].browse(default['view_id'])
+            vals['url'] = default.get('url', new_view.website_id.get_unique_path(page.url))
         return vals_list
 
     @api.model
@@ -156,11 +158,10 @@ class WebsitePage(models.Model):
             :param page_id : website.page identifier
         """
         page = self.browse(int(page_id))
-        website = self.env.website or self.env.website.browse(self.env.context.get('host_id'))
-        copy_param = dict(name=page_name or page.name, website_id=website.id)
+        copy_param = dict(name=page_name or page.name)
         if page_name:
             url = '/' + self.env['ir.http']._slugify(page_name, max_length=1024, path=True)
-            copy_param['url'] = self.env['website'].get_unique_path(url)
+            copy_param['url'] = page.website_id.get_unique_path(url)
 
         new_page = page.with_context(check_translations=True).copy(copy_param)
         # Should not clone menu if the page was cloned from one website to another
@@ -212,7 +213,7 @@ class WebsitePage(models.Model):
                 if vals_url == page.url:
                     continue
                 # If URL has been edited, slug it
-                url = self.env['website'].with_context(website_id=page.website_id.id).get_unique_path(vals_url)
+                url = page.website_id.get_unique_path(vals_url)
                 page.menu_ids.write({'url': url})
                 # Sync website's homepage URL
                 website = self.env.website or self.env.website.browse(self.env.context.get('host_id'))

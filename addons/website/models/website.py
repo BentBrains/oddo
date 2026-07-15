@@ -1296,7 +1296,7 @@ class Website(models.CachedModel):
         else:
             template_module, _ = template.split('.')
         page_url = '/' + self.env['ir.http']._slugify(name, max_length=1024, path=True)
-        page_url = self.get_unique_path(page_url)
+        page_url = self.env.website.get_unique_path(page_url)
         page_key = self.env['ir.http']._slugify(name)
         result = {'url': page_url}
 
@@ -1358,14 +1358,12 @@ class Website(models.CachedModel):
 
     def get_unique_path(self, page_url):
         """ Given an url, return that url suffixed by counter if it already exists
+            within the website(`self`). An empty recordset represents the generic
+            (website=False) scope.
             :param page_url : the url to be checked for uniqueness
         """
         inc = 0
-        # we only want a unique_path for website specific.
-        # we need to be able to have /url for website=False, and /url for website=1
-        # in case of duplicate, page manager will allow you to manage this case
-        website_id = self.env.context.get('website_id') or self.env.context.get('host_id') or False
-        domain_static = [('website_id', '=', website_id)]  # .website_domain()
+        domain_static = [('website_id', '=', self.id)]
         page_temp = page_url
         while self.env['website.page'].with_context(active_test=False).sudo().search([('url', '=', page_temp)] + domain_static):
             inc += 1
