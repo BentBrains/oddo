@@ -69,6 +69,27 @@ export class FollowerSubtypeDialog extends Component {
         this.props.close();
     }
 
+    async onClickUpdateAll() {
+        const thread = this.props.follower.thread;
+        const selectedSubtypes = this.subtypes().filter((s) =>
+            s.in(this.props.follower.subtype_ids)
+        );
+        await this.env.services.orm.call(
+            thread.model,
+            "message_update_all_siblings_subscriptions",
+            [[thread.id]],
+            {
+                partner_id: this.props.follower.partner_id.id,
+                subtype_ids: selectedSubtypes.map((subtype) => subtype.id),
+            }
+        );
+        this.env.services.notification.add(_t("Notification preferences of all records updated."), {
+            type: "success",
+        });
+        this.props.onFollowerChanged(thread);
+        this.props.close();
+    }
+
     get title() {
         return _t("Notification Preferences");
     }

@@ -88,6 +88,8 @@ class MailThread(models.AbstractModel):
 
     MailThread class options:
 
+     - _mail_auto_subscription_parent_field: field pointing to the record that stores
+       subscriptions shared by sibling records.
      - _mail_flat_thread: if set to True, all messages without parent_id
        are automatically attached to the first message posted on the
        resource. If set to False, threads are supported and no parent is forced.
@@ -138,6 +140,7 @@ class MailThread(models.AbstractModel):
         'bus.listener.mixin',
         'mail.track.mixin',  # values tracking basic capabilities
     ]
+    _mail_auto_subscription_parent_field = False  # parent field used to share sibling subscriptions
     _mail_flat_thread = True  # link orphan messages to the first message
     _mail_thread_customer = False  # subscribe customer when being in post recipients
     _mail_post_access = 'write'  # access required on the document to post on it
@@ -4718,6 +4721,54 @@ class MailThread(models.AbstractModel):
     # ------------------------------------------------------
     # FOLLOWERS API
     # ------------------------------------------------------
+
+    def message_update_all_siblings_subscriptions(self, partner_id, subtype_ids=None):
+        """Apply subtype subscriptions to current and future siblings of ``self``. """
+        self.ensure_one()
+        _, _, _, _, relation = self.env["mail.message.subtype"]._get_auto_subscription_subtypes(self._name)
+        subtype_ids = subtype_ids or []
+        selected_subtypes = self.env["mail.message.subtype"].browse(subtype_ids)
+        for parent_model, parent_fields in relation.items():
+            for parent_field in parent_fields:
+                parent = self[parent_field]
+                if not parent:
+                    continue
+
+                parent_follower = self.env["mail.followers"].search([
+                    ("res_model", "=", parent_model),
+                    ("res_id", "=", parent.id),
+                    ("partner_id", "=", partner_id),
+                ], limit=1)
+
+                # Parent-level subtypes represented in the preferences dialog. Hidden child subtypes
+                # are excluded because the dialog never lets the user select them explicitly.
+                selectable_parent_subtypes = self.env["mail.message.subtype"].search(
+                    Domain([
+                        ("res_model", "=", parent_model),
+                        ("relation_field", "=", parent_field),
+                        ("parent_id.res_model", "=", self._name),
+                        ("parent_id.hidden", "=", False),
+                    ]) | Domain([("res_model", "=", False)]),
+                )
+
+                # Rebuild only the parent subtypes exposed through this dialog and keep the others.
+                kept_parent_subtypes = parent_follower.subtype_ids - selectable_parent_subtypes
+
+                selected_parent_subtypes = selectable_parent_subtypes.filtered(
+                    lambda subtype: subtype in selected_subtypes or subtype.parent_id in selected_subtypes,
+                )
+
+                new_parent_subtypes = kept_parent_subtypes | selected_parent_subtypes
+                if new_parent_subtypes:
+                    parent.message_subscribe(partner_ids=[partner_id], subtype_ids=new_parent_subtypes.ids)
+                else:
+                    parent.message_unsubscribe(partner_ids=[partner_id])
+
+                sibling_records = self.search([(parent_field, "=", parent.id)])
+                if selected_subtypes:
+                    sibling_records.message_subscribe(partner_ids=[partner_id], subtype_ids=subtype_ids)
+                else:
+                    sibling_records.message_unsubscribe(partner_ids=[partner_id])
 
     def message_subscribe(self, partner_ids=None, subtype_ids=None):
         """ Main public API to add followers to a record set. Its main purpose is

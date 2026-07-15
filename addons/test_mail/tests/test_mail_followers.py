@@ -530,6 +530,67 @@ class AdvancedFollowersTest(MailCommon):
         })
         self.assertIn(self.user_employee.partner_id, child_track.message_follower_ids.partner_id, 'The partner from the parent has not been added as follower.')
 
+    def test_update_all_siblings_subscriptions(self):
+        hidden_child_subtype = self.env['mail.message.subtype'].create({
+            'name': 'Hidden track subtype',
+            'default': False,
+            'hidden': True,
+            'res_model': 'mail.test.track',
+        })
+        hidden_parent_subtype = self.env['mail.message.subtype'].create({
+            'name': 'Hidden container subtype',
+            'default': False,
+            'res_model': 'mail.test.container',
+            'parent_id': hidden_child_subtype.id,
+            'relation_field': 'container_id',
+        })
+
+        container = self.env['mail.test.container'].create({'name': 'Project-Like'})
+        container.message_subscribe(
+            partner_ids=self.partner_admin.ids,
+            subtype_ids=(self.sub_comment | self.umb_nodef | hidden_parent_subtype).ids,
+        )
+        current_track, sibling_track = self.env['mail.test.track'].create([
+            {'name': 'Task-Like 1', 'container_id': container.id},
+            {'name': 'Task-Like 2', 'container_id': container.id},
+        ])
+        # assert starting subscriptions to easily see changes
+        for sibling in current_track | sibling_track:
+            follower = sibling.message_follower_ids.filtered(lambda fol: fol.partner_id == self.partner_admin)
+            self.assertEqual(
+                follower.subtype_ids,
+                self.sub_comment | hidden_child_subtype,
+            )
+
+        current_track.message_update_all_siblings_subscriptions(
+            self.partner_admin.id,
+            subtype_ids=(self.sub_generic_int_nodef | self.sub_track_nodef | self.sub_track_2).ids,
+        )
+        container_follower = container.message_follower_ids.filtered(lambda fol: fol.partner_id == self.partner_admin)
+        self.assertEqual(
+            container_follower.subtype_ids,
+            self.sub_generic_int_nodef |  # added by `message_update_all_siblings_subscriptions`
+            self.umb_nodef |  # kept since it's only on parent
+            self.umb_autosub_nodef |  # added by selecting `self.sub_track_2`
+            hidden_parent_subtype,  # kept since it's hidden
+        )
+        for sibling in current_track | sibling_track:
+            follower = sibling.message_follower_ids.filtered(lambda fol: fol.partner_id == self.partner_admin)
+            self.assertEqual(
+                follower.subtype_ids,
+                self.sub_generic_int_nodef | self.sub_track_nodef | self.sub_track_2,
+            )
+
+        new_sibling_track = self.env['mail.test.track'].with_user(self.user_employee).create({
+            'name': 'Task-Like 3',
+            'container_id': container.id,
+        })
+        new_sibling_follower = new_sibling_track.message_follower_ids.filtered(lambda fol: fol.partner_id == self.partner_admin)
+        self.assertEqual(
+            new_sibling_follower.subtype_ids,
+            self.sub_generic_int_nodef | self.sub_track_2 | hidden_child_subtype,
+        )
+
 
 @tagged('mail_followers')
 class AdvancedResponsibleNotifiedTest(MailCommon):
