@@ -47,6 +47,7 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @property { FormatPlugin['mergeAdjacentInlines'] } mergeAdjacentInlines
  * @property { FormatPlugin['removeSelectionFormats'] } removeSelectionFormats
  * @property { FormatPlugin['requestFormat'] } requestFormat
+ * @property { FormatPlugin['getPendingFormat'] } getPendingFormat
  */
 
 /**
@@ -100,6 +101,7 @@ export class FormatPlugin extends Plugin {
         "mergeAdjacentInlines",
         "removeSelectionFormats",
         "requestFormat",
+        "getPendingFormat",
     ];
     /** @type {import("plugins").EditorResources} */
     resources = {
@@ -316,17 +318,23 @@ export class FormatPlugin extends Plugin {
             isPhrasingContent(element) &&
             !this.dependencies.delete.isUnremovable(element)
         ) {
-            const spec = this.formatSpecs.find(
+            // One element may carry several formats at once (e.g. both a
+            // foreground and a background color), so recover a pending intent
+            // for every matching spec, not just the first.
+            const specs = this.formatSpecs.filter(
                 (spec) => spec.isTag?.(element) || spec.hasStyle?.(element)
             );
-            if (!spec) {
+            if (!specs.length) {
                 break;
             }
             const parent = element.parentElement;
             const restore = prepareUpdate(...leftPos(anchorNode), ...rightPos(anchorNode));
-            const formatProps = spec.getFormatProps?.(element);
-            removeFormat(element, spec, cursor);
-            this.activeFormats[spec.id] = { applyStyle: true, formatProps };
+            for (const spec of specs) {
+                // Read the props before removing, since removeFormat strips them.
+                const formatProps = spec.getFormatProps?.(element);
+                removeFormat(element, spec, cursor);
+                this.activeFormats[spec.id] = { applyStyle: true, formatProps };
+            }
             if (
                 element.isConnected &&
                 element.getAttributeNames().length === 1 &&
@@ -491,6 +499,18 @@ export class FormatPlugin extends Plugin {
             };
         }
         this.trigger("on_format_requested_handlers");
+    }
+
+    /**
+     * The pending format intent recorded for a collapsed selection, if any.
+     * Consumers (e.g. the color toolbar) read it to reflect a format that has
+     * been requested but not yet applied to any typed character.
+     *
+     * @param {string} formatName
+     * @returns {{ applyStyle: boolean, formatProps?: object } | undefined}
+     */
+    getPendingFormat(formatName) {
+        return this.activeFormats[formatName];
     }
 
     formatSelection(formatName, { applyStyle, formatProps, commit = true } = {}) {
@@ -837,12 +857,6 @@ export class FormatPlugin extends Plugin {
      */
     getOrCreateZws() {
         const selection = this.dependencies.selection.getEditableSelection();
-        if (
-            selection.anchorNode.nodeType === Node.TEXT_NODE &&
-            selection.anchorNode.textContent === "\u200b"
-        ) {
-            return selection.anchorNode;
-        }
         const zws = this.insertText(selection, "\u200B");
         splitTextNode(zws, selection.anchorOffset);
         return zws;

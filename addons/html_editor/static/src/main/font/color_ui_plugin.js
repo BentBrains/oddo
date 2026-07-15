@@ -19,7 +19,7 @@ const HEX_OPACITY = "99";
 
 export class ColorUIPlugin extends Plugin {
     static id = "colorUi";
-    static dependencies = ["color", "history", "selection"];
+    static dependencies = ["color", "history", "selection", "format"];
     static shared = ["getPropsForColorSelector"];
     /** @type {import("plugins").EditorResources} */
     resources = {
@@ -45,7 +45,7 @@ export class ColorUIPlugin extends Plugin {
             },
         ],
         on_selectionchange_handlers: withSequence(100, this.updateSelectedColor.bind(this)),
-        on_color_requested_handlers: this.updateSelectedColor.bind(this),
+        on_format_requested_handlers: this.updateSelectedColor.bind(this),
         background_color_processors: this.getBackgroundColorProcessor.bind(this),
         format_props_processors: this.processBackgroundColorFormatProps.bind(this),
         /** Providers */
@@ -58,7 +58,7 @@ export class ColorUIPlugin extends Plugin {
     setup() {
         this.selectedColors = proxy({ color: "", backgroundColor: "" });
         this.previewableApplyColor = this.dependencies.history.makePreviewableOperation(
-            (color, mode) => this.dependencies.color.requestColor(color, mode)
+            (color, mode) => this.dependencies.color.applyColor(color, mode)
         );
     }
 
@@ -159,23 +159,39 @@ export class ColorUIPlugin extends Plugin {
             }
         }
 
-        const pending = this.dependencies.color.getActiveColorInfo();
         this.selectedColors.backgroundColor =
-            pending.backgroundColor ?? (backgroundColor || "#00000000");
+            this.getPendingColor("backgroundColor") ?? (backgroundColor || "#00000000");
 
         // Compute and update the text color.
         const nodes = this.dependencies.selection.getTargetedNodes().filter(isTextNode);
         if (nodes.length === 0) {
-            this.selectedColors.color = pending.color ?? "";
+            this.selectedColors.color = this.getPendingColor("color") ?? "";
             return;
         }
         const el = closestElement(nodes[0]);
         if (!el) {
-            this.selectedColors.color = pending.color ?? "";
+            this.selectedColors.color = this.getPendingColor("color") ?? "";
             return;
         }
         const fromDom = this.dependencies.color.getElementColors(el);
-        this.selectedColors.color = pending.color ?? fromDom.color;
+        this.selectedColors.color = this.getPendingColor("color") ?? fromDom.color;
+    }
+
+    /**
+     * The color of the pending `color`/`backgroundColor` format intent recorded
+     * for a collapsed selection, so the toolbar reflects a color that has been
+     * picked but not yet applied to any character.
+     *
+     * @param {'color'|'backgroundColor'} mode
+     * @returns {string | undefined} the pending color, `""` for a pending
+     *  removal, or `undefined` when there is no pending intent for this mode.
+     */
+    getPendingColor(mode) {
+        const pending = this.dependencies.format.getPendingFormat(mode);
+        if (!pending) {
+            return undefined;
+        }
+        return pending.applyStyle ? pending.formatProps?.color : "";
     }
 
     getBackgroundColorProcessor(backgroundColor) {
