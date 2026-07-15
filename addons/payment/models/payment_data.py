@@ -103,14 +103,7 @@ class PaymentData(models.Model):
         try:
             # Re-lock relevant txs to prevent concurrent handling, as the commit released the locks
             txs_to_lock = tx | tx.source_transaction_id  # The source tx's state might have changed
-            locked_txs = txs_to_lock.try_lock_for_update()
-            txs_to_post_process = locked_txs.filtered(lambda t: not t.is_post_processed)
-
-            # Post-process the transaction(s)
-            txs_to_post_process.with_context(
-                # Post-processing is idempotent and can be rolled back in case of failure
-                payment_safe_write=True
-            )._post_process()
+            txs_to_lock._lock_and_post_process()
 
             # Notify the client that the transaction was processed and post-processed
             tx._bus_send("payment.notify_transaction_processed", {})

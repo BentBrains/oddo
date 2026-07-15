@@ -1243,14 +1243,7 @@ class PaymentTransaction(models.Model):
         """
         try:
             with self.env.cr.savepoint():  # Protect the caller's uncommitted work
-                # Lock the transactions to prevent concurrent handling
-                locked_txs = self.try_lock_for_update()
-
-                # Post-process the transactions
-                locked_txs.filtered(lambda tx: not tx.is_post_processed).with_context(
-                    # Post-processing is idempotent and can be rolled back in case of failure
-                    payment_safe_write=True
-                )._post_process()
+                self._lock_and_post_process()
         except Exception:
             _logger.exception(
                 "Failed to post-process transactions %s; deferring to the post-processing cron.",
@@ -1275,17 +1268,7 @@ class PaymentTransaction(models.Model):
             ])
         for tx in txs_to_post_process:
             try:
-                # Lock the transaction to prevent concurrent handling and to restrict prefetching
-                locked_tx = tx.try_lock_for_update()
-                if not locked_tx:
-                    continue
-
-                # Post-process the transaction
-                if not locked_tx.is_post_processed:  # It was not post-processed since the search
-                    locked_tx.with_context(
-                        # Post-processing is idempotent and can be rolled back in case of failure
-                        payment_safe_write=True
-                    )._post_process()
+                if tx._lock_and_post_process():
                     self.env.cr.commit()
             except psycopg2.OperationalError:
                 self.env.cr.rollback()  # Rollback and try later.
@@ -1294,6 +1277,23 @@ class PaymentTransaction(models.Model):
                     "An error occurred while post-processing transaction %s.", tx.reference
                 )
                 self.env.cr.rollback()
+
+    def _lock_and_post_process(self):
+        """Lock the transactions and post-process those that are not yet post-processed.
+
+        Transactions that could not be locked are skipped, as a concurrent flow is handling them.
+        The lock also restricts prefetching to the locked transactions.
+
+        :return: The post-processed transactions.
+        :rtype: payment.transaction
+        """
+        locked_txs = self.try_lock_for_update()
+        txs_to_post_process = locked_txs.filtered(lambda tx: not tx.is_post_processed)
+        txs_to_post_process.with_context(
+            # Post-processing is idempotent and can be rolled back in case of failure
+            payment_safe_write=True
+        )._post_process()
+        return txs_to_post_process
 
     def _post_process(self):
         """Post-process the transactions.
