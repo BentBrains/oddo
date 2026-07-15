@@ -13,7 +13,17 @@ export class FooterSlideout extends Interaction {
     };
 
     setup() {
-        this.slideoutEffect = this.el.querySelector(":scope > main").offsetHeight >= window.innerHeight;
+        this.mainEl = this.el.querySelector(":scope > main");
+        this.updateSlideoutEffect();
+        const resizeObserver = new ResizeObserver(
+            this.throttled(() => this.updateSlideoutEffect())
+        );
+        resizeObserver.observe(this.mainEl);
+        this.registerCleanup(() => resizeObserver.disconnect());
+    }
+
+    updateSlideoutEffect() {
+        this.slideoutEffect = this.mainEl.offsetHeight >= window.innerHeight;
     }
 
     start() {
