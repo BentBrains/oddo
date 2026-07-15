@@ -596,3 +596,12 @@ test("icon toolbar when only an icon is selected", async () => {
         1
     );
 });
+
+test("should not remove an inline font containing an icon", async () => {
+    await testEditor({
+        contentBefore:
+            '<p><font style="color: rgb(255, 0, 0);" data-oe-zws-empty-inline=""><span class="fa fa-glass"></span></font></p>',
+        contentAfter:
+            '<p><font style="color: rgb(255, 0, 0);"><span class="fa fa-glass"></span></font></p>',
+    });
+});
