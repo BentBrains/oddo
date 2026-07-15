@@ -762,6 +762,7 @@ class TestEventNotifications(CalendarMailCommon):
         events = self.env['calendar.event'].search([('name', '=', 'Weekly Sales Meeting')])
         self.env.flush_all()
         result = self.env['calendar.alarm_manager']._get_next_potential_limit_alarm('notification', partners=partner)
+        self.assertEqual(len(result), 1)
         for alarm_data in result.values():
             first_alarm = alarm_data.get('first_alarm')
             self.assertLess(now, first_alarm)
@@ -787,6 +788,7 @@ class TestEventNotifications(CalendarMailCommon):
         })
         self.env.flush_all()
         result = self.env['calendar.alarm_manager']._get_next_potential_limit_alarm('notification', partners=partner)
+        self.assertEqual(len(result), 2)
         expected_alarms = sorted([stop + relativedelta(days=offset) - relativedelta(minutes=15) for offset in range(1, recurrence_count)])
         actual_alarms = sorted([data.get('last_alarm') for data in result.values()])
 
