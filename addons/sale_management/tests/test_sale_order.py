@@ -13,17 +13,17 @@ from odoo.addons.sale_management.tests.common import SaleManagementCommon
 @tagged("-at_install", "post_install")
 class TestSaleOrder(SaleManagementCommon):
     _test_user_groups = (
-        'product.group_product_manager',
-        'sales_team.group_sale_manager',  # FIXME: use sales_team.group_sale_salesman
+        "product.group_product_manager",
+        "sales_team.group_sale_manager",  # FIXME: use sales_team.group_sale_salesman
         # FIXME: base.group_erp_manager is required because the discount wizard auto-creates the
         # company's discount product on first use (sale/wizard/sale_order_discount.py
         # _get_discount_product, requires company.has_access("write")). Business logic ->
         # test_optional_section_discount_line_not_editable_on_portal. Prefer the user-level group
         # 'base.group_user' once that flow no longer requires res.company write access.
-        'base.group_erp_manager',
+        "base.group_erp_manager",
     )
 
-    _test_user_name = 'Test Sales & Product Manager'
+    _test_user_name = "Test Sales & Product Manager"
 
     @classmethod
     def setUpClass(cls):
@@ -388,11 +388,11 @@ class TestSaleOrder(SaleManagementCommon):
         # Create sale order form (and a way to retrieve line names)
         def get_form_field_names(form):
             return [
-                form.order_line.edit(0).name,
-                form.order_line.edit(1).name,
-                form.order_line.edit(2).name,
-                form.order_line.edit(3).name,
-                form.order_line.edit(4).name,
+                form.order_line.edit(0).product_and_description,
+                form.order_line.edit(1).product_and_description,
+                form.order_line.edit(2).product_and_description,
+                form.order_line.edit(3).product_and_description,
+                form.order_line.edit(4).product_and_description,
             ]
 
         order_form = Form(self.sale_order.browse())
@@ -453,7 +453,7 @@ class TestSaleOrder(SaleManagementCommon):
         sale_order._onchange_sale_order_template_id()
         self.assertEqual(
             sale_order.order_line[0].name,
-            f"{self.product_1.name}\n{self.product_1.description_sale}",
+            self.product_1.description_sale,
             "Sale order line should use product's description when no quotation template \
             description is set.",
         )
@@ -491,7 +491,9 @@ class TestSaleOrder(SaleManagementCommon):
         quotation_template.sale_order_template_line_ids = [
             Command.create({"product_id": self.product.id})
         ]
-        self.env["ir.default"].sudo().set("sale.order", "sale_order_template_id", quotation_template.id)
+        self.env["ir.default"].sudo().set(
+            "sale.order", "sale_order_template_id", quotation_template.id
+        )
         try:
             with self.assertLogs("odoo.tests.form.onchange") as log_catcher:
                 Form(self.env["sale.order"])
@@ -508,7 +510,9 @@ class TestSaleOrder(SaleManagementCommon):
             "name": "Test Quotation Template",
             "sale_order_template_line_ids": [Command.create({"product_id": self.product.id})],
         })
-        self.env["ir.default"].sudo().set("sale.order", "sale_order_template_id", quotation_template.id)
+        self.env["ir.default"].sudo().set(
+            "sale.order", "sale_order_template_id", quotation_template.id
+        )
         with Form(self.env["sale.order"]) as sale_order_form:
             self.assertTrue(sale_order_form.sale_order_template_id)
             self.assertTrue(sale_order_form.order_line)

@@ -120,7 +120,11 @@ class AccountMoveLine(models.Model):
         compute='_compute_name', store=True, readonly=False, precompute=True,
         tracking=True,
     )
-    translated_product_name = fields.Text(compute='_compute_translated_product_name')
+    product_and_description = fields.Text(
+        string="Product & Description",
+        compute="_compute_product_and_description",
+        inverse="_set_description",
+    )
     debit = fields.Monetary(
         string='Debit',
         compute='_compute_debit_credit', inverse='_inverse_debit', store=True, precompute=True,
@@ -645,10 +649,8 @@ class AccountMoveLine(models.Model):
             if not product:
                 return False
 
-            if line.journal_id.type == 'sale':
-                values.append(product.display_name)
-                if product.description_sale:
-                    values.append(product.description_sale)
+            if line.journal_id.type == 'sale' and product.description_sale:
+                values.append(product.description_sale)
             elif line.journal_id.type == 'purchase':
                 values.append(product.display_name)
                 if product.description_purchase:
@@ -681,12 +683,24 @@ class AccountMoveLine(models.Model):
             if not line.name or line._origin.name == get_name(line._origin) or line.product_id != line._origin.product_id:
                 line.name = get_name(line)
 
-    @api.depends('product_id')
-    def _compute_translated_product_name(self):
+    @api.depends("product_id", "name")
+    def _compute_product_and_description(self):
         for line in self:
-            line.translated_product_name = line.product_id.with_context(
-                lang=line.partner_id.lang,
-            ).display_name
+            if line.product_id and line.name:
+                line.product_and_description = line.product_id.display_name + "\n" + line.name
+            elif line.product_id and not line.name:
+                line.product_and_description = line.product_id.display_name
+            else:
+                line.product_and_description = line.name
+
+    def _set_description(self):
+        for line in self:
+            if line.product_id:
+                line.name = line.product_and_description.removeprefix(
+                    line.product_id.display_name
+                ).removeprefix("\n")
+            else:
+                line.name = line.product_and_description
 
     def _compute_account_id(self):
         term_lines = self.filtered(lambda line: line.display_type == 'payment_term')

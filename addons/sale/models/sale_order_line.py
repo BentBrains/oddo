@@ -142,14 +142,13 @@ class SaleOrderLine(models.Model):
     is_product_archived = fields.Boolean(compute="_compute_is_product_archived")
 
     name = fields.Text(
-        string="Description",
-        compute="_compute_name",
-        store=True,
-        readonly=False,
-        required=True,
-        precompute=True,
+        string="Description", compute="_compute_name", store=True, readonly=False, precompute=True
     )
-    translated_product_name = fields.Text(compute="_compute_translated_product_name")
+    product_and_description = fields.Text(
+        string="Product & Description",
+        compute="_compute_product_and_description",
+        inverse="_set_description",
+    )
 
     product_uom_qty = fields.Float(
         string="Quantity",
@@ -211,7 +210,7 @@ class SaleOrderLine(models.Model):
         check_company=True,
         domain="[('type_tax_use', '=', 'sale'), ('country_id', '=', tax_country_id)]",
     )
-    document_tax_mode = fields.Selection(related='order_id.document_tax_mode')
+    document_tax_mode = fields.Selection(related="order_id.document_tax_mode")
 
     # Tech field caching pricelist rule used for price & discount computation
     pricelist_item_id = fields.Many2one(
@@ -501,8 +500,8 @@ class SaleOrderLine(models.Model):
         """
         self.ensure_one()
         description = (
-            self.product_id.get_product_multiline_description_sale()
-            + self._get_sale_order_line_multiline_description_variants()
+            self.product_id.description_sale
+            or "" + self._get_sale_order_line_multiline_description_variants()
         )
         if self.linked_line_id and not self.combo_item_id:
             description += "\n" + self.env._(
@@ -538,11 +537,11 @@ class SaleOrderLine(models.Model):
         # display the no_variant attributes, except those that are also
         # displayed by a custom (avoid duplicate description)
         for ptav in no_variant_ptavs - multi_ptavs - custom_ptavs:
-            name += "\n" + ptav.display_name
+            name += ptav.display_name
 
         # display the selected values per attribute on a single for a multi checkbox
         for pta, ptavs in groupby(multi_ptavs, lambda ptav: ptav.attribute_id):
-            name += "\n" + self.env._(
+            name += ("\n" if name else "") + self.env._(
                 "%(attribute)s: %(values)s",
                 attribute=pta.name,
                 values=", ".join(ptav.name for ptav in ptavs),
@@ -555,7 +554,7 @@ class SaleOrderLine(models.Model):
             pacv = self.product_custom_attribute_value_ids.filtered(
                 lambda pcav: pcav.custom_product_template_attribute_value_id == patv
             )
-            name += "\n" + pacv.display_name
+            name += ("\n" if name else "") + pacv.display_name
 
         return name
 
@@ -589,12 +588,24 @@ class SaleOrderLine(models.Model):
 
         return name
 
-    @api.depends("product_id")
-    def _compute_translated_product_name(self):
+    @api.depends("product_id", "name")
+    def _compute_product_and_description(self):
         for line in self:
-            line.translated_product_name = line.product_id.with_context(
-                lang=line.order_id._get_lang()
-            ).display_name
+            if line.product_id and line.name:
+                line.product_and_description = line.product_id.display_name + "\n" + line.name
+            elif line.product_id and not line.name:
+                line.product_and_description = line.product_id.display_name
+            else:
+                line.product_and_description = line.name
+
+    def _set_description(self):
+        for line in self:
+            if line.product_id:
+                line.name = line.product_and_description.removeprefix(
+                    line.product_id.display_name
+                ).removeprefix("\n")
+            else:
+                line.name = line.product_and_description
 
     @api.depends("display_type", "product_id")
     def _compute_product_uom_qty(self):
@@ -744,7 +755,9 @@ class SaleOrderLine(models.Model):
         price = line._get_display_price()
         product_taxes = line.product_id.taxes_id._filter_taxes_by_company(line.company_id)
         price_unit = line.product_id._get_tax_included_unit_price_from_price(
-            price, product_taxes=product_taxes, fiscal_position=line.order_id.fiscal_position_id,
+            price,
+            product_taxes=product_taxes,
+            fiscal_position=line.order_id.fiscal_position_id,
             document_tax_mode=line.document_tax_mode,
         )
         price_unit = line.product_id._adapt_price_unit_to_document_tax_mode(
