@@ -33,19 +33,25 @@ class StockMoveLine(models.Model):
                 if line.quantity:
                     line.move_id.manual_consumption = True
                 line.move_id.picked = True
-            # If the line is added in a done production, we need to map it
-            # manually to the produced move lines in order to see them in the
-            # traceability report
-            if line.move_id.raw_material_production_id and line.state == 'done':
-                mo = line.move_id.raw_material_production_id
-                finished_lots = mo.lot_producing_ids
-                finished_lots |= mo.move_finished_ids.filtered(lambda m: m.product_id != mo.product_id).move_line_ids.lot_id
-                if finished_lots:
-                    produced_move_lines = mo.move_finished_ids.move_line_ids.filtered(lambda sml: sml.lot_id in finished_lots)
-                    line.produce_line_ids = [(6, 0, produced_move_lines.ids)]
-                else:
-                    produced_move_lines = mo.move_finished_ids.move_line_ids
-                    line.produce_line_ids = [(6, 0, produced_move_lines.ids)]
+            if line.move_id.raw_material_production_id:
+                if line.state == 'done':
+                    # If the line is added in a done production, we need to map it
+                    # manually to the produced move lines in order to see them in the
+                    # traceability report
+                    mo = line.move_id.raw_material_production_id
+                    finished_lots = mo.lot_producing_ids
+                    finished_lots |= mo.move_finished_ids.filtered(lambda m: m.product_id != mo.product_id).move_line_ids.lot_id
+                    if finished_lots:
+                        produced_move_lines = mo.move_finished_ids.move_line_ids.filtered(lambda sml: sml.lot_id in finished_lots)
+                        line.produce_line_ids = [(6, 0, produced_move_lines.ids)]
+                    else:
+                        produced_move_lines = mo.move_finished_ids.move_line_ids
+                        line.produce_line_ids = [(6, 0, produced_move_lines.ids)]
+                elif not line.production_id:
+                    line.write({
+                        'production_id': line.move_id.raw_material_production_id.id,
+                        'workorder_id': line.move_id.workorder_id.id,
+                    })
         return res
 
     def _get_similar_move_lines(self):
