@@ -432,9 +432,12 @@ class StockPackage(models.Model):
         return all(float_is_zero(grouped_quants.get(key, 0) - grouped_ops.get(key, 0), precision_digits=precision_digits) for key in grouped_quants) \
            and all(float_is_zero(grouped_ops.get(key, 0) - grouped_quants.get(key, 0), precision_digits=precision_digits) for key in grouped_ops)
 
-    def _get_weight(self, picking_ids=False):
+    def _get_weight(self, picking_ids=False, include_quants=False):
         res = {}
+        ignored_quants = set()
         if picking_ids:
+            # if isinstance(picking_ids, int):
+            #     picking_ids = [picking_ids]
             package_weights = defaultdict(float)
             # If we check the weight of an ongoing package, we may need to check its current child dest as well to known their own weight.
             children_by_dest_pack, all_pack_ids = self._get_all_children_package_dest_ids()
@@ -444,29 +447,32 @@ class StockPackage(models.Model):
             )
             base_weight_per_package = {pack.id: weight for pack, weight in base_weight_per_package_group}
 
-            res_groups = self.env['stock.move.line']._read_group(
-                [('result_package_id', 'in', all_pack_ids), ('product_id', '!=', False), ('picking_id', 'in', picking_ids)],
-                ['result_package_id', 'product_id', 'uom_id', 'quantity'],
-                ['__count'],
-            )
-            for result_package, product, uom_id, quantity, count in res_groups:
-                package_weights[result_package.id] += (
-                    count
-                    * uom_id._compute_quantity(quantity, product.uom_id)
-                    * product.weight
-                )
+            move_lines = self.env['stock.move.line'].search([
+                ('result_package_id', 'in', all_pack_ids), ('product_id', '!=', False), ('picking_id', 'in', picking_ids),
+            ])
+            for ml in move_lines:
+                package_weights[ml.result_package_id.id] += (ml.quantity_product_uom * ml.product_id.weight)
+                if include_quants and ml.package_id == ml.result_package_id:
+                    key = (ml.package_id.id, ml.product_id.id, ml.location_id.id, ml.lot_id.id, ml.owner_id.id)
+                    ignored_quants.add(key)
+
         for package in self:
             weight = package.package_type_id.base_weight or 0.0
+            assigned_children = set()
             if picking_ids:
-                res[package] = weight + package_weights[package.id]
-                for child_id in children_by_dest_pack.get(package, []):
-                    res[package] += base_weight_per_package.get(child_id, 0) + package_weights.get(child_id, 0)
-            else:
+                weight += package_weights[package.id]
+                assigned_children = set(children_by_dest_pack.get(package, []))
+                for child_id in assigned_children:
+                    weight += base_weight_per_package.get(child_id, 0) + package_weights.get(child_id, 0)
+            if include_quants or not picking_ids:
                 # Take the base_weight of every contained package, so we include package only containing packages
-                weight += sum(package.all_children_package_ids.mapped(lambda p: p.package_type_id.base_weight))
+                weight += sum(package.all_children_package_ids.filtered(lambda p: p.id not in assigned_children).mapped(lambda p: p.package_type_id.base_weight))
                 for quant in package.contained_quant_ids:
+                    key = (quant.package_id.id, quant.product_id.id, quant.location_id.id, quant.lot_id.id, quant.owner_id.id)
+                    if key in ignored_quants:
+                        continue
                     weight += quant.quantity * quant.product_id.weight
-                res[package] = weight
+            res[package] = weight
         return res
 
     def _has_issues(self):
