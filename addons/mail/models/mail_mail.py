@@ -12,6 +12,7 @@ from datetime import timedelta
 
 import psycopg2
 from dateutil.parser import parse
+from lxml import html
 
 from odoo import _, api, fields, models, modules, SUPERUSER_ID, tools
 from odoo.addons.base.models.ir_mail_server import MailDeliveryException
@@ -370,7 +371,34 @@ class MailMail(models.Model):
         self.ensure_one()
         if tools.is_html_empty(self.body_html):
             return ''
-        return self.env['mail.render.mixin']._replace_local_links(self.body_html)
+        body = self._transform_mention_links_for_email(self.body_html)
+        return self.env['mail.render.mixin']._replace_local_links(body)
+
+    def _transform_mention_links_for_email(self, html_body):
+        if not html_body:
+            return html_body
+        root = html.fromstring(html_body)
+        mentions = root.xpath("//a[contains(@class, 'o_mail_redirect') and @data-oe-model='res.partner']")
+        if not mentions:
+            return html_body
+
+        partner_ids = {int(node.get("data-oe-id")) for node in mentions if node.get("data-oe-id")}
+        partner_email = {
+            partner.id: partner.email_normalized
+            for partner in self.env["res.partner"].browse(partner_ids)
+            if partner.email_normalized
+        }
+
+        for node in mentions:
+            partner_id = int(node.get("data-oe-id")) if node.get("data-oe-id") else None
+            email = partner_email.get(partner_id)
+            if email:
+                node.attrib.clear()
+                node.set("href", f"mailto:{email}")
+            else:
+                node.drop_tag()
+
+        return html_body.__class__(html.tostring(root, encoding="unicode"))
 
     def _personalize_outgoing_body(self, body, partner=False, doc_to_followers=None):
         """ Return a modified body based on the recipient (partner).
