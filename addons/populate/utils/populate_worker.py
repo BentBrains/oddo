@@ -48,6 +48,7 @@ def initialize(dbname: str, options: dict):
     config.options.update(options)
     initialize_sys_path()
     init_logger()
+    config.load_color_options()
 
     with mute_logger('odoo.registry', 'odoo.modules.loading'):
         Registry(dbname)
