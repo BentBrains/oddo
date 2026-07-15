@@ -21,6 +21,7 @@ import {
     isStrikeThrough,
     isTextNode,
     isUnderline,
+    isVisible,
     isVisibleTextNode,
     isZWS,
     paragraphRelatedElementsSelector,
@@ -711,7 +712,7 @@ export class FormatPlugin extends Plugin {
     }
 
     cleanElement(element, { preserveSelection }) {
-        if (!allWhitespaceRegex.test(element.textContent)) {
+        if (isVisible(element)) {
             // The element has some meaningful text. Remove the ZWS in it.
             delete element.dataset.oeZwsEmptyInline;
             this.cleanZWS(element, { preserveSelection });
