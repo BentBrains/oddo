@@ -1,7 +1,7 @@
-import { useChildSubEnv, useLayoutEffect } from "@web/owl2/utils";
+import { onWillRender, useChildSubEnv } from "@web/owl2/utils";
 import { HighlightText } from "../highlight_text/highlight_text";
 
-import { Component, computed, proxy, signal } from "@odoo/owl";
+import { Component, computed, onMounted, onPatched, proxy, signal } from "@odoo/owl";
 import { normalize } from "@web/core/l10n/utils";
 
 export class SettingsBlock extends Component {
@@ -25,25 +25,26 @@ export class SettingsBlock extends Component {
         useChildSubEnv({
             showAllContainer: this.showAllContainer,
         });
-        useLayoutEffect(
-            () => {
-                const containerEl = this.settingsContainerRef();
-                if (!containerEl) {
-                    return;
-                }
-                const force =
-                    this.state.search.value &&
-                    !this.showAllContainer() &&
-                    !containerEl.querySelector(".o_setting_box.o_searchable_setting");
-                this.toggleContainer(force);
-            },
-            () => [this.state.search.value, this.settingsContainerRef()]
-        );
+        onWillRender(() => this.state.search.value);
+        onMounted(() => this.updateContainerVisibility());
+        onPatched(() => this.updateContainerVisibility());
     }
 
     showAllContainer = computed(() =>
         normalize([this.props.title, this.props.tip].join()).includes(this.state.search.value)
     );
+
+    updateContainerVisibility() {
+        const containerEl = this.settingsContainerRef();
+        if (!containerEl) {
+            return;
+        }
+        const force =
+            this.state.search.value &&
+            !this.showAllContainer() &&
+            !containerEl.querySelector(".o_setting_box.o_searchable_setting");
+        this.toggleContainer(force);
+    }
 
     toggleContainer(force) {
         const titleEl = this.settingsContainerTitleRef();
