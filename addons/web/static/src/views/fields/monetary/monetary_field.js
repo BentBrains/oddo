@@ -1,4 +1,3 @@
-import { useLayoutEffect } from "@web/owl2/utils";
 import { registry } from "@web/core/registry";
 import { _t } from "@web/core/l10n/translation";
 import { formatMonetary } from "../formatters";
@@ -8,7 +7,7 @@ import { useNumpadDecimal } from "../numpad_decimal_hook";
 import { standardFieldProps } from "../standard_field_props";
 import { nbsp } from "@web/core/utils/strings";
 
-import { Component, props, proxy, t } from "@odoo/owl";
+import { Component, props, t } from "@odoo/owl";
 import { getCurrency } from "@web/core/currency";
 
 export const monetaryFieldProps = {
@@ -26,14 +25,8 @@ export class MonetaryField extends Component {
 
     setup() {
         this.inputRef = useInputField(this.inputOptions);
-        this.state = proxy({ value: undefined });
         this.nbsp = nbsp;
         useNumpadDecimal();
-        useLayoutEffect(() => {
-            if (this.inputRef?.el) {
-                this.state.value = this.inputRef.el.value;
-            }
-        });
     }
 
     get inputOptions() {
@@ -90,10 +83,6 @@ export class MonetaryField extends Component {
             noSymbol: !this.props.readonly || this.props.hideSymbol,
             trailingZeros: this.props.trailingZeros,
         });
-    }
-
-    onInput(ev) {
-        this.state.value = ev.target.value;
     }
 }
 
