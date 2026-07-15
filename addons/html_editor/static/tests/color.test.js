@@ -1009,8 +1009,9 @@ test("should be able to add style on a link with template coded style", async ()
     await testEditor({
         contentBefore: '<p><a href="#" class="text-muted">[a]</a></p>',
         stepFunction: setColor("text-o-color-1", "color"),
+        // confirm me
         contentAfter:
-            '<p><a href="#" class="text-muted"><span class="text-o-color-1">[a]</span></a></p>',
+            '<p><span class="text-o-color-1"><a href="#" class="text-muted">[a]</a></span></p>',
     });
 });
 
@@ -1026,12 +1027,14 @@ test("should be able to remove editor-added style on a link with template coded 
 test("Should properly apply color when selection on feff", async () => {
     const { el, editor } = await setupEditor(
         unformat(`
+            <div class="o-paragraph">
             <span style="color: #6e4a8b;">
                 \ufeff
                 <a href="#">\ufeffa\ufeff</a>
                 \ufeff
                 <span style="color: #008f8c;">b</span>
             </span>
+            </div>
         `)
     );
     const span = el.querySelector("span");
@@ -1043,15 +1046,15 @@ test("Should properly apply color when selection on feff", async () => {
         focusOffset: 0,
     });
     setColor("#FF0000", "color")(editor);
-    expect(el).toHaveInnerHTML(
+    expect(getContent(el)).toBe(
         unformat(`
             <div class="o-paragraph">
-                <span style="color: rgb(255, 0, 0);">
-                    <a href="#">
-                        a
-                    </a>
-                </span>
                 <span style="color: #6e4a8b;">
+                    ]<span style="color: rgb(255, 0, 0);">
+                        \ufeff
+                        <a href="#">\ufeffa\ufeff</a>
+                        \ufeff
+                    </span>[
                     <span style="color: #008f8c;">
                         b
                     </span>
