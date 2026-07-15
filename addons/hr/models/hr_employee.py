@@ -1076,6 +1076,9 @@ class HrEmployee(models.Model):
                     working_now += res_employee_ids.ids
         return working_now
 
+    def _is_working_now(self):
+        return self.is_in_contract and self.id in self._get_employee_working_now()
+
     @api.depends('user_id.im_status')
     def _compute_presence_state(self):
         """
