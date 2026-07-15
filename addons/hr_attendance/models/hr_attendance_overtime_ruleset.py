@@ -38,7 +38,7 @@ class HrAttendanceOvertimeRuleset(models.Model):
 
     def _attendances_to_regenerate_for(self):
         self.ensure_one()
-        elligible_version = self.env['hr.version'].search([('ruleset_id', '=', self.id)])
+        elligible_version = self.env['hr.version'].sudo().search([('ruleset_id', '=', self.id)])
         if not elligible_version:
             return self.env['hr.attendance']
         elligible_attendances = self.env['hr.attendance'].search([
