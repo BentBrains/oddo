@@ -54,6 +54,9 @@
                         <setting id="show_margins" help="Show margins on orders" title="The margin is computed as the sum of product sales prices minus the cost set in their detail form.">
                             <field name="module_sale_margin"/>
                         </setting>
+                        <setting id="preview_update_price" help="Update the price in quotation preview." title="The price will be updated depending on pricelists and discounts when there is a change in quotation preview.">
+                            <field name="sale_update"/>
+                        </setting>
                     </block>
                     <block title="Quotations &amp; Orders" name="quotation_order_setting_container">
                         <setting id="online_signature" company_dependent="1"
