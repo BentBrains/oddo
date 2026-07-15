@@ -5,7 +5,6 @@ registerMessageAction("pin", {
     condition: ({ message, owner, store }) =>
         !owner.env.inMessagingMenu &&
         !message.pinned_at &&
-        store.self_user &&
         message.thread &&
         (!message.channel_id || message.channel_id.canSelfInteractWithChannel),
     icon: "fa fa-thumb-tack",
