@@ -26,6 +26,8 @@ class TestBatchPicking(TransactionCase):
         The picking_internal is the same as Picking1 move-wise, only using a different picking_type so it doesn't get auto-batched with the other pickings.
         """
         super().setUpClass()
+        # Enable batch picking setting.
+        cls.env.user.write({'group_ids': [Command.link(cls.env.ref('stock.group_stock_picking_batch').id)]})
         cls.stock_location = cls.env.ref('stock.stock_location_stock')
         cls.customer_location = cls.env.ref('stock.stock_location_customers')
         cls.picking_type_out = cls.env['ir.model.data']._xmlid_to_res_id('stock.picking_type_out')
