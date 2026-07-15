@@ -3,10 +3,18 @@ import { onWillStart } from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
 import { useDebounced } from "@web/core/utils/timing";
 import { _t } from "@web/core/l10n/translation";
+import { useSubEnv } from "@odoo/owl";
+import { ProductCatalogSearchPanel } from "./product_catalog_search_panel";
 
 export class ProductCatalogKanbanController extends KanbanController {
     setup() {
         super.setup();
+        useSubEnv({
+            config: {
+                ...this.env.config,
+                SearchPanel: ProductCatalogSearchPanel,
+            },
+        });
         this.orm = useService("orm");
         this.orderId = this.props.context.order_id;
         this.orderResModel = this.props.context.product_catalog_order_model;

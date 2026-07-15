@@ -908,6 +908,7 @@ export function useOpenX2ManyRecord({
     const viewMode = activeField.viewMode;
 
     async function openRecord({ record, readonly, context, title, controls, onClose }) {
+        // qua per cambiare il titolo ma significa cambiare le util del framework :)
         if (!title) {
             title = record
                 ? _t("Open: %s", activeField.string)

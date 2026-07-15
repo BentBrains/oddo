@@ -450,7 +450,7 @@
                         <field name="transaction_count" widget="statinfo" string="Payments"/>
                     </button>
                 </div>
-                <div 
+                <div
                     class="badge rounded-pill text-bg-secondary float-end fs-6 border-0"
                     invisible="not locked"
                 >
@@ -579,6 +579,7 @@
                                                 widget="many2one_barcode"
                                             />
                                         </div>
+                                        <field name="name"/>
                                         <label for="product_uom_qty"/>
                                         <div class="o_row" name="ordered_qty">
                                             <field name="product_uom_qty"/>
@@ -624,19 +625,20 @@
                                            options="{'product_field': 'product_id', 'business_domain': 'sale_order'}"/>
                                     </group>
                                 </group>
-                                <label for="name" string="Description" invisible="display_type"/>
                                 <label for="name" string="Section Name (eg. Products, Services)" invisible="display_type != 'line_section'"/>
                                 <label for="name" string="Subsection Name" invisible="display_type != 'line_subsection'"/>
                                 <label for="name" string="Note" invisible="display_type != 'line_note'"/>
-                                <field name="name"/>
+                                <field name="name" invisible="not display_type"/>
                                 <group>
                                     <field
                                         name="collapse_composition"
+                                        string="Hide Composition"
                                         invisible="display_type not in ['line_section', 'line_subsection']"
                                         readonly="1"
                                     />
                                     <field
                                         name="collapse_prices"
+                                        string="Hide Prices"
                                         invisible="display_type not in ['line_section', 'line_subsection']"
                                         readonly="1"
                                     />
@@ -842,31 +844,12 @@
                             <kanban class="o_kanban_mobile">
                                 <field name="display_type"/>
                                 <field name="currency_id"/>
-                                <control>
-                                    <create string="Add Line" name="add_product_control"/>
-                                    <create
-                                        string="Add Section"
-                                        name="add_section_control"
-                                        context="{'default_display_type': 'line_section'}"
-                                    />
-                                    <create
-                                        string="Add Note"
-                                        name="add_note_control"
-                                        context="{'default_display_type': 'line_note'}"
-                                    />
-                                    <button
-                                        string="Catalog"
-                                        name="action_add_from_catalog"
-                                        type="object"
-                                        class="btn-secondary"
-                                        context="{'order_id': parent.id}"/>
-                                </control>
                                 <templates>
                                     <t t-name="card" class="row g-0 ps-0 pe-0">
                                         <t t-if="!record.display_type.raw_value">
                                             <aside class="col-2 p-1">
                                                 <span t-att-title="record.product_id.value">
-                                                    <field name="product_id" widget="image" options="{'preview_image': 'image_128', 'img_class': 'object-fit-contain w-100'}"/>
+                                                    <field name="product_id" widget="image" options="{'preview_image': 'image_128', 'img_class': 'object-fit-contain w-90'}"/>
                                                 </span>
                                             </aside>
                                             <main class="col">
@@ -885,10 +868,6 @@
                                                 <div class="text-muted">
                                                     Quantity:
                                                     <field name="product_uom_qty"/> <field name="product_uom_id"/>
-                                                </div>
-                                                <div class="text-muted">
-                                                    Unit Price:
-                                                    <field name="price_unit"/>
                                                 </div>
                                                 <t t-if="record.discount?.raw_value">
                                                     <div class="text-muted">
@@ -911,25 +890,24 @@
                                 </templates>
                             </kanban>
                         </field>
-                        <div class="float-end d-flex d-print-none gap-1 mb-2"
+                        <button
+                            string="Add"
+                            name="action_add_from_catalog"
+                            type="object"
+                            class="btn btn-primary w-100 d-sm-none"
+                            context="{'order_id': id, 'child_field': 'order_line'}"/>
+                        <div class="d-flex flex-fill d-print-none gap-1 my-2 d-sm-none"
                              name="so_button_below_order_lines">
-                            <button
-                                string="Discount"
-                                name="action_open_discount_wizard"
-                                type="object"
-                                class="btn btn-secondary"
-                                groups="sale.group_discount_per_so_line"
+                            <field name="id"
+                                widget="combo_menu"
+                                nolabel="1"
+                                class="mb-0 flex-grow-1"/>
+                            <field name="id"
+                                widget="discount_menu"
+                                nolabel="1"
                                 invisible="locked or state == 'cancel'"
-                            />
-                            <button
-                                string="Discounts"
-                                name="action_open_discount_wizard"
-                                type="object"
-                                class="btn btn-secondary"
                                 groups="sale.group_discount_per_so_line"
-                                disabled="1"
-                                invisible="not (locked or state == 'cancel')"
-                            />
+                                class="mb-0 flex-grow-1"/>
                         </div>
                         <group name="note_group" col="6" class="mt-2 mt-md-0">
                             <group colspan="4" class="order-1 order-lg-0">

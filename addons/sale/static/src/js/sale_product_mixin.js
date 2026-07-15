@@ -104,6 +104,7 @@ export const saleProductMixin = () => ({
         if (data && data.product_id) {
             if (this.props.record.data.product_id != data.product_id.id) {
                 if (data.is_combo) {
+                    debugger;
                     await this.props.record.update({
                         product_id: { id: data.product_id, display_name: data.product_name },
                     });
@@ -257,6 +258,7 @@ export const saleProductMixin = () => ({
             comboLineValues.virtual_id = uuid();
         }
         await comboLineRecord.update(comboLineValues);
+        debugger;
         // Ensure that the order lines are sorted according to their sequence.
         await saleOrder.order_line._sort();
 

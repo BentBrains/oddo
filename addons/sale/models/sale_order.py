@@ -1449,8 +1449,33 @@ class SaleOrder(models.Model):
             "name": self.env._("Discount"),
             "type": "ir.actions.act_window",
             "res_model": "sale.order.discount",
+            "views": [(False, "form")],
             "view_mode": "form",
             "target": "new",
+        }
+
+    @api.readonly
+    def action_open_combos_catalog(self):
+        self.ensure_one()
+
+        kanban_view_id = self.env.ref("product.product_view_kanban_catalog").id
+        search_view_id = self.env.ref("product.product_view_search_catalog").id
+
+        additional_context = self._get_action_add_from_catalog_extra_context()
+
+        return {
+            "type": "ir.actions.act_window",
+            "name": self.env._("Combos"),
+            "res_model": "product.product",
+            "views": [(kanban_view_id, "kanban"), (False, "form")],
+            "search_view_id": [search_view_id, "search"],
+            "domain": [("type", "=", "combo")],
+            "context": {
+                **self.env.context,
+                "child_field": "order_line",
+                **additional_context,
+                "order_id": self.id,
+            },
         }
 
     def action_draft(self):
