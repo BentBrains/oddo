@@ -652,6 +652,13 @@ class HrLeave(models.Model):
                     work_time_per_day_list = work_time_per_day_mapped[leave.date_from, leave.date_to, leave.work_entry_type_id.include_public_holidays_in_duration, calendar][leave.employee_id.id]
                     days = len(work_time_per_day_list)
                     hours = sum(map(lambda t: t[1], work_time_per_day_list))
+                elif (
+                    leave.work_entry_type_request_unit == 'half_day'
+                    and leave.request_date_from != leave.request_date_to
+                    and calendar.attendance_ids
+                    and all(calendar.attendance_ids.mapped('duration_based'))
+                ):
+                    days, hours = leave._get_duration_based_half_day_duration(calendar)
                 else:
                     work_days_data = work_days_data_mapped[leave.date_from, leave.date_to, leave.work_entry_type_id.include_public_holidays_in_duration, calendar][leave.employee_id.id]
                     hours, days = work_days_data['hours'], work_days_data['days']
@@ -666,6 +673,28 @@ class HrLeave(models.Model):
                 days = ceil(days)
             result[leave.id] = (days, hours)
         return result
+
+    def _get_duration_based_half_day_duration(self, calendar):
+        """Compute the (days, hours) duration of a multi-day half-day request on a fully
+        duration-based calendar.
+        """
+        self.ensure_one()
+        total_days = 0.0
+        total_hours = 0.0
+        current = self.request_date_from
+        while current <= self.request_date_to:
+            day_hours = calendar._get_duration_based_work_hours_on_date(current)
+            if day_hours:
+                is_half = (
+                    current == self.request_date_from and self.request_date_from_period == 'pm'
+                ) or (
+                    current == self.request_date_to and self.request_date_to_period == 'am'
+                )
+                factor = 0.5 if is_half else 1.0
+                total_days += factor
+                total_hours += day_hours * factor
+            current += timedelta(days=1)
+        return total_days, total_hours
 
     @api.depends('date_from', 'date_to', 'resource_calendar_id')
     def _compute_duration(self):
