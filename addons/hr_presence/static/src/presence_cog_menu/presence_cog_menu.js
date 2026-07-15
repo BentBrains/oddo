@@ -26,11 +26,22 @@ export class PresenceCogMenu extends Component {
 
     onItemSelected(item) {
         const options = {};
-        // Get active_id from record prop or resId prop (both available in form view)
-        const activeId = this.props.record?.id || this.props.resId;
-        if (activeId) {
-            options.additionalContext = { active_id: activeId };
+        let activeIds = [];
+
+        if (this.env.model.root.selection && this.env.model.root.selection.length) {
+            activeIds = this.env.model.root.selection.map(r => r.resId);
+        } else if (this.env.model.root.resId) {
+            activeIds = [this.env.model.root.resId];
         }
+
+        if (activeIds.length > 0) {
+            options.additionalContext = { 
+                active_id: activeIds[0],
+                active_ids: activeIds,
+                active_model: "hr.employee",
+            };
+        }
+
         this.actionService.doAction(item.id, options);
     }
 
