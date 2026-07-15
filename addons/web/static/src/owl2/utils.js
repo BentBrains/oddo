@@ -14,7 +14,6 @@ export const onWillRender = owl.onWillRender;
 export const onRendered = owl.onRendered;
 export const useRef = owl.useRef;
 export const useComponent = owl.useComponent;
-export const useExternalListener = owl.useExternalListener;
 export const useLayoutEffect = owl.useLayoutEffect;
 export const useEnv = owl.useEnv;
 export const useChildEnv = owl.useChildEnv;

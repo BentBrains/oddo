@@ -1,8 +1,8 @@
-import { useLayoutEffect } from "@web/owl2/utils";
-import { onWillUnmount, proxy, useExternalListener } from "@odoo/owl";
-import { useThrottleForAnimation } from "@web/core/utils/timing";
-import { pick } from "@web/core/utils/objects";
+import { onWillUnmount, proxy, useListener } from "@odoo/owl";
 import { makeDraggableHook } from "@web/core/utils/draggable_hook_builder";
+import { pick } from "@web/core/utils/objects";
+import { useThrottleForAnimation } from "@web/core/utils/timing";
+import { useLayoutEffect } from "@web/owl2/utils";
 
 const hookParams = {
     name: "useHierarchyNodeDraggable",
@@ -92,7 +92,7 @@ const hookParams = {
 
 export function useHierarchyNodeDraggable(params) {
     const setupHooks = {
-        addListener: useExternalListener,
+        addListener: useListener,
         setup: useLayoutEffect,
         teardown: onWillUnmount,
         throttle: useThrottleForAnimation,

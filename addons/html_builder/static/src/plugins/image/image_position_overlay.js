@@ -1,4 +1,3 @@
-import { useExternalListener, useRef } from "@web/owl2/utils";
 import { scrollTo } from "@html_builder/utils/scrolling";
 import {
     Component,
@@ -10,6 +9,7 @@ import {
     t,
     useListener,
 } from "@odoo/owl";
+import { useRef } from "@web/owl2/utils";
 
 export class ImagePositionOverlay extends Component {
     static template = "html_builder.ImagePositionOverlay";
@@ -44,12 +44,12 @@ export class ImagePositionOverlay extends Component {
 
         // Discard when clicking anywhere on the page
         const editableDocument = this.props.editable.ownerDocument;
-        useExternalListener(editableDocument, "pointerdown", this.discard.bind(this));
+        useListener(editableDocument, "pointerdown", this.discard.bind(this));
         useListener(document, "pointerdown", this.discard.bind(this));
 
         useListener(window, "resize", this._dimensionOverlay.bind(this));
-        useExternalListener(this.iframeEl.contentWindow, "resize", this._dimensionOverlay);
-        useExternalListener(this.iframeEl.contentWindow, "scroll", this._dimensionOverlay);
+        useListener(this.iframeEl.contentWindow, "resize", this._dimensionOverlay.bind(this));
+        useListener(this.iframeEl.contentWindow, "scroll", this._dimensionOverlay.bind(this));
 
         onWillStart(async () => {
             const position = this.props

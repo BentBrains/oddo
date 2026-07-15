@@ -1,11 +1,11 @@
-import { useExternalListener, useLayoutEffect } from "@web/owl2/utils";
 import {
     getEditableDescendants,
     getEmbeddedProps,
     useEditableDescendants,
 } from "@html_editor/others/embedded_component_utils";
+import { Component, proxy, useListener } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
-import { Component, proxy } from "@odoo/owl";
+import { useLayoutEffect } from "@web/owl2/utils";
 
 const sessionStorage = browser.sessionStorage;
 export class EmbeddedToggleBlockComponent extends Component {
@@ -22,7 +22,7 @@ export class EmbeddedToggleBlockComponent extends Component {
         });
         this.neutralRestoreSelection = () => {};
         this.restoreSelection = this.neutralRestoreSelection;
-        useExternalListener(this.props.host, "forceToggle", this.onToggle);
+        useListener(this.props.host, "forceToggle", this.onToggle.bind(this));
         useLayoutEffect(
             () => {
                 this.restoreSelection();
