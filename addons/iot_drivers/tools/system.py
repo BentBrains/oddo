@@ -112,11 +112,101 @@ def get_version(detailed_version=False):
     return version
 
 
+<<<<<<< 0556211c9873b28caeea4c092d21c1b199e9d76b
 def update_conf(values, section='iot.box'):
+||||||| a0320b13a5a08448d1bfa02f891887553dbdd112
+def get_img_name():
+    major, minor = get_version()[1:].split('.')
+    return f'iotboxv{major}_{minor}.zip'
+
+
+def check_image():
+    """Check if the current image of IoT Box is up to date
+
+    :return: dict containing major and minor versions of the latest image available
+    :rtype: dict
+    """
+    try:
+        response = requests.get('https://nightly.odoo.com/master/iotbox/SHA1SUMS.txt', timeout=5)
+        response.raise_for_status()
+        data = response.text
+    except requests.exceptions.HTTPError:
+        _logger.exception('Could not reach the server to get the latest image version')
+        return False
+
+    current, latest = '', ''
+    hashes = {}
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        value, name = line.split('  ')
+        hashes[value] = name
+        if name == 'iotbox-latest.zip':
+            latest = value
+        elif name == get_img_name():
+            current = value
+    if current == latest:
+        return False
+
+    version = (
+        hashes.get(latest, 'Error')
+        .removeprefix('iotboxv')
+        .removesuffix('.zip')
+        .split('_')
+    )
+    return {'major': version[0], 'minor': version[1]}
+
+
+def update_conf(values, section='iot.box'):
+=======
+def get_img_name():
+    major, minor = get_version()[1:].split('.')
+    return f'iotboxv{major}_{minor}.zip'
+
+
+def check_image():
+    """Check if the current image of IoT Box is up to date
+
+    :return: dict containing major and minor versions of the latest image available
+    :rtype: dict
+    """
+    try:
+        response = requests.get('https://nightly.odoo.com/master/iotbox/SHA1SUMS.txt', timeout=5)
+        response.raise_for_status()
+        data = response.text
+    except requests.exceptions.HTTPError:
+        _logger.exception('Could not reach the server to get the latest image version')
+        return False
+
+    current, latest = '', ''
+    hashes = {}
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        value, name = line.split('  ')
+        hashes[value] = name
+        if name == 'iotbox-latest.zip':
+            latest = value
+        elif name == get_img_name():
+            current = value
+    if current == latest:
+        return False
+
+    version = (
+        hashes.get(latest, 'Error')
+        .removeprefix('iotboxv')
+        .removesuffix('.zip')
+        .split('_')
+    )
+    return {'major': version[0], 'minor': version[1]}
+
+
+def update_conf(values: dict, section: str = "iot.box"):
+>>>>>>> 20ada98ae8faed41218c0f510a61f3be97c89b43
     """Update odoo.conf with the given key and value.
 
-    :param dict values: key-value pairs to update the config with.
-    :param str section: The section to update the key-value pairs in (Default: iot.box).
+    :param values: key-value pairs to update the config with.
+    :param section: The section to update the key-value pairs in (Default: `iot.box`).
     """
     _logger.debug("Updating odoo.conf with values: %s", values)
     conf = get_conf()
@@ -132,12 +222,12 @@ def update_conf(values, section='iot.box'):
         conf.write(f)
 
 
-def get_conf(key=None, section='iot.box'):
+def get_conf(key: str | None = None, section: str = "iot.box"):
     """Get the value of the given key from odoo.conf, or the full config if no key is provided.
 
     :param key: The key to get the value of.
-    :param section: The section to get the key from (Default: iot.box).
-    :return: The value of the key provided or None if it doesn't exist, or full conf object if no key is provided.
+    :param section: The section to get the key from (Default: `iot.box`).
+    :return: The value of the key provided or `None` if it doesn't exist, or full conf object if no key is provided.
     """
     conf = configparser.RawConfigParser()
     conf.read(path_file("odoo.conf"))
