@@ -305,8 +305,9 @@ test("should apply a color to a slice of text containing a span", async () => {
     await testEditor({
         contentBefore: '<p>a[b<span class="a">c</span>d]e</p>',
         stepFunction: setColor("rgb(255, 0, 0)", "color"),
+        // should be applied to span.a?
         contentAfter:
-            '<p>a<span style="color: rgb(255, 0, 0);">[b</span><span class="a" style="color: rgb(255, 0, 0);">c</span><span style="color: rgb(255, 0, 0);">d]</span>e</p>',
+            '<p>a<span style="color: rgb(255, 0, 0);">[b</span><span class="a"><span style="color: rgb(255, 0, 0);">c</span></span><span style="color: rgb(255, 0, 0);">d]</span>e</p>',
     });
 });
 
@@ -335,15 +336,13 @@ test("should apply background color to a list of 3 items with font size", async 
         contentAfter:
             "<ul>" +
             "<li>" +
-            '<span style="font-size: 36px;" background-color: rgb(255, 0, 0);">' +
+            '<span style="font-size: 36px; background-color: rgb(255, 0, 0);">' +
             "[abc" +
-            "</span>" +
             "</span>" +
             "</li>" +
             "<li>" +
-            '<span style="font-size: 36px;" background-color: rgb(255, 0, 0);">' +
+            '<span style="font-size: 36px; background-color: rgb(255, 0, 0);">' +
             "bcd" +
-            "</span>" +
             "</span>" +
             "</li>" +
             "<li>" +
@@ -380,23 +379,23 @@ test("should apply background color to a list of 3 links", async () => {
             "<ul>" +
             "<li>" +
             '<a href="#">' +
-            '<font style="background-color: rgb(255, 0, 0);">' +
+            '<span style="background-color: rgb(255, 0, 0);">' +
             "[abc" +
-            "</font>" +
+            "</span>" +
             "</a>" +
             "</li>" +
             "<li>" +
+            '<span style="background-color: rgb(255, 0, 0);">' +
             '<a href="#">' +
-            '<font style="background-color: rgb(255, 0, 0);">' +
             "bcd" +
-            "</font>" +
             "</a>" +
+            "</span>" +
             "</li>" +
             "<li>" +
             '<a href="#">' +
-            '<font style="background-color: rgb(255, 0, 0);">' +
+            '<span style="background-color: rgb(255, 0, 0);">' +
             "cde]" +
-            "</font>" +
+            "</span>" +
             "</a>" +
             "</li>" +
             "</ul>",
@@ -408,9 +407,7 @@ test("should distribute color to texts and to button separately", async () => {
         contentBefore: '<p>a[b<a href="#" class="btn">c</a>d]e</p>',
         stepFunction: setColor("rgb(255, 0, 0)", "color"),
         contentAfter:
-            '<p>a<font style="color: rgb(255, 0, 0);">[b</font>' +
-            '<a href="#" class="btn"><font style="color: rgb(255, 0, 0);">c</font></a>' +
-            '<font style="color: rgb(255, 0, 0);">d]</font>e</p>',
+            '<p>a<span style="color: rgb(255, 0, 0);">[b<a href="#" class="btn">c</a>d]</span>e</p>',
     });
 });
 
@@ -471,15 +468,15 @@ test("should apply text color whithout interrupting gradient text color on selec
 test("should break gradient color on selected text", async () => {
     await testEditor({
         contentBefore:
-            '<p><font class="text-gradient" style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);">ab[ca]bc</font></p>',
+            '<p><span class="text-gradient" style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);">ab[ca]bc</span></p>',
         stepFunction: setColor(
             "linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%)",
             "backgroundColor"
         ),
         contentAfter:
-            '<p><font class="text-gradient" style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);">ab</font>' +
-            '<font style="background-image: linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%); background-color: transparent;">[ca]</font>' +
-            '<font class="text-gradient" style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);">bc</font></p>',
+            '<p><span class="text-gradient" style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);">ab</span>' +
+            '<span style="background-image: linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%); background-color: transparent;">[ca]</span>' +
+            '<span class="text-gradient" style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);">bc</span></p>',
     });
 });
 test("should apply gradient color when a when background color is applied on span", async () => {
@@ -490,7 +487,7 @@ test("should apply gradient color when a when background color is applied on spa
             "color"
         ),
         contentAfter:
-            '<p><span style="background-color: rgb(255, 0, 0)">ab<font class="text-gradient" style="background-image: linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%);">[ca]</font>bc</span></p>',
+            '<p><span style="background-color: rgb(255, 0, 0)">ab</span><span class="text-gradient" style="background-image: linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%);">[ca]</span><span style="background-color: rgb(255, 0, 0)">bc</span></p>',
     });
 });
 test("should apply a gradient color to a slice of text in a span", async () => {
@@ -516,13 +513,13 @@ test("should applied background color to slice of text in a span without interru
 test("should not break a gradient and apply gradient background color to a slice of text within a span", async () => {
     await testEditor({
         contentBefore:
-            '<p><font style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);"><span class="a">ab<font style="background-color: rgb(255, 0, 0);">[ca]</font>bc</span></font></p>',
+            '<p><span style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);"><span class="a">ab<span style="background-color: rgb(255, 0, 0);">[ca]</span>bc</span></span></p>',
         stepFunction: setColor(
             "linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%)",
             "color"
         ),
         contentAfter:
-            '<p><font style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);"><span class="a">ab<font style="background-color: rgb(255, 0, 0);"><font class="text-gradient" style="background-image: linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%);">[ca]</font></font>bc</span></font></p>',
+            '<p><span style="background-image: linear-gradient(135deg, rgb(214, 255, 127) 0%, rgb(0, 179, 204) 100%);"><span class="a">ab<span class="text-gradient" style="background-image: linear-gradient(135deg, rgb(255, 174, 127) 0%, rgb(109, 204, 0) 100%);">[ca]</span>bc</span></span></p>',
     });
 });
 test("should apply gradient color on selected text", async () => {

@@ -214,10 +214,13 @@ export class ListPlugin extends Plugin {
             }
         },
         formattable_node_providers: (node, formatName, { formatProps } = {}) => {
-            // A text gradient must wrap the item's text; set on the <li> itself
-            // it would not render over the block and its marker. Let it fall
-            // through to a span inside the item instead.
-            if (formatName === "color" && isColorGradient(formatProps?.color)) {
+            // Only a (non-gradient) foreground color targets the <li> itself, so
+            // its marker/bullet is colored too. Background color and text
+            // gradients must instead wrap the item's text in a span: a
+            // background color set on the <li> would fill the whole item block
+            // (marker + full width) rather than just the text, and a text
+            // gradient would not render over the block and its marker.
+            if (formatName !== "color" || isColorGradient(formatProps?.color)) {
                 return;
             }
             const li = closestElement(node, isListItem);
