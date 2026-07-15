@@ -1,6 +1,6 @@
 import { useExternalListener, useRef } from "@web/owl2/utils";
 import { getSnippetName, useOptionsSubEnv } from "@html_builder/utils/utils";
-import { asyncComputed, onWillStart, props, t, useListener } from "@odoo/owl";
+import { asyncComputed, onWillStart, props, signal, t, useListener } from "@odoo/owl";
 import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 import { useOperation } from "../core/operation_plugin";
@@ -28,15 +28,17 @@ export class OptionsContainer extends BaseOptionComponent {
         headerMiddleButtons: t.array().optional([]),
     });
 
+    rootRef = signal(null);
+    contentRef = signal(null);
+
     setup() {
         useOptionsSubEnv(() => [this.props.editingElement]);
         super.setup();
         this.containerId = uniqueId("option-container-");
         this.notification = useService("notification");
         this.getItemValue = useGetItemValue();
-        useVisibilityObserver("content", useApplyVisibility("root"));
+        useVisibilityObserver(this.contentRef, useApplyVisibility(this.rootRef));
 
-        this.rootRef = useRef("root");
         this.titleRef = useRef("title");
         useListener(browser, "focusin", this.updateOverlayPreview.bind(this));
         useListener(browser, "pointermove", this.updateOverlayPreview.bind(this));
@@ -94,7 +96,7 @@ export class OptionsContainer extends BaseOptionComponent {
 
     /** @param {PointerEvent | FocusEvent} ev */
     updateOverlayPreview(ev) {
-        const shouldShow = this.rootRef.el?.contains(ev.target);
+        const shouldShow = this.rootRef()?.contains(ev.target);
         if (shouldShow === this.showingOverlayPreview) {
             return;
         }

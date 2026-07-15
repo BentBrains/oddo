@@ -1,11 +1,11 @@
-import { useComponent, useRef } from "@web/owl2/utils";
+import { useComponent } from "@web/owl2/utils";
 import { loadBundle } from "@web/core/assets";
+import { resolveRefEl } from "@web/core/utils/ref_utils";
 
 import { onMounted, onPatched, onWillStart, onWillUnmount } from "@odoo/owl";
 
-export function useFullCalendar(refName, params) {
+export function useFullCalendar(ref, params) {
     const component = useComponent();
-    const ref = useRef(refName);
     let instance = null;
 
     function boundParams() {
@@ -21,7 +21,7 @@ export function useFullCalendar(refName, params) {
 
     onMounted(() => {
         try {
-            instance = new FullCalendar.Calendar(ref.el, boundParams());
+            instance = new FullCalendar.Calendar(ref(), boundParams());
             instance.render();
         } catch (e) {
             throw new Error(`Cannot instantiate FullCalendar\n${e.message}`);
@@ -45,7 +45,7 @@ export function useFullCalendar(refName, params) {
             return instance;
         },
         get el() {
-            return ref.el;
+            return resolveRefEl(ref);
         },
     };
 }

@@ -1,17 +1,19 @@
 import { onMounted, onPatched, proxy, useListener } from "@odoo/owl";
 import { ConnectionLostError } from "@web/core/network/rpc";
 import { KeepLast } from "@web/core/utils/concurrency";
-import { useRef } from "@web/owl2/utils";
+import { resolveRefEl } from "@web/core/utils/ref_utils";
 
 /**
- * Assumes t-ref="root" in the root element of the component that uses this hook.
+ * Focuses the last input inside the given root element.
+ *
+ * @param {() => HTMLElement | null} rootRef an Owl 3 signal ref to the root
+ *  element containing the inputs.
  */
-export function useAutoFocusToLast() {
-    const root = useRef("root");
+export function useAutoFocusToLast(rootRef) {
     let target = null;
     function autofocus() {
         const prevTarget = target;
-        const allInputs = root.el.querySelectorAll("input");
+        const allInputs = rootRef().querySelectorAll("input");
         target = allInputs[allInputs.length - 1];
         if (target && target !== prevTarget) {
             target.focus();
@@ -116,16 +118,17 @@ export function useIsChildLarger(container) {
     });
 
     const computeSize = () => {
-        if (!container.el || !container.el.children.length) {
+        const containerEl = resolveRefEl(container);
+        if (!containerEl || !containerEl.children.length) {
             return;
         }
 
         let acc = 0;
         let nbrItems = 0;
         let isLarger = false;
-        const containerWidth = container.el.clientWidth - 10;
+        const containerWidth = containerEl.clientWidth - 10;
 
-        for (const child of container.el.children) {
+        for (const child of containerEl.children) {
             acc += child.clientWidth;
             if (acc < containerWidth) {
                 nbrItems++;

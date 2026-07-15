@@ -1,4 +1,4 @@
-import { Component } from "@odoo/owl";
+import { Component, signal } from "@odoo/owl";
 import {
     basicContainerBuilderComponentProps,
     useVisibilityObserver,
@@ -15,8 +15,10 @@ export class BuilderButtonGroup extends Component {
     };
     static components = { BuilderComponent };
 
+    rootRef = signal(null);
+
     setup() {
-        useVisibilityObserver("root", useApplyVisibility("root"));
+        useVisibilityObserver(this.rootRef, useApplyVisibility(this.rootRef));
 
         useSelectableComponent(this.props.id);
     }

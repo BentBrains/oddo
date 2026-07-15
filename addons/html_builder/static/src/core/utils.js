@@ -2,9 +2,9 @@ import {
     useComponent,
     useEnv,
     useLayoutEffect,
-    useRef,
     useSubEnv,
 } from "@web/owl2/utils";
+import { resolveRefEl } from "@web/core/utils/ref_utils";
 import { isElement, isTextNode } from "@html_editor/utils/dom_info";
 import {
     onMounted,
@@ -1049,18 +1049,16 @@ export function useInputBuilderComponent({
     };
 }
 
-export function useApplyVisibility(refName) {
-    const ref = useRef(refName);
+export function useApplyVisibility(ref) {
     return (hasContent) => {
-        ref.el?.classList.toggle("d-none", !hasContent);
+        resolveRefEl(ref)?.classList.toggle("d-none", !hasContent);
     };
 }
 
-export function useVisibilityObserver(contentName, callback) {
-    const contentRef = useRef(contentName);
-
+export function useVisibilityObserver(contentRef, callback) {
     const applyVisibility = () => {
-        const hasContent = [...contentRef.el.childNodes].some(
+        const contentEl = resolveRefEl(contentRef);
+        const hasContent = [...contentEl.childNodes].some(
             (el) =>
                 (isTextNode(el) && el.textContent !== "") ||
                 (isElement(el) && !el.classList.contains("d-none"))
@@ -1085,7 +1083,7 @@ export function useVisibilityObserver(contentName, callback) {
                 observer.disconnect();
             };
         },
-        () => [contentRef.el]
+        () => [resolveRefEl(contentRef)]
     );
 }
 

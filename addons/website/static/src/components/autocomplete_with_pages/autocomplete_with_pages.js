@@ -1,4 +1,5 @@
 import { useLayoutEffect } from "@web/owl2/utils";
+import { resolveRefEl } from "@web/core/utils/ref_utils";
 import { props, t } from "@odoo/owl";
 import { AutoComplete, autoCompleteProps } from "@web/core/autocomplete/autocomplete";
 
@@ -37,7 +38,7 @@ export class AutoCompleteWithPages extends AutoComplete {
                     input.removeEventListener("focus", targetFocus);
                 };
             },
-            () => [this.targetDropdown, this.inputRef.el]
+            () => [this.targetDropdown, resolveRefEl(this.inputRef)]
         );
     }
 
@@ -51,8 +52,8 @@ export class AutoCompleteWithPages extends AutoComplete {
     }
 
     async _syncInputValue() {
-        if (this.inputRef.el) {
-            this.inputRef.el.value = this.targetDropdown.value;
+        if (this.inputRef()) {
+            this.inputRef().value = this.targetDropdown.value;
             this.onInput();
         }
     }

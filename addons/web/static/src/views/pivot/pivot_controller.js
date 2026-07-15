@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "@web/owl2/utils";
+import { useLayoutEffect } from "@web/owl2/utils";
 import { Layout } from "@web/search/layout";
 import { useModelWithSampleData } from "@web/model/model";
 import { standardViewProps } from "@web/views/standard_view_props";
@@ -9,7 +9,7 @@ import { CogMenu } from "@web/search/cog_menu/cog_menu";
 import { Widget } from "@web/views/widgets/widget";
 import { ActionHelper } from "@web/views/action_helper";
 
-import { Component } from "@odoo/owl";
+import { Component, signal } from "@odoo/owl";
 
 export class PivotController extends Component {
     static template = "web.PivotView";
@@ -22,6 +22,8 @@ export class PivotController extends Component {
         buttonTemplate: String,
     };
 
+    rootRef = signal(null);
+
     setup() {
         this.model = useModelWithSampleData(
             this.props.Model,
@@ -30,7 +32,7 @@ export class PivotController extends Component {
         );
 
         const { setScrollFromState } = useSetupAction({
-            rootRef: useRef("root"),
+            rootRef: this.rootRef,
             getLocalState: () => {
                 const { data, metaData } = this.model;
                 return { data, metaData };
