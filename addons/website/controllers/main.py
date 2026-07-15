@@ -349,6 +349,17 @@ class Website(Home):
             'url_root': request.httprequest.url_root,
         }, mimetype='text/plain')
 
+    @http.route('/llms.txt', type='http', auth='public', website=True, multilang=False, sitemap=False)
+    def llms_txt(self):
+        website = request.env.website
+        llms_txt = website.llms_txt
+        headers = [('Content-Type', 'text/plain; charset=utf-8')]
+
+        if not llms_txt or not llms_txt.strip():
+            return request.make_response("llms.txt is not configured.", headers=headers, status=404)
+
+        return request.make_response(llms_txt, headers=headers)
+
     @http.route('/sitemap.xml', type='http', auth="public", website=True, multilang=False, sitemap=False)
     def sitemap_xml_index(self, **kwargs):
         Attachment = request.env['ir.attachment'].sudo()
