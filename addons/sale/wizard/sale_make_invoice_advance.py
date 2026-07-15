@@ -4,7 +4,6 @@
 from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import UserError
 from odoo.fields import Command
-from odoo.tools import formatLang
 
 
 class SaleAdvancePaymentInv(models.TransientModel):
@@ -12,11 +11,7 @@ class SaleAdvancePaymentInv(models.TransientModel):
     _description = "Sales Advance Payment Invoice"
 
     advance_payment_method = fields.Selection(
-        selection=[
-            ("delivered", "Regular invoice"),
-            ("percentage", "Down payment (percentage)"),
-            ("fixed", "Down payment (fixed amount)"),
-        ],
+        selection=[("delivered", "Regular Invoice"), ("downpayment", "Down Payment")],
         string="Create Invoice",
         default="delivered",
         required=True,
@@ -39,12 +34,14 @@ class SaleAdvancePaymentInv(models.TransientModel):
     )
     deduct_down_payments = fields.Boolean(string="Deduct down payments", default=True)
 
-    # New Down Payment
     amount = fields.Float(
-        string="Down Payment", help="The percentage of amount to be invoiced in advance."
+        string="Down Payment", compute="_compute_amount", store=True, readonly=False
     )
     fixed_amount = fields.Monetary(
-        string="Down Payment Amount (Fixed)", help="The fixed amount to be invoiced in advance."
+        help="The fixed amount to be invoiced in advance.",
+        compute="_compute_fixed_amount",
+        readonly=False,
+        store=True,
     )
     currency_id = fields.Many2one(
         comodel_name="res.currency", compute="_compute_currency_id", store=True
@@ -53,9 +50,17 @@ class SaleAdvancePaymentInv(models.TransientModel):
         comodel_name="res.company", compute="_compute_company_id", store=True
     )
     amount_invoiced = fields.Monetary(
-        string="Already invoiced",
+        string="Already Invoiced",
         compute="_compute_invoice_amounts",
         help="Only confirmed down payments are considered.",
+    )
+
+    amount_paid = fields.Monetary(
+        string="Already Paid", compute="_compute_amount_paid", readonly=True
+    )
+
+    to_invoice_amount = fields.Monetary(
+        string="To Invoice", compute="_compute_to_invoice", readonly=True
     )
 
     # UI
@@ -122,20 +127,59 @@ class SaleAdvancePaymentInv(models.TransientModel):
         for wizard in self:
             wizard.amount_invoiced = sum(wizard.sale_order_ids._origin.mapped("amount_invoiced"))
 
+    @api.depends("amount", "sale_order_ids")
+    def _compute_fixed_amount(self):
+        for wizard in self:
+            total = sum(wizard.sale_order_ids._origin.mapped("amount_total"))
+            wizard.fixed_amount = total * wizard.amount / 100
+
+    @api.depends("fixed_amount", "sale_order_ids")
+    def _compute_amount(self):
+        for wizard in self:
+            total = sum(wizard.sale_order_ids._origin.mapped("amount_total"))
+            wizard.amount = wizard.fixed_amount / total * 100 if total else 0.0
+
+    @api.depends("sale_order_ids")
+    def _compute_amount_paid(self):
+        for wizard in self:
+            wizard.amount_paid = sum(wizard.sale_order_ids._origin.mapped("amount_paid"))
+
+    @api.depends("sale_order_ids")
+    def _compute_to_invoice(self):
+        for wizard in self:
+            amount = 0.0
+
+            for order in wizard.sale_order_ids:
+                invoiceable_lines = order._get_invoiceable_lines()
+
+                amount += sum(
+                    invoiceable_lines.filtered(lambda line: not line.display_type).mapped(
+                        "price_total"
+                    )
+                )
+
+            wizard.to_invoice_amount = amount
+
     # === ONCHANGE METHODS ===#
 
     @api.onchange("advance_payment_method")
     def _onchange_advance_payment_method(self):
-        if self.advance_payment_method == "percentage":
-            amount = self.default_get(["amount"]).get("amount")
-            return {"value": {"amount": amount}}
+        for wizard in self:
+            if wizard.advance_payment_method == "downpayment":
+                wizard.fixed_amount = max(wizard.amount_paid - wizard.amount_invoiced, 0.0)
+
+                total = sum(wizard.sale_order_ids._origin.mapped("amount_total"))
+
+                wizard.amount = (total and wizard.fixed_amount / total * 100) or 0.0
 
     # === CONSTRAINT METHODS ===#
 
     def _check_amount_is_positive(self):
         for wizard in self:
-            if (wizard.advance_payment_method == "percentage" and wizard.amount <= 0.00) or (
-                wizard.advance_payment_method == "fixed" and wizard.fixed_amount <= 0.00
+            if (
+                wizard.advance_payment_method == "downpayment"
+                and wizard.amount <= 0.00
+                and wizard.fixed_amount <= 0.00
             ):
                 raise UserError(
                     wizard.env._("The value of the down payment amount must be positive.")
@@ -184,18 +228,11 @@ class SaleAdvancePaymentInv(models.TransientModel):
         AccountTax._add_tax_details_in_base_lines(base_lines, order.company_id)
         AccountTax._round_base_lines_tax_details(base_lines, order.company_id)
 
-        if self.advance_payment_method == "percentage":
-            amount_type = "percent"
-            amount = self.amount
-        else:  # self.advance_payment_method == 'fixed':
-            amount_type = "fixed"
-            amount = self.fixed_amount
-
         down_payment_base_lines = AccountTax._prepare_down_payment_lines(
             base_lines=base_lines,
             company=self.company_id,
-            amount_type=amount_type,
-            amount=amount,
+            amount_type="percent",
+            amount=self.amount,
             computation_key=f"down_payment,{self.id}",
         )
 
@@ -262,9 +299,7 @@ class SaleAdvancePaymentInv(models.TransientModel):
         self.ensure_one()
         self = self.with_context(lang=order._get_lang())
 
-        if self.advance_payment_method == "percentage":
-            name = self.env._("Down payment of %s%%", formatLang(self.env, self.amount))
-        else:
+        if self.advance_payment_method == "downpayment":
             name = self.env._("Down Payment")
 
         return so_line._prepare_invoice_line(

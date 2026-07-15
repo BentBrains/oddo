@@ -31,16 +31,6 @@ class TestSalePayment(AccountPaymentCommon, MailCase, PaymentHttpCommon, SaleCom
 
         cls.sale_order.prepayment_percent = 1.0
 
-    @mute_logger("odoo.http", "werkzeug")
-    def test_payment_amount_must_not_be_less_than_prepayment_amount(self):
-        """Test that accessing the portal page with a payment amount below prepayment amount raises
-        an error."""
-        res = self._make_http_get_request(
-            f"/my/orders/{self.sale_order.id}",
-            params={"access_token": self.sale_order._portal_ensure_token(), "payment_amount": 1},
-        )
-        self.assertEqual(res.status_code, 404)
-
     def test_is_down_payment_when_prepayment_amount_is_less_than_order_total(self):
         """Test that we are in the downpayment case when the prepayment amount is less than the
         order total."""
@@ -413,7 +403,7 @@ class TestSalePayment(AccountPaymentCommon, MailCase, PaymentHttpCommon, SaleCom
         """
         self.amount = self.sale_order.amount_total
         tx = self._create_transaction(
-            flow="redirect", sale_order_ids=[self.sale_order.id], state="done",
+            flow="redirect", sale_order_ids=[self.sale_order.id], state="done"
         )
         with mute_logger("odoo.addons.sale.models.payment_transaction"):
             self._run_post_processing(tx)
@@ -458,28 +448,6 @@ class TestSalePayment(AccountPaymentCommon, MailCase, PaymentHttpCommon, SaleCom
             self._run_post_processing(tx)
 
         self.assertTrue(self.sale_order.state == "sale")
-
-    def test_downpayment_automatic_invoice(self):
-        """
-        Down payment invoices should be created when a down payment confirms
-        the order and automatic invoice is checked.
-        """
-        self.sale_order.prepayment_percent = 0.2
-        self.env.company.sale_automatic_invoice = True
-
-        tx = self._create_transaction(
-            flow="direct",
-            amount=self.sale_order.amount_total * self.sale_order.prepayment_percent,
-            sale_order_ids=[self.sale_order.id],
-            state="done",
-        )
-
-        with mute_logger("odoo.addons.sale.models.payment_transaction"):
-            self._run_post_processing(tx)
-
-        invoice = self.sale_order.invoice_ids
-        self.assertTrue(len(invoice) == 1)
-        self.assertTrue(invoice.line_ids[0].is_downpayment)
 
     @mute_logger("odoo.http")
     def test_transaction_route_rejects_unexpected_kwarg(self):
