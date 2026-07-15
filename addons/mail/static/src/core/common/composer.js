@@ -684,7 +684,7 @@ export class Composer extends Component {
             context: context,
         };
         const options = {
-            onClose: (args) => {
+            onClose: async (args) => {
                 // args === { dismiss: true } : click on 'X' or press escape
                 // args === { special: true } : click on 'discard'
                 const accidentalDiscard = args?.dismiss;
@@ -704,6 +704,7 @@ export class Composer extends Component {
                     this.clear();
                 }
                 this.props.composer.replyToMessage = undefined;
+                await new Promise((resolve) => setTimeout(resolve, 0));
                 this.onCloseFullComposerCallback(isDiscard);
                 this.state.isFullComposerOpen = false;
                 // Use another event bus so that no message is sent to the
