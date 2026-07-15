@@ -28,12 +28,20 @@ E-invoice implementation for Saudi Arabia; Integration with ZATCA
         'views/res_company_views.xml',
         'views/res_config_settings_view.xml',
         'views/report_invoice.xml',
+<<<<<<< e57d1e2f315791319f7145b3d31f55510b799985
         'views/account_move_views.xml',
+||||||| 7e95d32d669a7ee7c50b5e665697cb577be0af93
+=======
+        'views/portal_address_templates.xml',
+>>>>>>> ce63363819b043a741a65fb26d631bcc866e8850
         'views/report_templates.xml',
     ],
     'assets': {
+        'web.assets_frontend': [
+            'l10n_sa_edi/static/src/interactions/**/*',
+        ],
         'web.assets_backend': [
             'l10n_sa_edi/static/src/scss/form_view.scss',
-        ]
+        ],
     }
 }
