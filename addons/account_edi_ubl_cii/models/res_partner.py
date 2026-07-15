@@ -163,6 +163,8 @@ class ResPartner(models.Model):
             if routing_identifier and not sep:
                 raise UserError(self.env._("Routing identifier should be in the format 'SCHEME:ENDPOINT'."))
             if scheme and endpoint:  # validated through '_clean_routing_endpoint'.
+                if scheme not in partner.available_routing_schemes:
+                    raise UserError(self.env._("Unsupported Peppol scheme. Please enter a valid EAS code."))
                 partner.write({'routing_scheme': scheme, 'routing_endpoint': endpoint})
             else:
                 partner.write({'routing_scheme': False, 'routing_endpoint': False})

@@ -115,6 +115,29 @@ class ResPartner(models.Model):
                 validation_vals['valid'] = False
         return validation_vals
 
+    def _get_peppol_fallback_routing_identifiers(self):
+        """Return a list of alternative routing identifiers to try when the
+        primary one is not found on Peppol.
+        """
+        self.ensure_one()
+        if self.country_code != 'BE':
+            return []
+
+        partner = self.commercial_partner_id or self
+        all_identifiers = partner._get_all_identifiers(enrich=True)
+        metadata_by_key = partner._get_all_identifiers_metadata()
+        current_scheme = self.routing_scheme
+        available_schemes = self.available_routing_schemes
+
+        fallbacks = []
+        for key, value in all_identifiers.items():
+            meta = metadata_by_key.get(key, {})
+            scheme = meta.get('scheme')
+            if scheme and scheme != current_scheme and value and scheme in available_schemes:
+                fallbacks.append(f'{scheme}:{value}')
+
+        return fallbacks
+
     @api.model
     def _get_participant_info(self, edi_identification):
         # DEPRECATED: Peppol moved from CNAME to NAPTR DNS records
@@ -265,6 +288,21 @@ class ResPartner(models.Model):
             self_partner._get_peppol_edi_format(),
             partner=self_partner,
         )
+
+        # If the primary identifier is not found, try fallback identifiers.
+        # e.g. Belgian partners may be registered under BCE (0208) or VAT (9925).
+        if new_value == 'not_valid':
+            for fallback_identifier in self_partner._get_peppol_fallback_routing_identifiers():
+                fallback_value = self_partner._get_peppol_verification_state(
+                    fallback_identifier,
+                    self_partner._get_peppol_edi_format(),
+                    partner=self_partner,
+                )
+                if fallback_value in ('valid', 'not_valid_format'):
+                    new_value = fallback_value
+                    self_partner.routing_identifier = fallback_identifier
+                    break
+
         if old_value != new_value:
             self_partner.peppol_verification_state = new_value
             self._track_add(
