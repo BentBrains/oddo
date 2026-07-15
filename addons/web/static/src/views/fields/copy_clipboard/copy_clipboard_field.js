@@ -13,6 +13,7 @@ import { Component, props, t } from "@odoo/owl";
 export const copyClipboardFieldProps = {
     ...standardFieldProps,
     string: t.string().optional(),
+    text: t.string().optional(),
     disabledExpr: t.string().optional(),
 };
 
@@ -79,6 +80,7 @@ function extractProps({ string, attrs }) {
     return {
         string,
         disabledExpr: attrs.disabled,
+        text: attrs.text,
     };
 }
 

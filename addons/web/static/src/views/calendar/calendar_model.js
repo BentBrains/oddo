@@ -826,6 +826,19 @@ export class CalendarModel extends Model {
             end = start.plus({ hours: duration });
         }
 
+        const isDay = this.meta.scale === "day";
+        const isMonth = this.meta.scale === "month";
+
+        let isEventStart = duration < 24;
+        if (!isEventStart) {
+            if (isDay) {
+                isEventStart = this.meta.date.c['day'] === start.c['day'];
+            } else if (this.meta.scale === "week") {
+                const weekdayRange = this.computeRange();
+                isEventStart = start >= weekdayRange.start;
+            }
+        }
+
         const showTime =
             !(fieldMapping.all_day && rawRecord[fieldMapping.all_day]) &&
             startType !== "date" &&
@@ -846,12 +859,13 @@ export class CalendarModel extends Model {
             endType,
             duration,
             colorIndex,
+            isEventStart,
             isHatched: rawRecord["is_hatched"] || false,
             isStriked: rawRecord["is_striked"] || false,
             isTimeHidden: isTimeHidden || !showTime,
-            isDay: this.meta.scale === "day",
-            isMonth: this.meta.scale === "month",
-            isSmall: this.uiService.isSmall,
+            isDay,
+            isMonth,
+            isSmall: this.env.isSmall,
             rawRecord,
         };
     }
