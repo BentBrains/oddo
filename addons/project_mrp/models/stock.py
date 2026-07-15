@@ -1,6 +1,6 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-from odoo import models
+from odoo import fields, models
 
 
 class StockRule(models.Model):
@@ -16,8 +16,24 @@ class StockRule(models.Model):
 class StockMove(models.Model):
     _inherit = 'stock.move'
 
+    project_id = fields.Many2one(
+        'project.project',
+        'Project',
+        related='production_id.project_id',
+    )
+
     def _prepare_procurement_values(self):
         res = super()._prepare_procurement_values()
         if res.get('group_id') and len(res['group_id'].mrp_production_ids) == 1:
             res['project_id'] = res['group_id'].mrp_production_ids.project_id.id
         return res
+
+
+class StockMoveLine(models.Model):
+    _inherit = 'stock.move.line'
+
+    project_id = fields.Many2one(
+        'project.project',
+        'Project',
+        related='production_id.project_id',
+    )
