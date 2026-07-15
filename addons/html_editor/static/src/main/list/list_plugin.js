@@ -4,7 +4,6 @@ import { fillEmpty, removeClass, toggleClass, unwrapContents } from "@html_edito
 import {
     getDeepestEditablePosition,
     getDeepestPosition,
-    isElement,
     isEmptyBlock,
     isListElement,
     isListItemElement,
@@ -12,7 +11,6 @@ import {
     isPhrasingContent,
     isProtected,
     isProtecting,
-    isVisibleTextNode,
     listElementSelector,
 } from "@html_editor/utils/dom_info";
 import {
@@ -31,14 +29,14 @@ import { compareListTypes, createList, insertListAfter, isListItem } from "./uti
 import { callbacksForCursorUpdate } from "@html_editor/utils/selection";
 import { withSequence } from "@html_editor/utils/resource";
 import { getFontSizeOrClass, getHtmlStyle } from "@html_editor/utils/formatting";
-import { TEXT_CLASSES_REGEX, getColorOrClass } from "@html_editor/utils/color";
+import { getColorOrClass } from "@html_editor/utils/color";
+import { isColorGradient } from "@web/core/utils/colors";
 import { baseContainerGlobalSelector } from "@html_editor/utils/base_container";
 import { ListSelector } from "./list_selector";
 import { composeToolbarButton } from "../toolbar/toolbar";
 import { isHtmlContentSupported } from "@html_editor/core/selection_plugin";
 import { pick } from "@web/core/utils/objects";
 import { weakMemoize } from "@html_editor/utils/functions";
-import { isColorGradient } from "@web/core/utils/colors";
 
 const listSelectorItems = [
     {
@@ -188,7 +186,6 @@ export class ListPlugin extends Plugin {
         tab_overrides: this.handleTab.bind(this),
         shift_tab_overrides: this.handleShiftTab.bind(this),
         split_element_block_overrides: this.handleSplitBlock.bind(this),
-        apply_color_overrides: this.applyColorToListItem.bind(this),
         triple_click_overrides: this.handleTripleClick.bind(this),
 
         is_node_fully_selected_predicates: (node, selection, range) => {
@@ -216,7 +213,19 @@ export class ListPlugin extends Plugin {
                 return li;
             }
         },
-        formattable_node_providers: (node) => {
+        formattable_node_providers: (node, formatName, { formatProps } = {}) => {
+            // Only foreground color and font size are applied to the <li>
+            // itself, so its marker/bullet is styled to match. Everything else
+            // wraps the item's text in a span instead: a background color on the
+            // <li> would fill the whole item block (marker + full width) rather
+            // than just the text, and a text gradient would not render over the
+            // block and its marker.
+            const targetsListItem =
+                (formatName === "color" && !isColorGradient(formatProps?.color)) ||
+                formatName === "fontSize";
+            if (!targetsListItem) {
+                return;
+            }
             const li = closestElement(node, isListItem);
             if (li && this.dependencies.selection.areNodeContentsFullySelected(li)) {
                 return li;
@@ -1139,86 +1148,26 @@ export class ListPlugin extends Plugin {
         );
     }
 
-    applyColorToListItem(color, mode, coloredNodes) {
-        this.dependencies.split.splitSelection();
-        const targetedNodes = this.dependencies.selection.getTargetedNodes();
-        const listItems = new Set(
-            targetedNodes.map((n) => closestElement(n, "li")).filter(Boolean)
-        );
-        if (!listItems.size || mode !== "color" || isColorGradient(color)) {
+    postFormatAppliedOnList(node, formatName, applyStyle) {
+        if (!isListItem(node)) {
             return;
         }
-        const cursors = this.dependencies.selection.preserveSelection();
-        for (const listItem of listItems) {
-            if (this.dependencies.selection.areNodeContentsFullySelected(listItem)) {
-                const listItemDescendants = descendants(listItem);
-                for (const node of [
-                    listItem,
-                    ...listItemDescendants.filter(
-                        (n) => isElement(n) && closestElement(n, "LI") === listItem
-                    ),
-                ]) {
-                    // Remove any color-related classes.
-                    const classesToRemove = [...node.classList].filter(
-                        (cls) => cls === "o_default_color" || TEXT_CLASSES_REGEX.test(cls)
-                    );
-                    removeClass(node, ...classesToRemove);
-
-                    if (node.style.color) {
-                        this.dependencies.color.colorElement(node, color, mode);
-                    }
-                }
-
-                const sublists = childNodes(listItem).filter(isListElement);
-                coloredNodes.add(listItem);
-                listItemDescendants
-                    .filter((n) => !sublists.some((list) => list.contains(n)))
-                    .forEach((n) => coloredNodes.add(n));
-                if (color) {
-                    this.dependencies.color.colorElement(listItem, color, mode);
-                    for (const list of sublists) {
-                        list.classList.add("o_default_color");
-                    }
-                }
-            } else if (
-                color === "" &&
-                (listItem.style.color ||
-                    [...listItem.classList].some((cls) => TEXT_CLASSES_REGEX.test(cls)))
-            ) {
-                const textNodes = targetedNodes.filter(
-                    (n) => isVisibleTextNode(n) && closestElement(n, "li") === listItem
-                );
-                // Remove inline color from partial selection by
-                // wrapping in font with default color.
-                for (const node of textNodes) {
-                    const font = this.document.createElement("font");
-                    font.classList.add("o_default_color");
-                    node.before(font);
-                    cursors.update(callbacksForCursorUpdate.before(node, font));
-                    font.append(node);
-                    cursors.update(callbacksForCursorUpdate.append(font, node));
+        const sublists = childNodes(node).filter(isListElement);
+        if (formatName === "color") {
+            for (const list of sublists) {
+                if (applyStyle) {
+                    list.classList.add("o_default_color");
+                } else {
+                    removeClass(list, "o_default_color");
                 }
             }
-        }
-        cursors.restore();
-    }
-
-    postFormatAppliedOnList(node, formatName, applyStyle) {
-        if (formatName !== "fontSize") {
-            return;
-        }
-        const listsSet = new Set();
-        if (isListItem(node)) {
-            const sublists = childNodes(node).filter(isListElement);
+        } else if (formatName === "fontSize") {
             for (const list of sublists) {
                 if (applyStyle) {
                     list.classList.add("o_default_font_size");
                 }
             }
-            listsSet.add(node.parentElement);
-        }
-        for (const list of listsSet) {
-            this.adjustListPadding(list);
+            this.adjustListPadding(node.parentElement);
         }
     }
 

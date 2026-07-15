@@ -142,7 +142,7 @@ test("Can set icon color", async () => {
     await expectElementCount(".o_font_color_selector", 0); // selector closed
     await waitFor(".o-we-toolbar .o-select-color-foreground [style*='rgb(107, 173, 222)']");
     expect(getContent(el)).toBe(
-        `<p>[<font style="color: rgb(107, 173, 222);">\ufeff<span class="oi" data-icon="local_bar" contenteditable="false">\u200b</span>\ufeff</font>]</p>`
+        `<p>[<span style="color: rgb(107, 173, 222);">\ufeff<span class="oi" data-icon="local_bar" contenteditable="false">\u200b</span>\ufeff</span>]</p>`
     );
 });
 

@@ -27,7 +27,7 @@ import { getColumnIndex, getRowIndex, getTableCells } from "@html_editor/utils/t
 import { isBrowserFirefox } from "@web/core/browser/feature_detection";
 import { getActiveHotkey } from "@web/core/hotkeys/hotkey_service";
 import { isHtmlContentSupported } from "@html_editor/core/selection_plugin";
-import { BG_CLASSES_REGEX } from "@html_editor/utils/color";
+import { BG_CLASSES_REGEX, hasColor } from "@html_editor/utils/color";
 import { rgbaToHex } from "@web/core/utils/colors";
 
 export const BORDER_SENSITIVITY = 5;
@@ -137,6 +137,24 @@ export class TablePlugin extends Plugin {
                     closestElement(editableSelection.anchorNode, ".o_selected_td") && "compact"
             ),
         ],
+        formattable_node_providers: (node, formatName, { applyStyle } = {}) => {
+            if (formatName !== "color" && formatName !== "backgroundColor") {
+                return;
+            }
+            const td = closestElement(node, ".o_selected_td");
+            if (!td) {
+                return;
+            }
+            if (applyStyle) {
+                // Applying a background color targets the whole cell; a
+                // foreground color colors the text, not the cell.
+                return formatName === "backgroundColor" ? td : undefined;
+            }
+            // On removal, target the cell only when the color is on the cell
+            // itself, so inner content (e.g. a colored <font>) is still cleared
+            // by the normal flow instead of being shadowed by the cell target.
+            return hasColor(td, formatName) ? td : undefined;
+        },
         color_target_providers: (node) => closestElement(node, ".o_selected_td"),
         overlay_selection_target_rect_providers: this.getTableSelectionRangeRect.bind(this),
         selected_background_color_providers: withSequence(
@@ -190,7 +208,7 @@ export class TablePlugin extends Plugin {
         tab_overrides: withSequence(20, this.handleTab.bind(this)),
         shift_tab_overrides: withSequence(20, this.handleShiftTab.bind(this)),
         delete_range_overrides: this.handleDeleteRange.bind(this),
-        apply_color_overrides: this.applyTableColor.bind(this),
+        on_format_applied_handlers: this.onFormatAppliedOnTableCell.bind(this),
         paste_html_overrides: this.handlePasteTableIntoExistingTable.bind(this),
         paste_odoo_editor_html_overrides: this.handlePasteTableIntoExistingTable.bind(this),
 
@@ -1660,22 +1678,26 @@ export class TablePlugin extends Plugin {
         return didDeselectTable;
     }
 
-    applyTableColor(color, mode, coloredNodes, previewMode) {
-        const selectedTds = [...this.editable.querySelectorAll(".o_selected_td")].filter(
-            (node) => node.isContentEditable
-        );
-        if (selectedTds.length && (mode === "backgroundColor" || (mode === "color" && !color))) {
-            // Disable the `box-shadow` while previewing the background color.
-            selectedTds.forEach((td) =>
-                td.classList.toggle("o_selected_td_bg_color_preview", previewMode)
+    onFormatAppliedOnTableCell(node, formatName, applyStyle) {
+        if (
+            (formatName !== "color" && formatName !== "backgroundColor") ||
+            node.nodeName !== "TD"
+        ) {
+            return;
+        }
+        // Freeze the cell's foreground color so it survives a background change,
+        // and clear it when the color is removed. Runs after the color has been
+        // applied, so getComputedStyle reflects the final value.
+        node.style.color = applyStyle ? getComputedStyle(node).color : "";
+        if (formatName === "backgroundColor") {
+            // While previewing a background color, disable the cell's selection
+            // `box-shadow` so the previewed color is shown faithfully. The class
+            // lives inside the previewable operation, so it is dropped when the
+            // preview is reverted or committed.
+            node.classList.toggle(
+                "o_selected_td_bg_color_preview",
+                this.dependencies.history.getIsPreviewing()
             );
-            for (const td of selectedTds) {
-                this.dependencies.color.colorElement(td, color, mode);
-                td.style["color"] = color ? getComputedStyle(td).color : "";
-                if (mode === "backgroundColor" && color) {
-                    [td, ...descendants(td)].forEach((n) => coloredNodes.add(n));
-                }
-            }
         }
     }
 

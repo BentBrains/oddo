@@ -131,6 +131,31 @@ export class IconPlugin extends Plugin {
             },
         ],
         click_overrides: this.onClickIcon.bind(this),
+        // An icon is an element (`<span class="fa ...">`), not editable text, so
+        // it is not formattable by default. Make it a formattable node - only
+        // for color/background - so a color operation has a target to act on.
+        // Other formats (bold, italic, ...) keep ignoring it.
+        is_formattable_node_predicates: (node, formatName) => {
+            if (
+                (formatName === "color" || formatName === "backgroundColor") &&
+                isIconElement(node)
+            ) {
+                return true;
+            }
+        },
+        // Treat the icon as an atomic format leaf: a color is applied by
+        // wrapping it in a styled span (which the icon glyph then inherits),
+        // not by setting the style on the icon element itself. This keeps
+        // apply/remove symmetric - removal splits/unwraps that ancestor span
+        // the same way it does for text.
+        atomic_format_leaf_predicates: (node, formatName) => {
+            if (
+                (formatName === "color" || formatName === "backgroundColor") &&
+                isIconElement(node)
+            ) {
+                return true;
+            }
+        },
         would_feff_be_legit_predicates: (node) => {
             if (
                 (node.previousSibling && isIconElement(closestElement(node.previousSibling))) ||

@@ -47,6 +47,7 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @property { FormatPlugin['mergeAdjacentInlines'] } mergeAdjacentInlines
  * @property { FormatPlugin['removeSelectionFormats'] } removeSelectionFormats
  * @property { FormatPlugin['requestFormat'] } requestFormat
+ * @property { FormatPlugin['getPendingFormat'] } getPendingFormat
  */
 
 /**
@@ -59,6 +60,7 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @property {(node: Node, formatProps?: object) => void} addStyle
  * @property {(node: Node) => void} [addNeutralStyle]
  * @property {(node: Node) => void} removeStyle
+ * @property {(node: Node) => object} [getFormatProps]
  */
 
 /**
@@ -74,8 +76,11 @@ const NOT_A_NUMBER = /[^\d]/g;
  * @typedef {((node: Node, formatName: string, options: { applyStyle: boolean, formatProps: object }) => Node | undefined)[]} formattable_node_providers
  * @typedef {((selection: EditorSelection) => boolean | undefined)[]} can_format_content_predicates
  * @typedef {((className: string) => boolean | undefined)[]} is_format_class_predicates
- * @typedef {((node: Node) => boolean | undefined)[]} is_formattable_node_predicates
+ * @typedef {((node: Node, formatName: string) => boolean | undefined)[]} is_formattable_node_predicates
+ * @typedef {((node: Node, formatName: string) => boolean | undefined)[]} atomic_format_leaf_predicates
  * @typedef {((node: Node) => boolean | undefined)[]} can_remove_format_predicates
+ * @typedef {((ancestor: Node, formatName: string, formatProps: object) => boolean | undefined)[]} is_format_split_boundary_predicates
+ * @typedef {((formatProps: object, formatName: string) => object)[]} format_props_processors
  *
  * @typedef {(({
  *      node: Node,
@@ -96,6 +101,7 @@ export class FormatPlugin extends Plugin {
         "mergeAdjacentInlines",
         "removeSelectionFormats",
         "requestFormat",
+        "getPendingFormat",
     ];
     /** @type {import("plugins").EditorResources} */
     resources = {
@@ -312,16 +318,27 @@ export class FormatPlugin extends Plugin {
             isPhrasingContent(element) &&
             !this.dependencies.delete.isUnremovable(element)
         ) {
-            const spec = this.formatSpecs.find(
+            // One element may carry several formats at once (e.g. both a
+            // foreground and a background color), so recover a pending intent
+            // for every matching spec, not just the first.
+            const specs = this.formatSpecs.filter(
                 (spec) => spec.isTag?.(element) || spec.hasStyle?.(element)
             );
-            if (!spec) {
+            if (!specs.length) {
                 break;
             }
             const parent = element.parentElement;
             const restore = prepareUpdate(...leftPos(anchorNode), ...rightPos(anchorNode));
-            removeFormat(element, spec, cursor);
-            this.activeFormats[spec.id] = { applyStyle: true };
+            for (const spec of specs) {
+                // Read the props before removing, since removeFormat strips them.
+                const formatProps = spec.getFormatProps?.(element);
+                this.activeFormats[spec.id] = { applyStyle: true, formatProps };
+                // removeFormat may replace the element (e.g. renaming a tag such
+                // as <i> to a <span> when it still carries other formats), so
+                // track the current element for the next spec and the cleanup
+                // below rather than operating on a detached node.
+                element = removeFormat(element, spec, cursor) ?? element;
+            }
             if (
                 element.isConnected &&
                 element.getAttributeNames().length === 1 &&
@@ -373,10 +390,17 @@ export class FormatPlugin extends Plugin {
      * @param {Node[]} [targetedNodes]
      * @returns {Node[]} Subset of targetedNodes that are formattable.
      */
-    getFormattableNodes(targetedNodes = this.dependencies.selection.getTargetedNodes()) {
+    getFormattableNodes(
+        targetedNodes = this.dependencies.selection.getTargetedNodes(),
+        formatName
+    ) {
         const systemNodesSelector = this.getResource("system_node_selectors").join(", ");
         return targetedNodes.filter((node) => {
-            const predicatesResult = this.checkPredicates("is_formattable_node_predicates", node);
+            const predicatesResult = this.checkPredicates(
+                "is_formattable_node_predicates",
+                node,
+                formatName
+            );
             if (predicatesResult !== undefined) {
                 return predicatesResult;
             }
@@ -406,7 +430,7 @@ export class FormatPlugin extends Plugin {
      * @returns {boolean}
      */
     hasFormat(format, targetedNodes = this.dependencies.selection.getTargetedNodes()) {
-        const nodes = this.getFormattableNodes(targetedNodes);
+        const nodes = this.getFormattableNodes(targetedNodes, format);
         const isFormatted = this.getFormatSpec(format).isFormatted;
         return nodes.some((n) => isFormatted(n, { editable: this.editable }));
     }
@@ -422,7 +446,7 @@ export class FormatPlugin extends Plugin {
     isFormatActive(format, targetedNodes = this.dependencies.selection.getTargetedNodes()) {
         const isFormatted = this.getFormatSpec(format).isFormatted;
         let hasFormatted = false;
-        for (const node of this.getFormattableNodes(targetedNodes)) {
+        for (const node of this.getFormattableNodes(targetedNodes, format)) {
             if (isFormatted(node, { editable: this.editable })) {
                 hasFormatted = true;
             } else if (!/^\s+$/.test(node.nodeValue)) {
@@ -481,12 +505,28 @@ export class FormatPlugin extends Plugin {
         this.trigger("on_format_requested_handlers");
     }
 
+    /**
+     * The pending format intent recorded for a collapsed selection, if any.
+     * Consumers (e.g. the color toolbar) read it to reflect a format that has
+     * been requested but not yet applied to any typed character.
+     *
+     * @param {string} formatName
+     * @returns {{ applyStyle: boolean, formatProps?: object } | undefined}
+     */
+    getPendingFormat(formatName) {
+        return this.activeFormats[formatName];
+    }
+
     formatSelection(formatName, { applyStyle, formatProps, commit = true } = {}) {
         this.dependencies.selection.selectAroundNonEditable();
         const selection = this.dependencies.split.splitSelection();
         if (typeof applyStyle === "undefined") {
             applyStyle = !this.isFormatActive(formatName);
         }
+        // Let a format's owner normalize its props before they are applied
+        // (e.g. color adds the solid-tab background opacity). Enforced here so
+        // it holds for every entry point into the format, not just one caller.
+        formatProps = this.processThrough("format_props_processors", formatProps, formatName);
         this.trigger("before_format_handlers");
         const cursor = this.dependencies.selection.preserveSelection();
         let targetedNodes = this.dependencies.selection.getTargetedNodes();
@@ -501,9 +541,12 @@ export class FormatPlugin extends Plugin {
         const formatSpec = this.getFormatSpec(formatName);
         const unformattedNodes = [
             ...new Set(
-                this.getFormattableNodes(targetedNodes).flatMap((node) => {
+                this.getFormattableNodes(targetedNodes, formatName).flatMap((node) => {
                     let target;
-                    for (const provider of this.getResource("formattable_node_providers")) {
+                    for (const provider of this.getResource(
+                        "formattable_node_providers",
+                        formatName
+                    )) {
                         target = provider(node, formatName, { applyStyle, formatProps });
                         if (target) {
                             break;
@@ -511,10 +554,22 @@ export class FormatPlugin extends Plugin {
                     }
                     if (
                         target &&
-                        (this.checkPredicates("is_formattable_node_predicates", target) ?? true) &&
-                        // Format can only be applied to block if it can
-                        // be neutralized.
-                        (!isBlock(target) || formatSpec.addNeutralStyle)
+                        (this.checkPredicates(
+                            "is_formattable_node_predicates",
+                            target,
+                            formatName
+                        ) ??
+                            true) &&
+                        // A format may target a block only if it can be undone on
+                        // that block: either it exposes a neutral style to
+                        // override the inherited value, or it fully owns
+                        // setting/clearing itself on any element
+                        // (`applicableToBlocks`) and so needs no neutral value -
+                        // e.g. color, which `colorElement` applies and clears
+                        // cleanly on a block such as a whole table cell.
+                        (!isBlock(target) ||
+                            formatSpec.addNeutralStyle ||
+                            formatSpec.applicableToBlocks)
                     ) {
                         return [target];
                     }
@@ -536,9 +591,20 @@ export class FormatPlugin extends Plugin {
         ];
 
         for (const node of unformattedNodes) {
-            if (isTextNode(node) || node.nodeName === "BR") {
+            // Text and BR are the natural format leaves. A plugin may also
+            // declare an atomic inline element (e.g. an icon) a leaf, so the
+            // format wraps it in a styled span and, on removal, splits/unwraps
+            // its colored ancestors - instead of being set directly on the
+            // element as a container would be.
+            if (
+                isTextNode(node) ||
+                node.nodeName === "BR" ||
+                this.checkPredicates("atomic_format_leaf_predicates", node, formatName) === true
+            ) {
                 const { inlineAncestor, parentNode } = this.splitInlineAncestors(node, {
                     formatName,
+                    formatProps,
+                    applyStyle,
                     cursor,
                 });
                 const firstBlockOrClassHasFormat = formatSpec.isFormatted(parentNode, formatProps);
@@ -618,7 +684,7 @@ export class FormatPlugin extends Plugin {
         }
     }
 
-    splitInlineAncestors(node, { formatName, cursor }) {
+    splitInlineAncestors(node, { formatName, formatProps, applyStyle, cursor }) {
         let inlineAncestor;
         /** @type { Node } */
         let currentNode = node;
@@ -637,7 +703,22 @@ export class FormatPlugin extends Plugin {
             const splittable =
                 (!this.dependencies.split.isUnsplittable(parentNode) ||
                     parentNode.dataset.textEffect) &&
-                (parentNode.classList.length === 0 || isClassListSplittable(parentNode.classList));
+                (parentNode.classList.length === 0 ||
+                    isClassListSplittable(parentNode.classList)) &&
+                // Some ancestors must not be split when applying a format, because
+                // splitting them changes the rendering of their content (e.g. a
+                // gradient background restarts on each fragment). A format owner
+                // can declare such an ancestor a boundary, so the format nests
+                // inside it rather than being lifted out of it.
+                !(
+                    applyStyle &&
+                    this.checkPredicates(
+                        "is_format_split_boundary_predicates",
+                        parentNode,
+                        formatName,
+                        formatProps
+                    ) === true
+                );
 
             if (splittable) {
                 const newLastAncestorInlineFormat = this.dependencies.split.splitAroundUntil(
@@ -780,12 +861,6 @@ export class FormatPlugin extends Plugin {
      */
     getOrCreateZws() {
         const selection = this.dependencies.selection.getEditableSelection();
-        if (
-            selection.anchorNode.nodeType === Node.TEXT_NODE &&
-            selection.anchorNode.textContent === "\u200b"
-        ) {
-            return selection.anchorNode;
-        }
         const zws = this.insertText(selection, "\u200B");
         splitTextNode(zws, selection.anchorOffset);
         return zws;
@@ -956,6 +1031,13 @@ function getOrCreateSpan(node, ancestor, cursor) {
     span.append(wrapTarget);
     return span;
 }
+/**
+ * Removes a format from an element.
+ *
+ * @returns {Element | undefined} the replacement element when the removal
+ *  renames the element's tag (e.g. `<i>` to `<span>` because it still carries
+ *  other formats), so a caller can keep tracking it; `undefined` otherwise.
+ */
 export function removeFormat(node, formatSpec, cursor) {
     const document = node.ownerDocument;
     node = closestElement(node);
@@ -963,7 +1045,8 @@ export function removeFormat(node, formatSpec, cursor) {
         formatSpec.removeStyle(node);
         if (["SPAN", "FONT"].includes(node.tagName) && !node.getAttributeNames().length) {
             cursor?.update(callbacksForCursorUpdate.unwrap(node));
-            return unwrapContents(node);
+            unwrapContents(node);
+            return;
         }
     }
 
@@ -983,6 +1066,7 @@ export function removeFormat(node, formatSpec, cursor) {
             }
             cursor?.remapNode(node, newNode);
             node.parentNode.replaceChild(newNode, node);
+            return newNode;
         } else if (
             node.getAttributeNames().length === 1 &&
             node.hasAttribute("data-oe-zws-empty-inline")
