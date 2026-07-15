@@ -52,6 +52,7 @@ class StockPickingType(models.Model):
         string="Delivery Guide Number Sequence",
         help="Argentina: Hold the sequence to generate a delivery guide number.",
     )
+    l10n_ar_document_type_code = fields.Char(related='l10n_ar_document_type_id.code')
 
     # === BUSINESS METHODS === #
 

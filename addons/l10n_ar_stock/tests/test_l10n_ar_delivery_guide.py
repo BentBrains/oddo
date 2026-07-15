@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from odoo.addons.l10n_ar.tests.common import TestArCommon
 from odoo.addons.mail.tests.common import MailCommon
@@ -91,3 +91,13 @@ class TestArDeliveryGuide(TestArCommon, MailCommon):
             self._new_mails.attachment_ids.name,
             "Email should contain the delivery guide PDF attachment."
         )
+
+    def test_cai_validation_for_document_types(self):
+        """Test CAI field validation for different document types
+        where fields are optional for Class X documents"""
+        self.picking_type.l10n_ar_document_type_id = self.env.ref('l10n_ar.dc_remito_x').id
+        with Form(self.picking_type) as picking_type:
+            picking_type.l10n_ar_cai_authorization_code = False
+            picking_type.l10n_ar_cai_expiration_date = False
+        with self.assertRaises(AssertionError):
+            Form(self.picking_type).l10n_ar_document_type_id = self.env.ref('l10n_ar.dc_r_r').id
