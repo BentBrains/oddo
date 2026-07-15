@@ -1,8 +1,12 @@
-import { EventBus, proxy } from "@odoo/owl";
+import { EventBus, plugin, Plugin, proxy, signal, useListener } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
 import { registry } from "@web/core/registry";
 import { user } from "@web/core/user";
 import { session } from "@web/session";
+import { services } from "@web/core/services";
+import { MultiTabPlugin } from "@bus/multi_tab_service";
+import { BusParametersPlugin } from "@bus/bus_parameters_plugin";
+import { WorkerPlugin } from "@bus/services/worker_plugin";
 
 // List of worker events that should not be broadcasted.
 const INTERNAL_EVENTS = new Set([
@@ -25,197 +29,242 @@ export const BACK_ONLINE_RECONNECT_DELAY = 5000;
  *  @emits BUS:WORKER_STATE_UPDATED
  *  @emits BUS:OUTDATED
  */
-export const busService = {
-    dependencies: ["bus.parameters", "localization", "multi_tab", "worker_service"],
+export class BusPlugin extends Plugin {
+    multiTab = plugin(MultiTabPlugin);
+    params = plugin(BusParametersPlugin);
+    workerService = plugin(WorkerPlugin);
 
-    start(env, { multi_tab: multiTab, "bus.parameters": params, worker_service: workerService }) {
-        const bus = new EventBus();
-        const notificationBus = new EventBus();
-        const subscribeFnToWrapper = new Map();
-        let backOnlineTimeout;
-        const startedAt = luxon.DateTime.now().set({ milliseconds: 0 });
-        /** @type {?Promise<void>} */
-        let workerInitPromise = null;
-        /** @type {(value?: void) => void | null} */
-        let resolveWorkerInit = null;
+    /** @type {?Promise<void>} */
+    workerInitPromise = null;
+    /** @type {(value?: void) => void | null} */
+    resolveWorkerInit = null;
+    startedAt = null;
+    backOnlineTimeout = null;
+    isActive = signal(false);
+    workerState = signal(null);
 
-        /**
-         * Handle messages received from the shared worker and fires an
-         * event according to the message type.
-         *
-         * @param {MessageEvent} messageEv
-         * @param {{type: WorkerEvent, data: any}[]}  messageEv.data
-         */
-        function handleMessage(messageEv) {
-            const { type, data } = messageEv.data;
-            switch (type) {
-                case "BUS:PROVIDE_LOGS": {
-                    const blob = new Blob([JSON.stringify(data, null, 2)], {
-                        type: "application/json",
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `bus_logs_${luxon.DateTime.now().toFormat(
-                        "yyyy-LL-dd-HH-mm-ss"
-                    )}.json`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    break;
-                }
-                case "BUS:NOTIFICATION": {
-                    const notifications = data.map(({ id, message }) => ({ id, ...message }));
-                    const receivedLastId = notifications.at(-1).id;
-                    const lsLastId = parseInt(
-                        localStorage.getItem("bus.last_notification_id") ?? 0
-                    );
-                    if (receivedLastId > lsLastId) {
-                        localStorage.setItem("bus.last_notification_id", receivedLastId);
-                    }
-                    for (const { id, type, payload } of notifications) {
-                        notificationBus.trigger(type, { id, payload });
-                        busService._onMessage(env, id, type, payload);
-                    }
-                    break;
-                }
-                case "BUS:INITIALIZED": {
-                    resolveWorkerInit();
-                    break;
-                }
-                case "BUS:WORKER_STATE_UPDATED":
-                    state.workerState = data;
-                    break;
-                case "BUS:OUTDATED": {
-                    if (data.unregisterMultiTab) {
-                        multiTab.unregister();
-                    }
-                    break;
-                }
-                case "BUS:LAST_ID_RESET":
-                    localStorage.setItem("bus.last_notification_id", data);
-                    break;
-            }
-            if (!INTERNAL_EVENTS.has(type)) {
-                bus.trigger(type, data);
-            }
-        }
+    /** @private */
+    bus = new EventBus();
+    /** @private */
+    notificationBus = new EventBus();
+    /** @private */
+    subscribeFnToWrapper = new Map();
 
-        /**
-         * Start the "bus_service" workerService.
-         */
-        async function ensureWorkerStarted() {
-            if (workerInitPromise) {
-                return workerInitPromise;
-            }
-            ({ promise: workerInitPromise, resolve: resolveWorkerInit } = Promise.withResolvers());
-            let uid = Array.isArray(session.user_id) ? session.user_id[0] : user.userId;
-            if (!uid && uid !== undefined) {
-                uid = false;
-            }
-            await workerService.ensureWorkerStarted();
-            await workerService.registerHandler(handleMessage);
-            workerService.send("BUS:INITIALIZE_CONNECTION", {
-                websocketURL: `${params.serverURL.replace("http", "ws")}/websocket?version=${
-                    session.websocket_worker_version
-                }`,
-                db: session.db,
-                lastNotificationId: parseInt(localStorage.getItem("bus.last_notification_id")) || 0,
-                uid,
-                startTs: startedAt.valueOf(),
-            });
-            return workerInitPromise;
-        }
+    setup() {
+        this.startedAt = luxon.DateTime.now().set({ milliseconds: 0 });
 
-        browser.addEventListener("pagehide", ({ persisted }) => {
+        useListener(browser, "pagehide", ({ persisted }) => {
             if (!persisted) {
                 // Page is gonna be unloaded, disconnect this client
                 // from the worker.
-                workerService.send("BUS:LEAVE");
+                this.workerService.send("BUS:LEAVE");
             }
         });
-        browser.addEventListener(
+        useListener(
+            browser,
             "online",
             () => {
-                backOnlineTimeout = browser.setTimeout(() => {
-                    if (state.isActive) {
-                        workerService.send("BUS:START");
+                this.backOnlineTimeout = browser.setTimeout(() => {
+                    if (this.isActive()) {
+                        this.workerService.send("BUS:START");
                     }
                 }, BACK_ONLINE_RECONNECT_DELAY);
             },
             { capture: true }
         );
-        browser.addEventListener(
+        useListener(
+            browser,
             "offline",
             () => {
-                clearTimeout(backOnlineTimeout);
-                workerService.send("BUS:STOP");
+                clearTimeout(this.backOnlineTimeout);
+                this.workerService.send("BUS:STOP");
             },
             {
                 capture: true,
             }
         );
-        const state = proxy({
-            addEventListener: bus.addEventListener.bind(bus),
-            addChannel: async (channel) => {
-                await ensureWorkerStarted();
-                workerService.send("BUS:ADD_CHANNEL", channel);
-                workerService.send("BUS:START");
-                state.isActive = true;
-            },
-            deleteChannel: (channel) => {
-                workerService.send("BUS:DELETE_CHANNEL", channel);
-            },
-            setLoggingEnabled: (isEnabled) =>
-                workerService.send("BUS:SET_LOGGING_ENABLED", isEnabled),
-            downloadLogs: () => workerService.send("BUS:REQUEST_LOGS"),
-            forceUpdateChannels: () => workerService.send("BUS:FORCE_UPDATE_CHANNELS"),
-            trigger: bus.trigger.bind(bus),
-            removeEventListener: bus.removeEventListener.bind(bus),
-            send: (eventName, data) =>
-                workerService.send("BUS:SEND", { event_name: eventName, data }),
-            start: async () => {
-                await ensureWorkerStarted();
-                workerService.send("BUS:START");
-                state.isActive = true;
-            },
-            stop: () => {
-                workerService.send("BUS:LEAVE");
-                state.isActive = false;
-            },
-            isActive: false,
-            /**
-             * Subscribe to a single notification type.
-             *
-             * @param {string} notificationType
-             * @param {function} callback
-             */
-            subscribe(notificationType, callback) {
-                const wrapper = ({ detail }) => {
-                    const { id, payload } = detail;
-                    callback(JSON.parse(JSON.stringify(payload)), { id });
-                };
-                subscribeFnToWrapper.set(callback, wrapper);
-                notificationBus.addEventListener(notificationType, wrapper);
-            },
-            /**
-             * Unsubscribe from a single notification type.
-             *
-             * @param {string} notificationType
-             * @param {function} callback
-             */
-            unsubscribe(notificationType, callback) {
-                notificationBus.removeEventListener(
-                    notificationType,
-                    subscribeFnToWrapper.get(callback)
+    }
+
+    /**
+     * Handle messages received from the shared worker and fires an
+     * event according to the message type.
+     *
+     * @param {MessageEvent} messageEv
+     * @param {{type: WorkerEvent, data: any}[]}  messageEv.data
+     */
+    handleMessage(messageEv) {
+        const { type, data } = messageEv.data;
+        switch (type) {
+            case "BUS:PROVIDE_LOGS": {
+                const blob = new Blob([JSON.stringify(data, null, 2)], {
+                    type: "application/json",
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `bus_logs_${luxon.DateTime.now().toFormat(
+                    "yyyy-LL-dd-HH-mm-ss"
+                )}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                break;
+            }
+            case "BUS:NOTIFICATION": {
+                const notifications = data.map(({ id, message }) => ({ id, ...message }));
+                const receivedLastId = notifications.at(-1).id;
+                const lsLastId = parseInt(
+                    localStorage.getItem("bus.last_notification_id") ?? 0
                 );
-                subscribeFnToWrapper.delete(callback);
-            },
-            startedAt,
-            workerState: null,
+                if (receivedLastId > lsLastId) {
+                    localStorage.setItem("bus.last_notification_id", receivedLastId);
+                }
+                for (const { id, type, payload } of notifications) {
+                    this.notificationBus.trigger(type, { id, payload });
+                    this._onMessage(this, id, type, payload);
+                }
+                break;
+            }
+            case "BUS:INITIALIZED": {
+                this.resolveWorkerInit();
+                break;
+            }
+            case "BUS:WORKER_STATE_UPDATED":
+                this.workerState.set(data);
+                break;
+            case "BUS:OUTDATED": {
+                if (data.unregisterMultiTab) {
+                    this.multiTab.unregister();
+                }
+                break;
+            }
+            case "BUS:LAST_ID_RESET":
+                localStorage.setItem("bus.last_notification_id", data);
+                break;
+        }
+        if (!INTERNAL_EVENTS.has(type)) {
+            this.bus.trigger(type, data);
+        }
+    }
+
+    /**
+     * Start the "bus_service" workerService.
+     */
+    async ensureWorkerStarted() {
+        if (this.workerInitPromise) {
+            return this.workerInitPromise;
+        }
+        ({ promise: this.workerInitPromise, resolve: this.resolveWorkerInit } = Promise.withResolvers());
+        let uid = Array.isArray(session.user_id) ? session.user_id[0] : user.userId;
+        if (!uid && uid !== undefined) {
+            uid = false;
+        }
+        await this.workerService.ensureWorkerStarted();
+        await this.workerService.registerHandler((ev) => this.handleMessage(ev));
+        this.workerService.send("BUS:INITIALIZE_CONNECTION", {
+            websocketURL: `${this.params.serverURL().replace("http", "ws")}/websocket?version=${
+                session.websocket_worker_version
+            }`,
+            db: session.db,
+            lastNotificationId: parseInt(localStorage.getItem("bus.last_notification_id") || 0),
+            uid,
+            startTs: this.startedAt.valueOf(),
         });
-        return state;
+        return this.workerInitPromise;
+    }
+
+    addEventListener(type, listener) {
+        this.bus.addEventListener(type, listener);
+    }
+
+    removeEventListener(type, listener) {
+        this.bus.removeEventListener(type, listener);
+    }
+
+    trigger(type, data) {
+        this.bus.trigger(type, data);
+    }
+
+    async addChannel(channel){
+        await this.ensureWorkerStarted();
+        this.workerService.send("BUS:ADD_CHANNEL", channel);
+        this.workerService.send("BUS:START");
+        this.isActive.set(true);
+    }
+
+    deleteChannel(channel) {
+        this.workerService.send("BUS:DELETE_CHANNEL", channel);
+    }
+
+    setLoggingEnabled(isEnabled) {
+        this.workerService.send("BUS:SET_LOGGING_ENABLED", isEnabled)
+    }
+
+    downloadLogs() {
+        this.workerService.send("BUS:REQUEST_LOGS");
+    }
+
+    forceUpdateChannels() {
+        this.workerService.send("BUS:FORCE_UPDATE_CHANNELS");
+    }
+
+    send(eventName, data) {
+        this.workerService.send("BUS:SEND", { event_name: eventName, data })
+    }
+
+    async start() {
+        await this.ensureWorkerStarted();
+        this.workerService.send("BUS:START");
+        this.isActive.set(true);
+    }
+
+    stop() {
+        this.workerService.send("BUS:LEAVE");
+        this.isActive.set(false);
+    }
+
+    /**
+     * Subscribe to a single notification type.
+     *
+     * @param {string} notificationType
+     * @param {function} callback
+     */
+    subscribe(notificationType, callback) {
+        const wrapper = ({ detail }) => {
+            const { id, payload } = detail;
+            callback(JSON.parse(JSON.stringify(payload)), { id });
+        };
+        this.subscribeFnToWrapper.set(callback, wrapper);
+        this.notificationBus.addEventListener(notificationType, wrapper);
+    }
+
+    /**
+     * Unsubscribe from a single notification type.
+     *
+     * @param {string} notificationType
+     * @param {function} callback
+     */
+    unsubscribe(notificationType, callback) {
+        this.notificationBus.removeEventListener(
+            notificationType,
+            this.subscribeFnToWrapper.get(callback)
+        );
+        this.subscribeFnToWrapper.delete(callback);
+    }
+
+    /** Overridden to provide logs in tests. Use subscribe() in production. */
+    _onMessage(env, id, type, payload) {}
+}
+
+services.add(BusPlugin);
+
+/**
+ * -----------------------------------------------------------------------------
+ * @todo owl3 migration
+ * temporary - to remove when all use of the bus_service service are removed
+ * -----------------------------------------------------------------------------
+ */
+registry.category("services").add("bus_service", {
+    start() {
+        return plugin(BusPlugin);
     },
-    /** Overriden to provide logs in tests. Use subscribe() in production. */
-    _onMessage(env, id, type, payload) {},
-};
-registry.category("services").add("bus_service", busService);
+});
