@@ -61,6 +61,7 @@ class SaleComboConfiguratorController(Controller):
                 {
                     "id": combo.id,
                     "name": combo.name,
+                    "qty_free": combo.qty_free,
                     "combo_items": [
                         self._get_combo_item_data(
                             combo,
@@ -158,6 +159,7 @@ class SaleComboConfiguratorController(Controller):
             "is_preselected": is_preselected,
             "is_selected": bool(selected_combo_item) or is_preselected,
             "is_configurable": is_configurable,
+            "quantity": selected_combo_item.get("quantity", 1),
             "product": {
                 "id": combo_item.product_id.id,
                 "product_tmpl_id": combo_item.product_id.product_tmpl_id.id,
