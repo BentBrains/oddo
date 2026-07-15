@@ -19,7 +19,20 @@ import { Store } from "@mail/../tests/mock_server/store";
 import { Thread } from "@mail/core/common/thread";
 
 import { describe, expect, test } from "@odoo/hoot";
+<<<<<<< ff1e936a7fe482a5180d09d54fd58f5796f50392
 import { advanceFrame, animationFrame, press, queryFirst } from "@odoo/hoot-dom";
+||||||| 802da2e14d0c48d9eb14aa5848aeb3cfa437a637
+import { advanceFrame, animationFrame, press, queryFirst, queryValue } from "@odoo/hoot-dom";
+=======
+import {
+    advanceFrame,
+    animationFrame,
+    press,
+    queryFirst,
+    queryOne,
+    queryValue,
+} from "@odoo/hoot-dom";
+>>>>>>> 7b4b1b76b965180a88bea548ab7d0eeb5dee34fa
 import { mockDate, tick } from "@odoo/hoot-mock";
 import {
     Command,
@@ -143,7 +156,8 @@ test("load more messages from channel (auto-load on scroll)", async () => {
     });
     await start();
     await openDiscuss(channelId);
-    await contains("button:text('Load More')", { before: [".o-mail-Message", { count: 30 }] });
+    await contains("button:text(Load More)", { before: [".o-mail-Message", { count: 30 }] });
+    expect(getComputedStyle(queryOne("button:text(Load More)")).opacity).toBe("1");
     await contains(".o-mail-Thread", { scroll: "bottom" });
     await scroll(".o-mail-Thread", 0);
     await contains(".o-mail-Message", { count: 60 });
