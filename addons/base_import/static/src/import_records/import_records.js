@@ -43,8 +43,10 @@ export const importRecordsItem = {
         !isSmall &&
         config.actionType === "ir.actions.act_window" &&
         ["kanban", "list", "grid"].includes(config.viewType) &&
-        exprToBoolean(config.viewArch.getAttribute("import"), true) &&
-        exprToBoolean(config.viewArch.getAttribute("create"), true),
+        exprToBoolean(
+            config.viewArch.getAttribute("import") ?? config.viewArch.getAttribute("create"),
+            true
+        ),
 };
 
 cogMenuRegistry.add("import-menu", importRecordsItem, { sequence: 1 });
