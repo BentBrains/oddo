@@ -13,7 +13,9 @@ class CalendarAlarm_Manager(models.AbstractModel):
     _name = 'calendar.alarm_manager'
     _description = 'Event Alarm Manager'
 
-    def _get_next_potential_limit_alarm(self, alarm_type, seconds=None, partners=None):
+    def _get_next_potential_limit_alarm(self, alarm_type, partners):
+        if not partners:
+            return {}
         # flush models before making queries
         for model_name in ('calendar.alarm', 'calendar.event', 'calendar.recurrence'):
             self.env[model_name].flush_model()
@@ -27,7 +29,7 @@ class CalendarAlarm_Manager(models.AbstractModel):
             FROM
                 calendar_alarm_calendar_event_rel AS rel
             LEFT JOIN calendar_alarm AS alarm ON alarm.id = rel.calendar_alarm_id
-            WHERE alarm.alarm_type = %s
+            WHERE alarm.alarm_type = %(alarm_type)s
             GROUP BY rel.calendar_event_id
         """
         base_request = """
@@ -42,37 +44,30 @@ class CalendarAlarm_Manager(models.AbstractModel):
             FROM
                 calendar_event AS cal
             INNER JOIN calcul_delta ON calcul_delta.calendar_event_id = cal.id
-            WHERE cal.active = True
-        """
-        filter_user = """
             INNER JOIN calendar_event_res_partner_rel AS part_rel
                 ON part_rel.calendar_event_id = cal.id
-                AND part_rel.res_partner_id IN %s
+                AND part_rel.res_partner_id IN %(partner_ids)s
             WHERE cal.active = True
         """
 
-        # Add filter on alarm type
-        tuple_params = (alarm_type,)
-
-        # Add filter on partner_id
-        if partners:
-            base_request = base_request.replace("WHERE cal.active = True", filter_user)
-            tuple_params += (tuple(partners.ids), )
+        params = {
+            'alarm_type': alarm_type,
+            'partner_ids': tuple(partners.ids),
+            'now': self.env.cr.now(),
+        }
 
         # Upper bound on first_alarm of requested events
-        first_alarm_max_value = ""
-        if seconds is None:
-            # first alarm in the future + 3 minutes if there is one, now otherwise
-            first_alarm_max_value = """
-                COALESCE((SELECT MIN(cal.start - interval '1' minute  * calcul_delta.max_delta)
-                FROM calendar_event cal
-                RIGHT JOIN calcul_delta ON calcul_delta.calendar_event_id = cal.id
-                WHERE cal.start - interval '1' minute  * calcul_delta.max_delta > now() at time zone 'utc'
-            ) + interval '3' minute, now() at time zone 'utc')"""
-        else:
-            # now + given seconds
-            first_alarm_max_value = "(now() at time zone 'utc' + interval '%s' second )"
-            tuple_params += (seconds,)
+        # first alarm in the future + 3 minutes if there is one, now otherwise
+        first_alarm_max_value = """
+            COALESCE((SELECT MIN(cal.start - interval '1' minute  * calcul_delta.max_delta)
+            FROM calendar_event cal
+            RIGHT JOIN calcul_delta ON calcul_delta.calendar_event_id = cal.id
+            INNER JOIN calendar_event_res_partner_rel AS part_rel
+                ON part_rel.calendar_event_id = cal.id
+                AND part_rel.res_partner_id IN %(partner_ids)s
+            WHERE cal.active = True
+                AND cal.start - interval '1' minute  * calcul_delta.max_delta > %(now)s
+        ) + interval '3' minute, %(now)s)"""
 
         self.env.flush_all()
         self.env.cr.execute("""
@@ -80,8 +75,8 @@ class CalendarAlarm_Manager(models.AbstractModel):
             SELECT *
                 FROM ( %s ) AS ALL_EVENTS
             WHERE ALL_EVENTS.first_alarm < %s
-                AND ALL_EVENTS.last_alarm > ('%s' at time zone 'utc')
-        """ % (delta_request, base_request, first_alarm_max_value, fields.Datetime.now()), tuple_params)
+                AND ALL_EVENTS.last_alarm > %%(now)s
+        """ % (delta_request, base_request, first_alarm_max_value), params)
 
         for event_id, first_alarm, last_alarm, first_meeting, last_meeting, min_duration, max_duration in self.env.cr.fetchall():
             result[event_id] = {
