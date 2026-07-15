@@ -45,7 +45,7 @@ const DiscussChannelPatch = {
                     (s) => s.hasVideo && s.notEq(this.store.rtc?.selfSession)
                 ).length,
             ],
-            function promoteFullscreenOnVideo(videoCountNotSelf) {
+            function onChangeVideoCount(videoCountNotSelf) {
                 if (this.promoteFullscreen === CALL_PROMOTE_FULLSCREEN.DISCARDED) {
                     return;
                 }
@@ -53,11 +53,12 @@ const DiscussChannelPatch = {
                     videoCountNotSelf > 0 && this.chatWindow?.isOpen
                         ? CALL_PROMOTE_FULLSCREEN.ACTIVE
                         : CALL_PROMOTE_FULLSCREEN.INACTIVE;
-            }
+            },
+            { immediate: true }
         );
         this.onChange(
             () => [this.useCameraByDefault],
-            function persistCameraDefault(useCameraByDefault) {
+            function onChangeUseCameraByDefault(useCameraByDefault) {
                 if (useCameraByDefault !== null) {
                     localStorage.setItem(
                         `discuss_channel_camera_default_${this.id}`,
@@ -67,19 +68,18 @@ const DiscussChannelPatch = {
             }
         );
         this.onChange(
-            () => [...this.rtc_session_ids],
-            function onRtcSessionIdsUpdate() {
+            () => this.rtc_session_ids,
+            function onChangeRtcSessionIds(...rtcSessions) {
                 // async body: fire-and-forget (onChange callbacks must be sync)
-                this._playRtcSessionsSoundEffects();
+                this._playRtcSessionsSoundEffects(rtcSessions);
             }
         );
     },
-    /** @this {import("models").Thread} */
-    async _playRtcSessionsSoundEffects(rtcSsessions) {
+    async _playRtcSessionsSoundEffects(rtcSessions) {
         const hadSelfSession = this.hadSelfSession;
         const lastSessionIds = this.lastSessionIds;
-        this.hadSelfSession = Boolean(this.store.rtc.selfSession?.in(rtcSsessions));
-        this.lastSessionIds = new Set(rtcSsessions.map((s) => s.id));
+        this.hadSelfSession = Boolean(this.store.rtc.selfSession?.in(rtcSessions));
+        this.lastSessionIds = new Set(rtcSessions.map((s) => s.id));
         const shouldPlayJoinSound = [...this.lastSessionIds].some((id) => !lastSessionIds.has(id));
         const shouldPlayLeaveSound = [...lastSessionIds].some((id) => !this.lastSessionIds.has(id));
         if (

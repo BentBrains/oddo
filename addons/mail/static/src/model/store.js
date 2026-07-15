@@ -44,11 +44,11 @@ export class Store extends Record {
         this._.UPDATE--;
         const deletingRecordsByLocalId = new Map();
         if (this._.UPDATE === 0) {
+            // pretend an increased update cycle so that nothing in queue creates many small update cycles
+            this._.UPDATE++;
             // Primary writes are applied: release parked computed fields so they
             // materialize now, before the queues drain (hooks read fresh values).
             this._.updateInProgress.set(false);
-            // pretend an increased update cycle so that nothing in queue creates many small update cycles
-            this._.UPDATE++;
             while (
                 this._.FA_QUEUE.size > 0 ||
                 this._.FD_QUEUE.size > 0 ||

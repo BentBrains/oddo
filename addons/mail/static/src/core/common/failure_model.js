@@ -18,7 +18,8 @@ export class Failure extends Record {
                 } else {
                     this.delete();
                 }
-            }
+            },
+            { immediate: true, initialRun: false }
         );
     }
     notifications = fields.Many("mail.notification");

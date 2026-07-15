@@ -62,6 +62,35 @@ export class Thread extends Record {
         return thread;
     }
 
+    setup() {
+        super.setup();
+        this.onChange(
+            () => [this.close_chat_window],
+            function onChangeCloseChatWindow(close_chat_window) {
+                if (close_chat_window) {
+                    this.close_chat_window = undefined;
+                    this.closeChatWindow();
+                }
+            },
+            { immediate: true }
+        );
+        this.onChange(
+            () => [this.isLoaded],
+            function onChangeIsLoaded(isLoaded) {
+                if (isLoaded) {
+                    this._resolveIsLoaded();
+                } else {
+                    const { promise, resolve } = Promise.withResolvers();
+                    this.isLoadedPromise = promise;
+                    // chain the current resolve before overwriting it
+                    this.isLoadedPromise.then(this._resolveIsLoaded);
+                    this._resolveIsLoaded = resolve;
+                }
+            },
+            { immediate: true, initialRun: false }
+        );
+    }
+
     autofocus = 0;
     activities = fields.Many("mail.activity", {
         sort: (a, b) => compareDatetime(a.date_deadline, b.date_deadline) || a.id - b.id,
@@ -93,15 +122,7 @@ export class Thread extends Record {
         sort: (a1, a2) => a2.id - a1.id,
     });
     can_react = true;
-    close_chat_window = fields.Attr(undefined, {
-        /** @this {import("models").Thread} */
-        onUpdate() {
-            if (this.close_chat_window) {
-                this.close_chat_window = undefined;
-                this.closeChatWindow();
-            }
-        },
-    });
+    close_chat_window;
     composer = fields.One("Composer", {
         compute: () => ({}),
         inverse: "thread",
@@ -134,40 +155,12 @@ export class Thread extends Record {
     loadOlder = false;
     loadNewer = false;
     get isFocused() {
-        return this.isFocusedCounter !== 0;
+        return this.isFocusedCounter > 0;
     }
-    isFocusedByThread = fields.Attr(false, {
-        onUpdate() {
-            if (this.isFocusedByThread) {
-                this.isFocusedCounter++;
-            } else {
-                this.isFocusedCounter--;
-            }
-        },
-    });
-    isFocusedCounter = fields.Attr(0, {
-        onUpdate() {
-            if (this.isFocusedCounter < 0) {
-                this.isFocusedCounter = 0;
-            }
-        },
-    });
+    isFocusedCounter = 0;
     isLoadingAttachments = false;
     isLoadedPromise = new Promise((resolve) => (this._resolveIsLoaded = resolve));
-    isLoaded = fields.Attr(false, {
-        /** @this {import("models").Thread} */
-        onUpdate() {
-            if (this.isLoaded) {
-                this._resolveIsLoaded();
-            } else {
-                const { promise, resolve } = Promise.withResolvers();
-                this.isLoadedPromise = promise;
-                // chain the current resolve before overwriting it
-                this.isLoadedPromise.then(this._resolveIsLoaded);
-                this._resolveIsLoaded = resolve;
-            }
-        },
-    });
+    isLoaded = false;
     /** @type {Boolean|undefined} */
     has_mail_thread;
     message_main_attachment_id = fields.One("ir.attachment");

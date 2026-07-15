@@ -13,15 +13,17 @@ export class Settings extends Record {
         super.setup();
         this.onChange(
             () => [this._blurPerformanceWarningBase],
-            function resetBlurPerformanceWarningDismissal() {
+            function onChangeBlurPerformanceWarningBase() {
                 this.blurPerformanceWarningDismissed = false;
-            }
+            },
+            { immediate: true }
         );
         this.onChange(
             () => [this.cameraInputDeviceId],
             function onChangeCameraInputDeviceId() {
                 this.cameraFacingMode = undefined;
-            }
+            },
+            { immediate: true }
         );
         this.hasCanvasFilterSupport =
             typeof document.createElement("canvas").getContext("2d").filter !== "undefined";

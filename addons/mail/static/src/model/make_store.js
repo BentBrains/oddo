@@ -65,6 +65,15 @@ export function makeStore(env, { localRegistry } = {}) {
                         set: (...args) => record._.proxySet(...args),
                     });
                     markRaw(record._proxy); // record reactivity is done through field signals
+                    if (record[STORE_SYM]) {
+                        // env must be available during setup() so setup-time
+                        // registrations (e.g. onChange callbacks reaching
+                        // this.env.services) don't observe an undefined env
+                        record.env = env;
+                        record.recordByLocalId = store.recordByLocalId;
+                        store = record;
+                        Record.store = store;
+                    }
                     // setup() runs on the proxy so `this` (and any closure
                     // written in setup) is the proxy; its field declarations
                     // are intercepted by proxySet, which registers/prepares
@@ -74,11 +83,6 @@ export function makeStore(env, { localRegistry } = {}) {
                     // own setup, the proxy would route "setup" to the (not
                     // yet existing) parent record.
                     record.setup.call(record._proxy);
-                    if (record?.[STORE_SYM]) {
-                        record.recordByLocalId = store.recordByLocalId;
-                        store = record;
-                        Record.store = store;
-                    }
                     return record._proxy;
                 }
             },

@@ -41,7 +41,8 @@ export class Message extends Record {
                 } else {
                     bookmarkBox.messages.delete(this);
                 }
-            }
+            },
+            { immediate: true }
         );
     }
 

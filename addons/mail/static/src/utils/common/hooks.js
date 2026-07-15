@@ -1006,16 +1006,12 @@ export function useForwardRefsToParent(propName, getRefIdFn, ref) {
  *
  * @template {readonly any[]} [T=any[]]
  * @param {() => T} dependencies
- * @param {(...deps: T) => (() => void)|void} callback
- * @param {Object} [options]
- * @param {boolean} [options.initialRun=true] pass false to skip the first run (only actual
- *  changes fire)
+ * @param {import("@mail/utils/common/misc").OnChangeCallback<T>} callback
+ * @param {import("@mail/utils/common/misc").ChangeRunnerOptions} [options]
  */
 export function useOnChange(dependencies, callback, options) {
-    const runner = makeChangeRunner(callback, options);
-    useEffect(function runUseOnChange() {
-        runner.run(dependencies() ?? []);
-    });
+    const runner = makeChangeRunner(dependencies, callback, options);
+    useEffect(() => runner.run());
     onWillDestroy(() => runner.dispose());
 }
 

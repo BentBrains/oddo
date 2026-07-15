@@ -42,9 +42,7 @@ const StorePatch = {
             () => [this.ringingChannels.length > 0],
             function onChangeRingingChannels(shouldPlay) {
                 if (shouldPlay) {
-                    this.env.services["mail.sound_effects"].play("call-invitation", {
-                        loop: true,
-                    });
+                    this.env.services["mail.sound_effects"].play("call-invitation", { loop: true });
                     return () => this.env.services["mail.sound_effects"].stop("call-invitation");
                 }
             }
@@ -55,11 +53,10 @@ const StorePatch = {
         this.meetingViewOpened = false;
         this.onChange(
             () => [this.hasFullscreenUrl],
-            function onHasFullscreenUrlChanged(hasFullscreenUrl) {
-                if (!this.discuss?.hasRestoredThread) {
-                    return;
+            function onChangeHasFullscreenUrl(hasFullscreenUrl) {
+                if (this.discuss?.hasRestoredThread) {
+                    this.hasFullscreenUrlOnUpdate(hasFullscreenUrl);
                 }
-                this.hasFullscreenUrlOnUpdate(hasFullscreenUrl);
             }
         );
         /**
@@ -82,7 +79,7 @@ const StorePatch = {
                     ? this.rtc.localChannel?.invitationLink
                     : undefined,
             ],
-            function mirrorShareUrlInAddressBar(shareUrl) {
+            function onChangeShareUrl(shareUrl) {
                 callShareUrl = shareUrl;
                 router.replaceState({ fullscreen: this.hasFullscreenUrl ? true : undefined });
             }

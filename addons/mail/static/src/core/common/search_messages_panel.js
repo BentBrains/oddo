@@ -21,9 +21,7 @@ export class SearchMessagesPanel extends Component {
         this.messageSearch = this.env.messageSearch ?? useMessageSearch(this.props.thread);
         useOnChange(
             () => [this.props.thread],
-            () => {
-                this.env.searchMenu?.close();
-            },
+            () => this.env.searchMenu?.close(),
             { initialRun: false }
         );
     }

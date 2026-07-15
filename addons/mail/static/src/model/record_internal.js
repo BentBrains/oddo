@@ -542,6 +542,19 @@ export class RecordInternal {
                 // record insert done by materializing this very value) must
                 // not invalidate the computed.
                 void store._.updateInProgress();
+                if (!isRelation(Model, fieldName) && !Model._.fieldsEager.get(fieldName)) {
+                    // Lazy attr: keep the current value while parked. The SKIP
+                    // sentinel reads as a value change on this computed, and a
+                    // lazy attr's reader tracks this computed (@see proxyGet),
+                    // so it would re-run on every park/unpark toggle (once when
+                    // the cycle starts, once when it releases) even when the
+                    // settled value is unchanged. Returning the stored value
+                    // (untracked) keeps the computed stable across the toggle,
+                    // so observers re-run only on a real value change. Relations
+                    // (no backing signal) and eager attrs (reader tracks the
+                    // stored signal, not this computed) keep the sentinel.
+                    return untrack(() => this.fieldsSignal.get(fieldName)());
+                }
                 return SKIP_COMPUTE;
             }
             runCounter++;

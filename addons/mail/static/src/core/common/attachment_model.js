@@ -18,7 +18,8 @@ export class Attachment extends FileModelMixin(Record) {
                 if (!extension && name) {
                     this.extension = name.split(".").pop();
                 }
-            }
+            },
+            { immediate: true }
         );
         this.onChange(
             () => [

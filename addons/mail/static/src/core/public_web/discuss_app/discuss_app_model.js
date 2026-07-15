@@ -3,6 +3,17 @@ import { fields, Record } from "@mail/model/export";
 export class DiscussApp extends Record {
     static singleton = true;
 
+    setup() {
+        super.setup();
+        this.onChange(
+            () => [this.thread],
+            function onChangeThread(thread) {
+                this._threadOnUpdate(thread);
+            },
+            { immediate: true }
+        );
+    }
+
     INSPECTOR_WIDTH = 300;
     COMPACT_SIDEBAR_WIDTH = 60;
     /** @type {'notification'|'channel'|'chat'|'livechat'|'inbox'} */
@@ -14,10 +25,6 @@ export class DiscussApp extends Record {
     lastActiveId = fields.Attr(undefined, { localStorage: true });
     thread = fields.One("mail.thread", {
         inverse: "discussAppAsThread",
-        /** @this {import("models").DiscussApp} */
-        onUpdate() {
-            this._threadOnUpdate();
-        },
     });
     hasRestoredThread = false;
     sidebarWidth = fields.Attr(undefined, { localStorage: true });
@@ -27,8 +34,9 @@ export class DiscussApp extends Record {
         return true;
     }
 
-    _threadOnUpdate() {
-        this.lastActiveId = this.store["mail.thread"].localIdToActiveId(this.thread?.localId);
+    /** @param {import("models").Thread} thread */
+    _threadOnUpdate(thread) {
+        this.lastActiveId = this.store["mail.thread"].localIdToActiveId(thread?.localId);
     }
 }
 

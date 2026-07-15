@@ -532,7 +532,8 @@ export class Rtc extends Record {
                 this.lastActions = Object.fromEntries(
                     callActions.map((action) => [action.id, action.isActive])
                 );
-            }
+            },
+            { immediate: true }
         );
         this.linkVoiceActivationDebounce = debounce(this.linkVoiceActivation, 500);
         this.upgradeConnectionDebounce = debounce(this._upgradeConnection, 15000, true);
@@ -568,7 +569,8 @@ export class Rtc extends Record {
                     this.blurManager.edgeBlur = edgeBlurAmount;
                     this.blurManager.backgroundBlur = backgroundBlurAmount;
                 }
-            }
+            },
+            { immediate: true }
         );
         this.onChange(
             () => [this.store.settings.voiceActivationThreshold, this.store.settings.usePushToTalk],
@@ -1969,7 +1971,7 @@ export class Rtc extends Record {
 
     async setOutputDevice(deviceId) {
         const promises = [];
-        for (const session of this.localChannel.rtc_session_ids) {
+        for (const session of this.localChannel?.rtc_session_ids ?? []) {
             if (!session.audioElement) {
                 continue;
             }
@@ -2643,7 +2645,8 @@ export const rtcService = {
                     type: CROSS_TAB_HOST_MESSAGE.PIP_CHANGE,
                     changes: { isPipMode },
                 });
-            }
+            },
+            { immediate: true }
         );
         rtc.fullscreen = services["mail.fullscreen"];
         rtc.onChange(
@@ -2662,7 +2665,8 @@ export const rtcService = {
                         rtc.screenTrack.enabled = true;
                     }
                 }
-            }
+            },
+            { immediate: true }
         );
         browser.navigator.permissions?.query({ name: "microphone" }).then((status) => {
             rtc.microphonePermission = status.state;

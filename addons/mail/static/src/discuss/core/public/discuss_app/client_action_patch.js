@@ -18,7 +18,10 @@ patch(DiscussClientAction.prototype, {
         const channelId =
             pathname.match(/^\/discuss\/channel\/(\d+)$/)?.[1] ??
             pathname.match(/^\/chat\/(\d+)\/[^/]+$/)?.[1];
-        return channelId ? `discuss.channel_${channelId}` : null;
+        if (channelId) {
+            return `discuss.channel_${channelId}`;
+        }
+        return super.getActiveId(...arguments);
     },
     async restoreDiscussThread() {
         await super.restoreDiscussThread(...arguments);

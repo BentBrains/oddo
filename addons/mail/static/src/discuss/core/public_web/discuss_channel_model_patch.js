@@ -38,10 +38,10 @@ const discussChannelPatch = {
         this.isLocallyPinned = false;
         this.onChange(
             () => [this.isLocallyPinned, this.self_member_id?.is_pinned],
-            ([isLocallyPinned, is_pinned]) => {
+            (isLocallyPinned, is_pinned) => {
                 this.onPinStateUpdated(isLocallyPinned, is_pinned);
             },
-            { initialRun: false }
+            { immediate: true, initialRun: false }
         );
         this.lastSubChannelLoaded = fields.One("discuss.channel");
         this.loadSubChannelsDone = false;

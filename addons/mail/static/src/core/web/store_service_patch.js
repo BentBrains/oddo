@@ -22,9 +22,6 @@ const StorePatch = {
         this.activities_to_assign_count = undefined;
         /** @type {Object[]} */
         this.activityGroups = fields.Attr([], {
-            onUpdate() {
-                this.onUpdateActivityGroups();
-            },
             sort(g1, g2) {
                 /**
                  * Sort by model ID ASC but always place the activity group for "mail.activity" model at
@@ -36,11 +33,18 @@ const StorePatch = {
             },
         });
         this.onChange(
-            function globalCounterDeps() {
-                return [this.globalCounter];
+            // the server sends `false` (not an array) when there are no groups,
+            // so guard the spread; still fires on any content/reference change
+            () => [...(this.activityGroups || [])],
+            function onChangeActivityGroups() {
+                this.onUpdateActivityGroups();
             },
-            function onGlobalCounterChanged() {
-                this.updateAppBadge();
+            { immediate: true }
+        );
+        this.onChange(
+            () => [this.globalCounter],
+            function onChangeGlobalCounter(globalCounter) {
+                this.updateAppBadge(globalCounter);
             }
         );
     },
@@ -123,10 +127,11 @@ const StorePatch = {
             )
         );
     },
-    updateAppBadge() {
+    /** @param {number} [globalCounter=this.globalCounter] */
+    updateAppBadge(globalCounter = this.globalCounter) {
         if (unread_store) {
-            window.idbKeyval.set("unread", this.globalCounter, unread_store);
-            Promise.resolve(navigator.setAppBadge?.(this.globalCounter)).catch(() => {}); // FIXME: Illegal invocation error in HOOT
+            window.idbKeyval.set("unread", globalCounter, unread_store);
+            Promise.resolve(navigator.setAppBadge?.(globalCounter)).catch(() => {}); // FIXME: Illegal invocation error in HOOT
         }
     },
     /**

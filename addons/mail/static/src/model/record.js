@@ -407,10 +407,8 @@ export class Record {
      *
      * @template {any[]} T
      * @param {() => T} dependencies
-     * @param {(...deps: T) => (() => void)|void} callback
-     * @param {Object} [options]
-     * @param {boolean} [options.initialRun=true] pass false to skip the
-     *  first run (only actual changes fire)
+     * @param {import("@mail/utils/common/misc").OnChangeCallback<T>} callback
+     * @param {import("@mail/utils/common/misc").OnChangeOptions} [options]
      */
     onChange(dependencies, callback, options) {
         const record = this._raw ?? this;

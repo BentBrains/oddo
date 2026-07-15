@@ -48,7 +48,8 @@ export class DiscussChannel extends Record {
                         this.self_member_id.new_message_separator;
                     this.markedAsUnread = false;
                 }
-            }
+            },
+            { immediate: true }
         );
         this.onChange(
             () => [
@@ -74,7 +75,8 @@ export class DiscussChannel extends Record {
                     this.open_chat_window = undefined;
                     this.openChatWindow({ focus: true, highlight: this.chatWindow?.isOpen });
                 }
-            }
+            },
+            { immediate: true }
         );
     }
 

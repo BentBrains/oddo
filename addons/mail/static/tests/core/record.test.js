@@ -571,7 +571,7 @@ test("Set on attr should invoke onChange", async () => {
     message.onChange(
         () => [message.body],
         () => expect.step("BODY_CHANGED"),
-        { initialRun: false }
+        { immediate: true, initialRun: false }
     );
     expect.verifySteps([]);
     message.update({ body: "test1" });

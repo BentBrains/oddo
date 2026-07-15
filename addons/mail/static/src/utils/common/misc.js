@@ -1,4 +1,4 @@
-import { immediateEffect, plugin, untrack, useEffect, useScope } from "@odoo/owl";
+import { effect, immediateEffect, plugin, untrack, useEffect, useScope } from "@odoo/owl";
 
 import { AssetsLoadingError, getBundle } from "@web/core/assets";
 import { memoize } from "@web/core/utils/functions";
@@ -91,29 +91,59 @@ export function isDragSourceExternalFile(dataTransfer) {
 }
 
 /**
- * Shared runner behind `onChange`/`useOnChange`: compares the dependency
- * values (same values = no callback), calls the callback untracked with
- * them, and manages the cleanup it may return (invoked before the next
- * callback and on dispose).
+ * Callback for the `onChange` family: receives the current dependency values
+ * and may return a cleanup function, invoked before the next call and on
+ * dispose.
  *
  * @template {any[]} T
- * @param {(...deps: T) => (() => void)|void} callback
- * @param {Object} [options]
- * @param {boolean} [options.initialRun=true] pass false to skip the first
- *  run (only actual changes fire)
- * @returns {{ run: (deps: T) => void, dispose: () => void }}
+ * @typedef {(...deps: T) => (() => void)|void} OnChangeCallback
  */
-export function makeChangeRunner(callback, { initialRun = true } = {}) {
+
+/**
+ * Options shared by `makeChangeRunner`/`useOnChange`.
+ *
+ * @typedef {Object} ChangeRunnerOptions
+ * @property {boolean} [initialRun=true] pass false to skip the first run
+ *  (only actual changes fire)
+ */
+
+/**
+ * Options for `onChange`/`Record.onChange`: `ChangeRunnerOptions` plus the
+ * choice of effect flavour.
+ *
+ * @typedef {ChangeRunnerOptions & { immediate?: boolean }} OnChangeOptions
+ * @property {boolean} [immediate=false] use owl's synchronous
+ *  `immediateEffect` instead of the default batched `effect`
+ */
+
+/**
+ * Shared runner behind the `onChange` family: compares the dependency values
+ * (same values = no callback), calls the callback untracked with them, and
+ * manages the cleanup it may return (invoked before the next callback and on
+ * dispose).
+ *
+ * @template {any[]} T
+ * @param {() => T} dependencies returns the tracked dependency values; the
+ *  runner seeds a baseline from it (untracked) at registration and reads it on
+ *  each run
+ * @param {OnChangeCallback<T>} callback
+ * @param {ChangeRunnerOptions} [options]
+ * @returns {{ run: () => void, dispose: () => void }}
+ */
+export function makeChangeRunner(dependencies, callback, { initialRun = true } = {}) {
     let firstRun = true;
-    let lastDeps;
+    // Baseline captured at registration (untracked), so a run fires only on a
+    // real change from it (while `initialRun` keeps its meaning).
+    let lastDeps = untrack(() => dependencies() ?? []);
     let cleanup;
     return {
-        run(deps) {
+        run() {
+            const deps = dependencies() ?? [];
             const changed =
-                !lastDeps ||
-                deps.length !== lastDeps.length ||
-                deps.some((dep, i) => dep !== lastDeps[i]);
-            const shouldRun = (initialRun || !firstRun) && changed;
+                deps.length !== lastDeps.length || deps.some((dep, i) => dep !== lastDeps[i]);
+            // The first run fires on the initial run (when initialRun) or on an
+            // actual change from the baseline; later runs fire on change.
+            const shouldRun = (initialRun && firstRun) || changed;
             firstRun = false;
             lastDeps = deps;
             if (!shouldRun) {
@@ -154,17 +184,16 @@ export function makeChangeRunner(callback, { initialRun = true } = {}) {
  *
  * @template {any[]} T
  * @param {() => T} dependencies
- * @param {(...deps: T) => (() => void)|void} callback
- * @param {Object} [options]
- * @param {boolean} [options.initialRun=true] pass false to skip the first
- *  run (only actual changes fire)
+ * @param {OnChangeCallback<T>} callback
+ * @param {OnChangeOptions} [options]
  * @returns {Function} dispose function
  */
-export function onChange(dependencies, callback, options) {
-    const runner = makeChangeRunner(callback, options);
+export function onChange(dependencies, callback, { immediate, ...options } = {}) {
+    const runner = makeChangeRunner(dependencies, callback, options);
+    const effectFn = immediate ? immediateEffect : effect;
     const disposeFn = untrack(() =>
-        immediateEffect(function runOnChange() {
-            runner.run(dependencies() ?? []);
+        effectFn(function runOnChange() {
+            runner.run();
         })
     );
     return () => {

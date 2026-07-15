@@ -21,17 +21,11 @@ export const callInvitationsService = {
     start(env, services) {
         /** @type {import("models").Store} */
         const store = services["mail.store"];
-        let removeOverlay;
         store.onChange(
-            () => [store.ringingChannels.length],
-            (length) => {
-                if (length > 0) {
-                    if (!removeOverlay) {
-                        removeOverlay = services.overlay.add(CallInvitations, {});
-                    }
-                } else {
-                    removeOverlay?.();
-                    removeOverlay = undefined;
+            () => [store.ringingChannels.length > 0],
+            (hasRingingChannels) => {
+                if (hasRingingChannels) {
+                    return services.overlay.add(CallInvitations, {});
                 }
             }
         );
