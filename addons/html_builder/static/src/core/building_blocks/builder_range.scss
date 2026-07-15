@@ -1,4 +1,6 @@
 .o-hb-range {
+    width: 100%;
+
     .popover & {
         --o-hb-range-thumb-color: var(--o-hb-range-thumb-color-popover, #{$o-we-bg-darkest});
     }
