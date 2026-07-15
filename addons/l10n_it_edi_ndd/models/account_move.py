@@ -111,3 +111,17 @@ class AccountMove(models.Model):
             self.l10n_it_document_type = document_type
 
         return self
+
+    def _l10n_it_edi_base_export_check(self):
+        """ Warnings can be ignored by setting `l10n_it_document_type == 'TD07'` """
+        errors = super()._l10n_it_edi_base_export_check()
+        td07_moves = self.filtered(lambda move:
+            move._l10n_it_edi_is_simplified_document_type(move.l10n_it_document_type.code)
+        )
+        if td07_moves and (td07_errors := {
+            k: v
+            for k, v in td07_moves._l10n_it_edi_is_simplified_checks().items()
+            if v.get('level', 'warning') == 'error'
+        }):
+            errors.update(td07_errors)
+        return errors
