@@ -120,19 +120,6 @@ owl.useComponent = function useComponent() {
 };
 
 /**
- * @param {HTMLElement} target
- * @param {string} eventName
- * @param {Function} handler
- * @param {any} eventParams
- */
-owl.useExternalListener = function useExternalListener(target, eventName, handler, eventParams) {
-    const node = owl.useScope();
-    const boundHandler = handler.bind(node.component);
-    owl.onMounted(() => target.addEventListener(eventName, boundHandler, eventParams));
-    owl.onWillUnmount(() => target.removeEventListener(eventName, boundHandler, eventParams));
-};
-
-/**
  * @param {Function} effect
  * @param {() => any[]} computeDependencies
  */
