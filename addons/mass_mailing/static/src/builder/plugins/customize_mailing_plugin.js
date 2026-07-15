@@ -6,8 +6,8 @@ import {
     CUSTOMIZE_MAILING_VARIABLES,
     CUSTOMIZE_MAILING_VARIABLES_DEFAULTS,
 } from "@mass_mailing/builder/plugins/customize_mailing_variables";
-import { splitSelectorAroundCommasOutsideParentheses } from "@mail/views/web/fields/html_mail_field/convert_inline";
 import { getCSSVariableValue } from "@html_editor/utils/formatting";
+import { parseCssText, parseSelector } from "@mail/convert_inline/css_parsers";
 
 const RE_SELECTOR_ENDS_WITH_GT_STAR = />\s*\*\s*$/;
 export const PRIORITY_STYLES = {
@@ -124,8 +124,13 @@ export class CustomizeMailingPlugin extends Plugin {
     parseDesignElement(styleEl) {
         const rules = [...styleEl.sheet.cssRules];
         for (const rule of rules) {
-            for (const selector of splitSelectorAroundCommasOutsideParentheses(rule.selectorText)) {
-                for (const property of rule.style) {
+            const selectorList = parseSelector(rule.selectorText);
+            for (const complexSelector of selectorList) {
+                const selector = complexSelector.selector;
+                const propertyNames = parseCssText(rule.style.cssText).map(
+                    (property) => property.name
+                );
+                for (const property of propertyNames) {
                     const selectors =
                         property !== "font-family"
                             ? [selector]
@@ -171,13 +176,13 @@ export class CustomizeMailingPlugin extends Plugin {
      * Ensure that FontAwesome icons are not impacted by font-family selectors
      */
     transformFontFamilySelector(selector) {
-        if (selector.trim().endsWith(":not(.fa)")) {
+        if (selector.trim().endsWith(":not(.fa,.oi)")) {
             return [selector];
         }
         if (!selector.endsWith("*")) {
-            return [`${selector.trim()}:not(.fa)`, `${selector.trim()} :not(.fa)`];
+            return [`${selector.trim()}:not(.fa,.oi)`, `${selector.trim()} :not(.fa,.oi)`];
         } else if (RE_SELECTOR_ENDS_WITH_GT_STAR.test(selector)) {
-            return [`${selector.replace(RE_SELECTOR_ENDS_WITH_GT_STAR, "").trim()} :not(.fa)`];
+            return [`${selector.replace(RE_SELECTOR_ENDS_WITH_GT_STAR, "").trim()} :not(.fa,.oi)`];
         }
     }
 
