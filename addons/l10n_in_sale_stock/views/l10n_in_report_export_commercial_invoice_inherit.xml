@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="l10n_in_report_export_commercial_invoice_delivery_inherit" inherit_id="l10n_in.report_export_commercial_invoice_doc">
+
+        <xpath expr="//div[@name='total_in_words']" position="after">
+            <t t-set="valid_packages" t-value="o.sudo().invoice_line_ids.sale_line_ids.order_id.picking_ids.filtered(lambda p: p.state != 'cancel').move_line_ids.result_package_id.filtered(lambda p: 'shipping_weight' in p._fields and p.shipping_weight > 0)"/>
+
+            <div class="row mt-4" name="delivery_info" t-if="valid_packages">
+                <div class="col-8">
+                    <table class="table table-sm table-bordered border-dark w-100" name="delivery_table">
+                        <thead class="text-center text-uppercase small">
+                            <tr>
+                                <th name="th_package_type">Package Type</th>
+                                <th name="th_gross_weight">Shipping Weight</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="valid_packages" t-as="package" class="text-center" name="package_row">
+                                <td t-out="package.package_type_id.name if 'package_type_id' in package._fields and package.package_type_id else 'Box'"/>
+                                <td><span t-out="package.shipping_weight"/> kg</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </xpath>
+
+    </template>
+</odoo>

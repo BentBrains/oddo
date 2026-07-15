@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="l10n_in_report_export_commercial_invoice_edi_inherit" inherit_id="l10n_in.report_export_commercial_invoice_doc">
+
+        <xpath expr="//div[hasclass('page')]" position="before">
+            <t t-set="edi_json" t-value="o._get_l10n_in_edi_response_json() if o.l10n_in_edi_status == 'sent' else {}"/>
+        </xpath>
+
+        <xpath expr="//div[@name='edi_qr_code']" position="inside">
+            <t t-if="edi_json and edi_json.get('SignedQRCode')">
+                <div class="row align-items-center w-100 m-0" name="edi_irn_qr_container">
+
+                    <div class="col-8 text-start fw-bold small text-break ps-1 pe-2" name="irn_section">
+                        IRN:<br/>
+                        <span class="fw-normal" t-out="edi_json.get('Irn', '')"/>
+                    </div>
+
+                    <div class="col-4 text-end" name="qr_code_section">
+                        <img t-att-src="'/report/barcode/?barcode_type=QR&amp;value=%s&amp;width=100&amp;height=100&amp;quiet=0' % edi_json['SignedQRCode']"
+                             alt="QR Code"
+                             class="me-3"
+                             width="85"
+                             height="85"/>
+                    </div>
+
+                </div>
+            </t>
+        </xpath>
+
+        <xpath expr="//div[@name='due_date']" position="after">
+            <div class="col-2" name="ack_no" t-if="edi_json and edi_json.get('AckNo')">
+                <strong>Acknowledgement</strong><br/>
+                <span t-out="edi_json.get('AckNo', '')"/>
+            </div>
+        </xpath>
+
+    </template>
+</odoo>
