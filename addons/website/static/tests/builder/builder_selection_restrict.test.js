@@ -246,3 +246,20 @@ test("the selection should be restricted to the innermost uncrossable element wh
         )
     );
 });
+
+test("the selection is restricted when the uncrossable element has no previous element sibling", async () => {
+    const { getEditableContent } = await setupWebsiteBuilder(
+        `<div>Salut<div><p>text</p></div></div>`
+    );
+    const editableContent = getEditableContent();
+    const parentEl = editableContent.firstElementChild;
+    setSelection({
+        anchorNode: parentEl.firstChild,
+        anchorOffset: 0,
+        focusNode: parentEl.lastChild,
+        focusOffset: 1,
+        isMouseEventSimulated: true,
+    });
+    await animationFrame();
+    expect(getContent(editableContent)).toBe(`<div>[Salut]<div><p>text</p></div></div>`);
+});
