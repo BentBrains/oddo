@@ -1429,7 +1429,9 @@ class SaleOrder(models.Model):
 
                 delta_amount = 0
                 for order_line in self.order_line:
-                    if not order_line.is_downpayment:
+                    if not order_line.is_downpayment or order_line.discount:
+                        # Do not round correct downpayment lines where a discount
+                        # was added afterward
                         continue
                     inv_amt = order_amt = 0
                     for invoice_line in order_line.invoice_lines:
