@@ -116,13 +116,22 @@ class GoogleCalendarSync(models.AbstractModel):
         if self.env.context.get('archive_on_error') and self._active_name:
             synced.write({self._active_name: False})
             self = self - synced
-        elif synced:
+        elif synced and self._archive_google_synced_records_on_unlink():
             # Since we can not delete such an event (see method comment), we archive it.
             # Notice that archiving an event will delete the associated event on Google.
             # Then, since it has been deleted on Google, the event is also deleted on Odoo DB (_sync_google2odoo).
             self.action_archive()
             return True
         return super().unlink()
+
+    def _archive_google_synced_records_on_unlink(self):
+        """Return whether synced records should be archived instead of deleted.
+
+        Calendar events need archiving so a later Google-to-Odoo sync can remove
+        the local record once Google reports it cancelled. Models that handle the
+        Google deletion before unlinking can override this and allow a real unlink.
+        """
+        return True
 
     def _from_google_ids(self, google_ids):
         if not google_ids:
