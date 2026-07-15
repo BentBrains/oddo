@@ -423,6 +423,7 @@ class Website(models.Model):
     def _prepare_sale_order_values(self, partner_sudo):
         self.ensure_one()
         addr = partner_sudo.address_get(['delivery', 'invoice'])
+        fiscal_position = self.fiscal_position_id
         if not request.website.is_public_user():
             last_sale_order = self.env['sale.order'].sudo().search(
                 [('partner_id', '=', partner_sudo.id), ('website_id', '=', self.id)],
@@ -443,6 +444,10 @@ class Website(models.Model):
                 ):
                     addr['invoice'] = partner_invoice.id
 
+                fiscal_position = self.env['account.fiscal.position'].sudo().with_company(
+                    self.company_id
+                )._get_fiscal_position(partner_invoice, partner_shipping).sudo(False)
+
         affiliate_id = request.session.get('affiliate_id')
         salesperson_user_sudo = self.env['res.users'].sudo().browse(affiliate_id).exists()
         if not salesperson_user_sudo:
@@ -451,7 +456,7 @@ class Website(models.Model):
         values = {
             'company_id': self.company_id.id,
 
-            'fiscal_position_id': self.fiscal_position_id.id,
+            'fiscal_position_id': fiscal_position.id,
             'partner_id': partner_sudo.id,
             'partner_invoice_id': addr['invoice'],
             'partner_shipping_id': addr['delivery'],
