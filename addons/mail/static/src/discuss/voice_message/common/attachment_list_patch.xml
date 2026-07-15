@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-inherit="mail.AttachmentList" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o-mail-AttachmentCard')]" position="after">
+            <VoicePlayerControls t-if="attachment.voice" attachment="attachment"/>
+        </xpath>
         <xpath expr="//div[hasclass('o-mail-AttachmentCard-info')]" position="replace">
             <t t-if="attachment.voice">
                 <VoicePlayer attachment="attachment"/>
@@ -9,6 +12,10 @@
         </xpath>
         <xpath expr="(//div[@t-if='!this.isMobileOS'])" position="attributes">
             <attribute name="t-if">!this.isMobileOS and !attachment.voice</attribute>
+        </xpath>
+        <xpath expr="//div[@t-else=''][hasclass('o_image')]" position="attributes">
+            <attribute name="class"/>
+            <attribute name="t-att-class">attachment.voice ? 'o-mail-VoicePlayer-mic fa fa-microphone fs-1 text-primary' : 'o_image'</attribute>
         </xpath>
     </t>
 </templates>

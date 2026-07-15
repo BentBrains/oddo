@@ -2,25 +2,27 @@
 <templates xml:space="preserve">
 
     <t t-name="mail.VoicePlayer">
-        <div class="o-mail-VoicePlayer d-flex align-items-center my-1 position-relative">
-            <t t-set="playOrPause"><t t-if="this.state.repeat">Repeat</t><t t-elif="this.state.playing">Pause</t><t t-else="">Play</t></t>
-            <button class="border-0 btn shadow-none rounded-pill fa fa-fw ms-2 me-3 bg-200"
-                t-att-class="{
-                    'fa-stop text-danger btn-sm': this.state.playing,
-                    'btn-light btn-sm': !this.state.playing,
-                    'fa-play': !this.state.playing and !this.state.repeat,
-                    'fa-repeat': !this.state.playing and this.state.repeat,
-                }"
-                t-att-title="playOrPause" t-on-click.stop="() => this.onClickPlayPause()"/>
-            <div class="o-mail-VoicePlayer-wrapper">
-                <div t-custom-ref="wrapper" class="h-100 position-relative">
-                    <div class="o-mail-VoicePlayer-drawer position-absolute top-0 bottom-0 overflow-hidden" t-custom-ref="drawer">
+        <div class="o-mail-VoicePlayer o-mail-AttachmentCard-info d-flex align-items-center px-2 py-1 bg-200 rounded-bottom-3"
+            t-att-class="{ 'o-showControls': this.state.showControls }">
+            <div class="o-mail-VoicePlayer-wave position-absolute z-2 d-flex flex-column">
+                <div class="o-mail-VoicePlayer-wrapper w-100 flex-grow-1 position-relative" t-custom-ref="wrapper">
+                    <div class="o-mail-VoicePlayer-drawer position-absolute top-0 bottom-0 overflow-hidden z-1" t-custom-ref="drawer">
                         <canvas class="position-absolute" t-custom-ref="progress"/>
                     </div>
                     <canvas class="position-absolute" t-custom-ref="wave"/>
                 </div>
+                <span class="o-mail-VoicePlayer-time align-self-end text-muted small">
+                    <t t-out="this.state.currentTime"/> / <t t-out="this.state.totalTime"/>
+                </span>
             </div>
-            <div class="mx-2 text-muted" style="font-variant-numeric: tabular-nums;"><t t-out="this.state.visualTime"/></div>
+            <div class="o-mail-AttachmentCard-image position-relative me-2 flex-shrink-0">
+                <i class="fa fa-microphone fs-4 o-mail-VoicePlayer-mic position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center text-primary"/>
+                <button class="o-mail-VoicePlayer-play btn p-0 border-0 shadow-none position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center fa fs-4 text-primary"
+                    t-att-class="this.playIconClass" t-att-title="this.playTitle"
+                    t-on-click.stop="() => this.onClickPlayPause()"/>
+            </div>
+            <div t-if="this.props.attachment.name" class="text-truncate align-items-center fw-bold" t-out="this.props.attachment.name"/>
+            <audio t-ref="this.audioRef" class="d-none" preload="auto"/>
         </div>
     </t>
 
