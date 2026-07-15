@@ -5,12 +5,12 @@
            <FloorPlanEditorNavBar  t-if="this.floorPlanStore?.isEditToolbarVisible()"/>
        </xpath>
         <xpath expr="//DropdownItem/i[hasclass('fa-chevron-left')]/.." position="before">
-            <t t-if="this.pos.router.state.current == 'FloorScreen' and this.ui.isSmall">
+            <t t-if="this.pos.router.current() == 'FloorScreen' and this.ui.isSmall">
                 <DropdownItem t-if="this.showEditPlanButton and this.pos.config.floor_ids.length" onSelected="() => this.floorPlanStore.startEditMode()">
                     <i class="fa fa-fw fa-pencil-square-o" aria-hidden="true" /> Edit Plan
                 </DropdownItem>
             </t>
-            <DropdownItem t-if="this.pos.router.state.current == 'FloorScreen'" onSelected="() => this.onSwitchButtonClick()">
+            <DropdownItem t-if="this.pos.router.current() == 'FloorScreen'" onSelected="() => this.onSwitchButtonClick()">
                 <i class="fa fa-fw fa-eye" aria-hidden="true" /> Switch Floor View
             </DropdownItem>
         </xpath>

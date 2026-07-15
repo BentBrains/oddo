@@ -1,8 +1,8 @@
 import { registry } from "@web/core/registry";
-import { Reactive } from "@web/core/utils/reactive";
 import { browser } from "@web/core/browser/browser";
 import { escapeRegExp } from "@web/core/utils/strings";
 import { zip } from "@web/core/utils/arrays";
+import { signal, Plugin, computed } from "@odoo/owl";
 
 const parseParams = (matches, paramSpecs) =>
     Object.fromEntries(
@@ -19,26 +19,26 @@ const parseParams = (matches, paramSpecs) =>
         })
     );
 
-export class PosRouter extends Reactive {
-    static serviceDependencies = [];
-
-    constructor(...args) {
-        super(...args);
-        this.setup(...args);
-    }
+export class PosRouter extends Plugin {
+    registeredRoutes = signal.Map(new Map());
+    path = signal(window.location.pathname);
+    params = signal({});
+    current = signal(null);
+    previous = signal(null);
+    historyPage = signal(null);
+    page = computed(() => {
+        const posPage = registry.category("pos_pages").get(this.current());
+        return {
+            name: posPage.name,
+            component: posPage.component,
+            params: this.params(),
+        };
+    });
 
     setup(env) {
-        this.path = window.location.pathname;
-        this.registeredRoutes = {};
         this.popStateCallback = null;
-        this.state = {
-            params: {},
-            current: null,
-            previous: null,
-        };
-
         window.addEventListener("popstate", (event) => {
-            this.path = window.location.pathname;
+            this.path.set(window.location.pathname);
             this.matchURL();
             this.popStateCallback && this.popStateCallback(event);
         });
@@ -47,27 +47,17 @@ export class PosRouter extends Reactive {
         this.matchURL();
     }
 
-    get page() {
-        const page = registry.category("pos_pages").get(this.state.current);
-        const params = this.state.params;
-        return {
-            name: page.name,
-            component: page.component,
-            params,
-        };
-    }
-
     initRegisteredRoutes() {
         const pages = registry.category("pos_pages").getAll();
         for (const { name, route } of pages) {
             const paramStrings = route.match(/\{\w+:\w+\}/g);
 
             if (!paramStrings) {
-                this.registeredRoutes[name] = {
+                this.registeredRoutes().set(name, {
                     route,
                     paramSpecs: [],
                     regex: new RegExp(`^${route}$`),
-                };
+                });
                 continue;
             }
 
@@ -83,12 +73,12 @@ export class PosRouter extends Reactive {
                     .join("([^/]+)")}$`
             );
 
-            this.registeredRoutes[name] = { route, regex, paramSpecs };
+            this.registeredRoutes().set(name, { route, regex, paramSpecs });
         }
     }
 
     back() {
-        if (!this.historyPage.length) {
+        if (!this.historyPage().length) {
             this.navigate("LoginScreen", {
                 configId: odoo.pos_config_id,
             });
@@ -96,8 +86,8 @@ export class PosRouter extends Reactive {
         }
 
         history.back();
-        this.path = window.location.pathname;
-        this.state.previous = window.location.pathname;
+        this.path.set(window.location.pathname);
+        this.previous.set(window.location.pathname);
     }
 
     close() {
@@ -105,28 +95,28 @@ export class PosRouter extends Reactive {
     }
 
     matchURL(props = {}) {
-        const path = this.path;
+        const path = this.path();
 
-        for (const [routeName, { regex, paramSpecs }] of Object.entries(this.registeredRoutes)) {
+        for (const [routeName, { regex, paramSpecs }] of this.registeredRoutes()) {
             const match = path.match(regex);
             if (match) {
                 const parsedParams = parseParams(match.slice(1), paramSpecs);
-                this.state.current = routeName;
-                this.state.params = { ...props, ...parsedParams };
+                this.current.set(routeName);
+                this.params.set({ ...props, ...parsedParams });
                 return;
             }
         }
 
         // In case no route matches, we default to the LoginScreen
-        this.state.current = "LoginScreen";
+        this.current.set("LoginScreen");
     }
 
     getRoute(routeName) {
         try {
-            const { route } = this.registeredRoutes[routeName];
+            const { route } = this.registeredRoutes().get(routeName);
             return route;
         } catch {
-            const { route } = this.registeredRoutes["ProductScreen"];
+            const { route } = this.registeredRoutes().get("ProductScreen");
             return route;
         }
     }
@@ -141,21 +131,14 @@ export class PosRouter extends Reactive {
         );
 
         history.pushState({}, "", url);
-        this.path = window.location.pathname;
-        this.historyPage = this.path;
+        this.path.set(window.location.pathname);
+        this.historyPage.set(this.path());
         this.matchURL(routeParams);
     }
 
     registerRoutes(routes) {
-        Object.assign(this.registeredRoutes, routes);
+        Object.entries(routes).forEach(([key, value]) => {
+            this.registeredRoutes().set(key, value);
+        });
     }
 }
-
-export const PosRouterService = {
-    dependencies: PosRouter.serviceDependencies,
-    async start(env, deps) {
-        return new PosRouter(env, deps);
-    },
-};
-
-registry.category("services").add("pos_router", PosRouterService);
