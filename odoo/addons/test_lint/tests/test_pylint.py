@@ -12,6 +12,12 @@ except ImportError:
     pylint = None
 import subprocess
 
+<<<<<<< 3393c5e57159e1749a52b35a092848d6ee5af953
+||||||| 6aca71c9522b3be5b221847e8b005f233d3ea872
+from odoo.tests.common import TransactionCase
+=======
+from odoo.tests.common import TransactionCase, no_retry
+>>>>>>> e17ec4c03516b0c24a606860af21d841725abd36
 from odoo import tools
 from odoo.modules import get_modules, get_module_path
 from odoo.tests import TransactionCase
@@ -22,6 +28,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 _logger = logging.getLogger(__name__)
 
 
+@no_retry
 class TestPyLint(TransactionCase):
     def _skip_test(self, reason):
         _logger.warning(reason)
