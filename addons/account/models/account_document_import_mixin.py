@@ -2,6 +2,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 import difflib
 import io
+import re
 import itertools
 import logging
 from lxml import etree
@@ -15,6 +16,13 @@ from odoo.tools.mimetypes import guess_mimetype
 from odoo.tools.pdf import OdooPdfFileReader, PdfReadError
 
 _logger = logging.getLogger(__name__)
+
+REMOVE_EMBEDDED_DOCUMENT_BINARY_OBJECT_RE = re.compile(
+    rb'(<(?P<tag>(?:[A-Za-z_][A-Za-z0-9_.-]*:)?EmbeddedDocumentBinaryObject)\b[^<>]*>)'
+    rb'(?P<data>.*?)'
+    rb'(</(?P=tag)\s*>)',
+    re.DOTALL,
+)
 
 
 def _can_commit():
@@ -490,8 +498,14 @@ class AccountDocumentImportMixin(models.AbstractModel):
         ):
             try:
                 return etree.fromstring(file_data['raw'], parser=etree.XMLParser(remove_comments=True, resolve_entities=False))
-            except etree.ParseError as e:
-                _logger.info('Error when reading the xml file "%s": %s', file_data['name'], e)
+            except etree.ParseError:
+                try:
+                    return etree.fromstring(
+                        REMOVE_EMBEDDED_DOCUMENT_BINARY_OBJECT_RE.sub(b'', file_data['raw']),
+                        parser=etree.XMLParser(remove_comments=True, resolve_entities=False),
+                    )
+                except etree.ParseError as e:
+                    _logger.info('Error when reading the xml file "%s": %s', file_data['name'], e)
 
     @api.model
     def _unwrap_attachments(self, files_data, recurse=True):
