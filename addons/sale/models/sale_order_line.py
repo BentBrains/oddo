@@ -211,7 +211,7 @@ class SaleOrderLine(models.Model):
         check_company=True,
         domain="[('type_tax_use', '=', 'sale'), ('country_id', '=', tax_country_id)]",
     )
-    document_tax_mode = fields.Selection(related='order_id.document_tax_mode')
+    document_tax_mode = fields.Selection(related="order_id.document_tax_mode")
 
     # Tech field caching pricelist rule used for price & discount computation
     pricelist_item_id = fields.Many2one(
@@ -408,6 +408,20 @@ class SaleOrderLine(models.Model):
     mandatory_product = fields.Boolean(
         string="Is Product Mandatory", compute="_compute_mandatory_product"
     )
+    section_qty = fields.Float(
+        string="Section Quantity",
+        digits="Product Unit",
+        compute="_compute_section_qty",
+        store=True,
+        readonly=False,
+    )  # The total quantity of the section
+    section_uom_id = fields.Many2one(
+        comodel_name="uom.uom",
+        string="Section Unit of Measure",
+        compute="_compute_section_uom",
+        store=True,
+        readonly=False,
+    )  # The unit of measure of the section
 
     # === COMPUTE METHODS ===#
 
@@ -744,7 +758,9 @@ class SaleOrderLine(models.Model):
         price = line._get_display_price()
         product_taxes = line.product_id.taxes_id._filter_taxes_by_company(line.company_id)
         price_unit = line.product_id._get_tax_included_unit_price_from_price(
-            price, product_taxes=product_taxes, fiscal_position=line.order_id.fiscal_position_id,
+            price,
+            product_taxes=product_taxes,
+            fiscal_position=line.order_id.fiscal_position_id,
             document_tax_mode=line.document_tax_mode,
         )
         price_unit = line.product_id._adapt_price_unit_to_document_tax_mode(
@@ -1561,6 +1577,22 @@ class SaleOrderLine(models.Model):
         self.mandatory_product = (
             self.env["ir.config_parameter"].sudo().get_bool("sale.mandatory_product")
         )
+
+    @api.depends("display_type")
+    def _compute_section_qty(self):
+        for line in self:
+            if line.display_type in ("line_section", "line_subsection"):
+                line.section_qty = 1.0
+            else:
+                line.section_qty = False
+
+    @api.depends("display_type")
+    def _compute_section_uom(self):
+        for line in self:
+            if line.display_type in ("line_section", "line_subsection"):
+                line.section_uom_id = self.env.ref("uom.product_uom_unit").id
+            else:
+                line.section_uom_id = False
 
     # === CONSTRAINT METHODS ===#
 

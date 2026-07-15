@@ -782,6 +782,11 @@
                                         <t t-if="not show_section_total">
                                             <t t-set="section_name_colspan" t-value="99"/>
                                         </t>
+                                        <t t-set="default_section_uom" t-value="sale_order.env.ref('uom.product_uom_unit')"/>
+                                        <t
+                                            t-set="show_section_qty_uom"
+                                            t-value="line.section_qty != 1 or line.section_uom_id != default_section_uom"
+                                        />
                                         <!-- Some columns (e.g. Discount and Unit Price)
                                         are not displayed on smaller viewports -->
                                         <td
@@ -799,6 +804,13 @@
                                             t-att-style="padding_style"
                                         >
                                             <span t-field="line.name"/>
+                                            <span
+                                                t-if="show_section_qty_uom"
+                                                class="text-muted fw-normal ms-1"
+                                            >(<span
+                                                t-field="line.section_qty"
+                                                t-options="{'widget': 'float', 'min_precision': 0}"
+                                            /> <span t-field="line.section_uom_id"/>)</span>
                                         </td>
                                         <td
                                             name="td_section_name_sm"
@@ -807,6 +819,13 @@
                                             t-att-style="padding_style"
                                         >
                                             <span t-field="line.name"/>
+                                            <span
+                                                t-if="show_section_qty_uom"
+                                                class="text-muted fw-normal ms-1"
+                                            >(<span
+                                                t-field="line.section_qty"
+                                                t-options="{'widget': 'float', 'min_precision': 0}"
+                                                /> <span t-field="line.section_uom_id"/>)</span>
                                         </td>
                                         <td
                                             name="td_section_name"
@@ -815,6 +834,13 @@
                                             t-att-style="padding_style"
                                         >
                                             <span t-field="line.name"/>
+                                            <span
+                                                t-if="show_section_qty_uom"
+                                                class="text-muted fw-normal ms-1"
+                                            >(<span
+                                                t-field="line.section_qty"
+                                                t-options="{'widget': 'float', 'min_precision': 0}"
+                                                /> <span t-field="line.section_uom_id"/>)</span>
                                         </td>
                                         <td
                                             t-if="show_section_total"
@@ -977,7 +1003,8 @@
                                             </span>
                                         </td>
                                         <td name="td_section_group_quantity" class="text-end text-nowrap">
-                                            <span>1.00 Units</span>
+                                            <span t-field="line.section_qty" t-options="{'widget': 'float', 'decimal_precision': 'Product Unit of Measure'}"/>
+                                            <span t-field="line.section_uom_id"/>
                                         </td>
                                         <td name="td_section_group_priceunit" class="d-none d-sm-table-cell text-end text-nowrap">
                                             <span
