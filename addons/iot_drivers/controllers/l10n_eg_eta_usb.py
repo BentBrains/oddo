@@ -119,7 +119,7 @@ class EtaUsbController(http.Controller):
             session.closeSession()
 
     @route.iot_route('/hw_l10n_eg_eta/sign', type='http', cors='*', csrf=False, methods=['POST'])
-    def eta_sign(self, pin, access_token, invoices):
+    def eta_sign(self, pin, access_token, invoice_json):
         """Check if the access_token is valid and sign the invoices accessing the usb key with the pin.
 
         :param pin: pin of the token
@@ -137,17 +137,12 @@ class EtaUsbController(http.Controller):
             cert_id = session.getAttributeValue(cert, [PyKCS11.CKA_ID])[0]
             priv_key = session.findObjects([(PyKCS11.CKA_CLASS, PyKCS11.CKO_PRIVATE_KEY), (PyKCS11.CKA_ID, cert_id)])[0]
 
-            invoice_dict = dict()
-            invoices = json.loads(invoices)
-            for invoice, eta_inv in invoices.items():
-                to_sign = base64.b64decode(eta_inv)
-                signed_data = session.sign(priv_key, to_sign, PyKCS11.Mechanism(PyKCS11.CKM_SHA256_RSA_PKCS))
-                invoice_dict[invoice] = base64.b64encode(bytes(signed_data)).decode()
+            invoice_json = json.loads(invoice_json)
+            to_sign = base64.b64decode(invoice_json)
+            signed_data = session.sign(priv_key, to_sign, PyKCS11.Mechanism(PyKCS11.CKM_SHA256_RSA_PKCS))
+            signed_data = base64.b64encode(bytes(signed_data)).decode()
 
-            payload = {
-                'invoices': json.dumps(invoice_dict),
-            }
-            return json.dumps(payload)
+            return json.dumps({'invoice_json': json.dumps(signed_data)})
         except Exception as ex:
             _logger.exception('Error while signing invoices')
             return _get_error_template(str(ex))
