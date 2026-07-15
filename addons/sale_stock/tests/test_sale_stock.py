@@ -2763,3 +2763,27 @@ class TestSaleStock(TestSaleStockCommon, ValuationReconciliationTestCommon):
         self.assertRecordValues(sale_order.order_line, [
             {'product_id': self.new_product.id, 'product_uom_qty': 0, 'qty_delivered': 3}
         ])
+
+    def test_reassign_internal_transfer_sale_id_keeps_deliveries_separate(self):
+        """Reassigning an internal transfer's `sale_id` from one quotation to
+        another must not leave both orders sharing the same `stock.reference`.
+        """
+        warehouse = self.company_data['default_warehouse']
+        quote_1, quote_2 = [self._get_new_sale_order(product=self.new_product) for _ in range(2)]
+        internal_transfer = self.env['stock.picking'].create({
+            'picking_type_id': warehouse.int_type_id.id,
+            'location_id': warehouse.lot_stock_id.id,
+            'location_dest_id': warehouse.lot_stock_id.id,
+            'move_ids': [Command.create({
+                'product_id': self.new_product.id,
+                'product_uom_qty': 1,
+                'location_id': warehouse.lot_stock_id.id,
+                'location_dest_id': warehouse.lot_stock_id.id,
+            })],
+        })
+        internal_transfer.sale_id = quote_1
+        internal_transfer.action_confirm()
+        internal_transfer.sale_id = quote_2
+        (quote_1 | quote_2).action_confirm()
+        deliveries = (quote_1 | quote_2).picking_ids.filtered(lambda p: p.picking_type_code == 'outgoing')
+        self.assertRecordValues(deliveries, [{'sale_id': quote_1.id}, {'sale_id': quote_2.id}])
