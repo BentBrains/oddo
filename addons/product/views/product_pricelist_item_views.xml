@@ -143,27 +143,11 @@
                     <group name="pricelist_rule_computation">
                         <group name="pricelist_rule_method">
                             <field name="applied_on" invisible="1"/>
-                            <field name="display_applied_on"
-                                string="Apply To"
-                                widget="radio"
-                                options="{'horizontal': true}"/>
-                            <field name="categ_id"
-                                options="{'no_create': 1}"
-                                invisible="display_applied_on != '2_product_category'"
-                                placeholder="All categories"/>
-                            <field name="product_tmpl_id"
-                                options="{'no_create': 1}"
-                                invisible="display_applied_on != '1_product'"
-                                placeholder="All products"/>
+                            <field name="display_applied_on" invisible="1"/>
                             <field name="product_variant_count" invisible="1"/>
-                            <field name="product_id"
-                                options="{'no_create': 1}"
-                                invisible="product_variant_count &lt; 2"
-                                placeholder="All variants"/>
                             <field name="compute_price"
-                                string="Price Type"
+                                string="Apply"
                                 widget="radio"
-                                options="{'horizontal': true}"
                                 invisible="display_applied_on == '1_product' and compute_price == 'fixed_price'"
                                 groups="product.group_product_pricelist"
                             />
@@ -186,8 +170,23 @@
                             </div>
                         </group>
                         <div name="pricelist_rule_limits">
+                            <group name="pricelist_rule_target">
+                                <field name="categ_id"
+                                    options="{'no_create': 1}"
+                                    readonly="product_tmpl_id or product_id"
+                                    placeholder="All categories"/>
+                                <field name="product_tmpl_id"
+                                    options="{'no_create': 1}"
+                                    readonly="categ_id"
+                                    placeholder="All products"/>
+                                <field name="product_id"
+                                    options="{'no_create': 1}"
+                                    invisible="product_variant_count &lt; 2"
+                                    readonly="categ_id"
+                                    placeholder="All variants"/>
+                            </group>
                             <group name="min_quantity">
-                                <label for="min_quantity" string="Min Qty"/>
+                                <label for="min_quantity" string="Minimum Quantity"/>
                                 <div class="o_row gap-3">
                                     <field name="min_quantity"/>
                                     <!-- apply allowed_uom_ids domain only if product template is selected -->
@@ -216,26 +215,28 @@
                     </group>
                     <group name="pricelist_rule_base" invisible="compute_price != 'formula'">
                         <group>
-                            <field name="base" string="Based price"/>
+                            <label for="price_discount" string="Discount"
+                                invisible="base == 'standard_price'"/>
+                            <div class="o_row gap-2 align-items-start" invisible="base == 'standard_price'">
+                                <field name="price_discount"/>
+                                <span>% on</span>
+                                <field name="base" widget="radio" nolabel="1" class="text-nowrap"/>
+                            </div>
+                            <label for="price_markup" string="Markup"
+                                invisible="base != 'standard_price'"/>
+                            <div class="o_row gap-2 align-items-start" invisible="base != 'standard_price'">
+                                <field name="price_markup"/>
+                                <span>% on</span>
+                                <field name="base" widget="radio" nolabel="1" class="text-nowrap"/>
+                            </div>
                             <field name="base_pricelist_id"
                                 invisible="base != 'pricelist'"
                                 readonly="base != 'pricelist'"
                                 required="compute_price == 'formula' and base == 'pricelist'"
                                 string="Other Pricelist"/>
-                            <label for="price_discount" string="Discount"
-                                invisible="base == 'standard_price'"/>
-                            <div class="o_row" invisible="base == 'standard_price'" style="width: 40% !important;">
-                                <field name="price_discount"/>
-                                <span>%</span>
-                            </div>
-                            <label for="price_markup" string="Markup"
-                                invisible="base != 'standard_price'"/>
-                            <div class="o_row" invisible="base != 'standard_price'" style="width: 40% !important;">
-                                <field name="price_markup"/>
-                                <span>%</span>
-                            </div>
                             <field name="price_round" string="Round off to"/>
                             <field name="price_surcharge"
+                                string="Add"
                                 widget="monetary"
                                 options="{'currency_field': 'currency_id', 'field_digits': True}"/>
                             <label string="Margins" for="price_min_margin"
@@ -256,17 +257,6 @@
                                     options="{'field_digits': True}"/>
                             </div>
                         </group>
-                        <div>
-                            <div class="alert alert-info" role="alert" style="white-space: pre;">
-                                <field name="rule_tip"/>
-                            </div>
-                            <div class="alert alert-info"
-                                role="alert"
-                                style="white-space: pre;">
-                                <b>Tip: want to round at 9.99?</b>
-                                <div>round off to 10.00 and set an extra at -0.01</div>
-                            </div>
-                        </div>
                     </group>
 
                     <group string="Company Settings" groups="base.group_no_one">
@@ -277,6 +267,11 @@
                         </group>
                     </group>
                 </sheet>
+                <footer replace="0">
+                    <span class="text-muted align-self-center" invisible="not rule_tip">
+                        Example: <field name="rule_tip" nolabel="1"/>
+                    </span>
+                </footer>
             </form>
         </field>
     </record>
@@ -288,6 +283,9 @@
         <field name="mode">primary</field>
         <field name="arch" type="xml">
             <field name="display_applied_on" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </field>
+            <field name="categ_id" position="attributes">
                 <attribute name="invisible">1</attribute>
             </field>
             <field name="product_tmpl_id" position="attributes">
@@ -310,6 +308,38 @@
                 <attribute name="readonly">1</attribute>
                 <attribute name="force_save">1</attribute>
             </field>
+        </field>
+    </record>
+
+    <record id="product_pricelist_item_view_multi_create" model="ir.ui.view">
+        <field name="name">product.pricelist.item.multi.create</field>
+        <field name="model">product.pricelist.item</field>
+        <field name="priority">20</field>
+        <field name="inherit_id" ref="product.product_pricelist_item_form_view"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <group name="date_range" position="replace"/>
+        </field>
+    </record>
+
+    <record id="product_pricelist_item_view_calendar" model="ir.ui.view">
+        <field name="name">product.pricelist.item.calendar</field>
+        <field name="model">product.pricelist.item</field>
+        <field name="arch" type="xml">
+            <calendar
+                string="Daily Rates"
+                js_class="daily_rates_calendar"
+                date_start="date_start"
+                date_stop="date_end"
+                mode="month"
+                scales="month"
+                color="product_tmpl_id"
+                event_open_popup="1"
+                multi_create_view="product.product_pricelist_item_view_multi_create"
+            >
+                <field name="name" string="Applied on"/>
+                <field name="price"/>
+            </calendar>
         </field>
     </record>
 
