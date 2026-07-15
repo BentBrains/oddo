@@ -67,4 +67,12 @@ class HrVersion(models.Model):
     @api.model
     def _generate_work_entries_postprocess_adapt_to_calendar(self, vals):
         res = super()._generate_work_entries_postprocess_adapt_to_calendar(vals)
-        return res or (not 'work_entry_type_id' not in vals and vals.get('leave_id'))
+        if res:
+            return res
+        if 'work_entry_type_id' not in vals or not vals.get('leave_id'):
+            return False
+        # Same reasoning as the base override: duration-based calendars have no internal gaps, so the
+        # leave interval's elapsed time is already correct and shouldn't be reintersected with attendance.
+        version = self.env['hr.version'].browse(vals.get('version_id'))
+        return not version.resource_calendar_id.duration_based
+        # return res or (not 'work_entry_type_id' not in vals and vals.get('leave_id'))

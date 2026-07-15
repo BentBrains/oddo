@@ -6,7 +6,7 @@ from dateutil.relativedelta import relativedelta
 
 from freezegun import freeze_time
 
-from odoo import SUPERUSER_ID
+from odoo import Command, SUPERUSER_ID
 from odoo.addons.hr_work_entry_holidays.tests.common import TestWorkEntryHolidaysBase
 from odoo.tests import tagged
 
@@ -209,6 +209,86 @@ class TestWorkEntryLeave(TestWorkEntryHolidaysBase):
         self.assertEqual(len(paid_leave_entry), 4, "Four work entries should be created for a flexible employee")
         self.assertEqual(sum(paid_leave_entry.mapped('duration')), 32, "The combined duration of the work entries for flexible employee should "
                                                                         "be number of days * hours per day")
+
+    def test_create_work_entry_for_duration_based_employee_leave(self):
+        entry_type_paid = self.env['hr.work.entry.type'].create([
+            {'name': 'Paid leave', 'code': 'PAID', 'is_leave': True},
+        ])
+
+        leave_type_paid = self.env['hr.leave.type'].create({
+            'name': 'Paid leave type',
+            'requires_allocation': False,
+            'request_unit': 'hour',
+            'work_entry_type_id': entry_type_paid.id,
+        })
+
+        duration_based_calendar = self.env['resource.calendar'].create({
+            'name': 'Duration based calendar',
+            'duration_based': True,
+            'attendance_ids': [
+                Command.create({
+                    'name': day_name, 'dayofweek': dayofweek, 'duration_hours': 8, 'day_period': 'full_day',
+                })
+                for dayofweek, day_name in [
+                    ('0', 'Monday'), ('1', 'Tuesday'), ('2', 'Wednesday'), ('3', 'Thursday'), ('4', 'Friday'),
+                ]
+            ],
+            'tz': self.jules_emp.tz,
+        })
+
+        self.jules_emp.resource_calendar_id = duration_based_calendar
+
+        leave_outside_window = self.env['hr.leave'].create({
+            'name': 'Leave outside window',
+            'employee_id': self.jules_emp.id,
+            'holiday_status_id': leave_type_paid.id,
+            'request_date_from': datetime(2024, 9, 10),
+            'request_date_to': datetime(2024, 9, 10),
+            'request_hour_from': 18,
+            'request_hour_to': 20,
+        })
+        leave_outside_window.with_user(SUPERUSER_ID)._action_validate()
+
+        entries = self.jules_emp.generate_work_entries(date(2024, 9, 10), date(2024, 9, 10))
+        leave_entries = entries.filtered_domain([('work_entry_type_id', '=', entry_type_paid.id)])
+        attendance_entries = entries - leave_entries
+        self.assertEqual(leave_entries.duration, 2, "The leave work entry should reflect the real requested duration, even outside the synthetic window")
+        self.assertEqual(sum(attendance_entries.mapped('duration')), 6,
+                          "The attendance entry should be reduced by the leave's full duration, not just its overlap with the synthetic window")
+
+        leave_partial_overlap = self.env['hr.leave'].create({
+            'name': 'Leave partial overlap',
+            'employee_id': self.jules_emp.id,
+            'holiday_status_id': leave_type_paid.id,
+            'request_date_from': datetime(2024, 9, 11),
+            'request_date_to': datetime(2024, 9, 11),
+            'request_hour_from': 5,
+            'request_hour_to': 10,
+        })
+        leave_partial_overlap.with_user(SUPERUSER_ID)._action_validate()
+
+        entries = self.jules_emp.generate_work_entries(date(2024, 9, 11), date(2024, 9, 11))
+        leave_entries = entries.filtered_domain([('work_entry_type_id', '=', entry_type_paid.id)])
+        attendance_entries = entries - leave_entries
+        self.assertEqual(leave_entries.duration, 5, "The leave work entry should reflect the real requested duration")
+        self.assertEqual(sum(attendance_entries.mapped('duration')), 3, "The attendance entry should only keep the hours not consumed by the leave (8 - 5)")
+
+        leave_exceeding_capacity = self.env['hr.leave'].create({
+            'name': 'Leave exceeding day capacity',
+            'employee_id': self.jules_emp.id,
+            'holiday_status_id': leave_type_paid.id,
+            'request_date_from': datetime(2024, 9, 12),
+            'request_date_to': datetime(2024, 9, 12),
+            'request_hour_from': 6,
+            'request_hour_to': 16,
+        })
+        leave_exceeding_capacity.with_user(SUPERUSER_ID)._action_validate()
+
+        entries = self.jules_emp.generate_work_entries(date(2024, 9, 12), date(2024, 9, 12))
+        leave_entries = entries.filtered_domain([('work_entry_type_id', '=', entry_type_paid.id)])
+        attendance_entries = entries - leave_entries
+        self.assertEqual(leave_entries.duration, 10, "The leave work entry should reflect the real requested duration")
+        self.assertFalse(attendance_entries, "The attendance entry should be fully consumed, not negative or left untouched")
 
     def test_leave_change_working_schedule(self):
         calendar_20h = self.env['resource.calendar'].create({
