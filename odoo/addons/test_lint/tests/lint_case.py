@@ -7,9 +7,10 @@ from typing import Generic, TypeVar
 j = os.path.join
 
 from odoo.modules import get_modules, get_module_path
-from odoo.tests import BaseCase
+from odoo.tests import BaseCase, no_retry
 
 
+@no_retry
 class LintCase(BaseCase):
     """ Utility method for lint-type cases
     """
