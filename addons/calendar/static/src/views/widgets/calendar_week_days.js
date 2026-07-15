@@ -8,6 +8,15 @@ export class CalendarWeekDays extends WeekDays {
     onChange(day) {
         this.props.record.update({ [day]: !this.data[day] });
     }
+
+    getWeekDay(day_index) {
+        if (weekDays.fieldDependencies[0].name == "sun"){
+            day_index = (day_index + 6) % 7;
+        }else if (weekDays.fieldDependencies[0].name == "sat"){
+            day_index = (day_index + 5) % 7;
+        }
+        return luxon.Info.weekdays('narrow')[day_index];
+    }
 };
 
 export const calendarWeekDays = {
